@@ -414,7 +414,10 @@ body > header nav a::after {
   position: absolute;
   left: 0; right: 0; bottom: 0;
   height: 2px;
-  background: var(--ek-mint);
+  /* Le filet de survol est ROUGE : c'est la touche d'accent demandée, et elle
+     ne sert QU'à ça. Le rouge reste réservé au survol et aux alertes — l'utiliser
+     aussi pour l'onglet courant brouillerait les deux significations. */
+  background: var(--ek-red);
   transform: scaleX(0);
   transform-origin: left;
   transition: transform var(--ek-t);
@@ -424,7 +427,10 @@ body > header nav a:hover { color: var(--ek-green); text-decoration: none; }
 .nav a:hover::after,
 body > header nav a:hover::after { transform: scaleX(1); }
 .nav a.active { color: var(--ek-green); font-weight: 600; }
+/* L'onglet courant garde le vert de la marque : c'est un état, pas une action. */
 .nav a.active::after { transform: scaleX(1); background: var(--ek-green); }
+/* Sur la topbar verte de l'admin, le rouge foncé serait illisible : on l'éclaircit. */
+body.admin .topbar .nav a::after { background: #F0705E; }
 
 /* Le nom de l'utilisateur est injecté par renderNav() AVEC un style EN LIGNE
    (color:var(--text-dim);font-size:0.85rem). Deux protections cumulées :

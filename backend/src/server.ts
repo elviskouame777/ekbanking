@@ -185,6 +185,25 @@ await app.register(fastifyStatic, {
 
 app.get("/health", async () => ({ ok: true }));
 
+/**
+ * TEMPORAIRE — mesure de la chaîne de proxy en production.
+ *
+ * La limitation des tentatives compte par `request.ip`. En local elle fonctionne,
+ * en production non : il faut donc savoir ce que `request.ip` vaut réellement
+ * derrière le proxy de Render, et si cette valeur est STABLE d'une requête à
+ * l'autre. Sans cette mesure, tout réglage de `trustProxy` serait une devinette.
+ *
+ * Ne divulgue que l'adresse de l'appelant lui-même et les en-têtes de routage :
+ * aucune donnée d'un autre utilisateur, aucun secret. À RETIRER une fois réglé.
+ */
+app.get("/api/_diag/ip", async (request) => ({
+  ip: request.ip,
+  ips: request.ips,
+  xForwardedFor: request.headers["x-forwarded-for"] ?? null,
+  xRealIp: request.headers["x-real-ip"] ?? null,
+  socket: request.socket.remoteAddress ?? null,
+}));
+
 app.listen({ port: env.port, host: "0.0.0.0" }).then(() => {
   app.log.info(`EKBANKING API sur http://localhost:${env.port}`);
 });

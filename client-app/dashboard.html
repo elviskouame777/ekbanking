@@ -17,6 +17,22 @@
   .page-head h1 { margin-bottom: var(--ek-sp-3); }
   .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
 
+  /* Nom du titulaire en grand, au-dessus du reste. */
+  .page-head .salutation {
+    margin: 0 0 var(--ek-sp-1);
+    font-size: var(--ek-fs-sm);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-mint-ink);
+  }
+  #titulaire {
+    font-size: clamp(1.9rem, 4.5vw, 3rem);
+    line-height: 1.1;
+    font-weight: 400;
+    color: var(--ek-green);
+  }
+
   /* La carte de solde est l'élément héros : pleine largeur quand il n'y a
      qu'un compte, deux colonnes au-delà (auto-fit efface les pistes vides). */
   #accounts {
@@ -61,7 +77,11 @@
 
   <div class="container">
     <div class="page-head">
-      <h1>Mes comptes</h1>
+      <!-- Le titulaire est nommé en grand : c'est la première chose qu'il doit
+           voir en arrivant, et c'est aussi ce qui lui confirme d'un coup d'œil
+           qu'il est bien dans SON espace et pas dans celui d'un proche. -->
+      <p class="salutation">Bonjour</p>
+      <h1 id="titulaire">Mes comptes</h1>
       <p>Vos soldes en temps réel, vos documents bancaires et le détail de vos dernières opérations.</p>
     </div>
 
@@ -85,6 +105,29 @@
     "use strict";
     requireAuth();
     renderNav("dashboard.html");
+
+    /* Nom du titulaire en grand. La session locale suffit dans l'immense
+       majorité des cas ; on interroge le profil en repli si elle est
+       incomplète (session posée par une ancienne version, par exemple).
+       textContent et non innerHTML : ce nom vient de la saisie du client. */
+    (function afficherTitulaire() {
+      var cible = document.getElementById("titulaire");
+      if (!cible) return;
+
+      function poser(prenom, nom) {
+        var complet = [prenom, nom].filter(Boolean).join(" ").trim();
+        if (complet) cible.textContent = complet;
+      }
+
+      var u = getUser();
+      if (u && (u.firstName || u.lastName)) {
+        poser(u.firstName, u.lastName);
+        return;
+      }
+      api("/api/client/profile")
+        .then(function (p) { poser(p && p.firstName, p && p.lastName); })
+        .catch(function () { /* le titre reste « Mes comptes » : jamais de page vide */ });
+    })();
 
     /* Toutes les données d'API sont posées en textContent : ce fichier ne
        construit jamais de markup par concaténation de chaînes. */

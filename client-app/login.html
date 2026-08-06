@@ -231,6 +231,30 @@
         setSession(data.token, data.user);
         window.location.href = "/app/dashboard.html";
       });
+
+      /* ────────────────────────────────────────────────────────────────
+         SESSION DÉJÀ OUVERTE
+         Le jeton vit 12 h, mais rien ne le vérifiait ici : un client déjà
+         connecté qui repassait par l'accueil et cliquait « Accéder à mon
+         compte » retombait sur ce formulaire et se croyait déconnecté.
+         On demande donc au SERVEUR si le jeton vaut encore quelque chose —
+         se fier à sa seule présence provoquerait une boucle de redirection
+         avec un jeton périmé (dashboard renvoie ici, qui renvoie là-bas…).
+         ──────────────────────────────────────────────────────────────── */
+      (function verifierSessionExistante() {
+        if (!getToken()) return;
+        fetch("/api/client/profile", { headers: { Authorization: "Bearer " + getToken() } })
+          .then(function (r) {
+            if (r.ok) {
+              window.location.replace("/app/dashboard.html");
+            } else if (r.status === 401) {
+              clearSession(); // jeton périmé : on nettoie et on laisse le formulaire
+            }
+          })
+          .catch(function () {
+            /* Serveur injoignable : on laisse le formulaire, il reste utilisable. */
+          });
+      })();
     })();
   </script>
 </body>
