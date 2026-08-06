@@ -6,6 +6,64 @@
 <title>Connexion — EKBANKING</title>
 <link rel="stylesheet" href="/shared/theme.css" />
 <link rel="stylesheet" href="style.css" />
+<style>
+  /* Complément local du bloc « QR code ». Uniquement des var(--ek-*). */
+  .qr-separateur {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: var(--ek-sp-5) 0 var(--ek-sp-4);
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-sm);
+  }
+  .qr-separateur::before,
+  .qr-separateur::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--ek-line);
+  }
+  .qr-pleine-largeur { width: 100%; justify-content: center; }
+
+  /* [hidden] doit vraiment cacher : .btn (display:inline-flex) et .qr-cadre img
+     (display:block) l'emportent sinon sur la règle du navigateur, et le bouton
+     « Se connecter avec un QR code » restait affiché sous son propre panneau. */
+  #qr-toggle[hidden],
+  #qr-panel[hidden],
+  #qr-image[hidden] { display: none !important; }
+
+  /* Même précaution pour le second facteur : .btn et les blocs internes ne
+     doivent pas l'emporter sur [hidden]. */
+  #twofa-panel[hidden] { display: none !important; }
+  .twofa-panel { margin-top: var(--ek-sp-5); }
+  .twofa-panel h2 { margin: 0 0 var(--ek-sp-2); font-size: 1.1rem; }
+  #twofa-code { letter-spacing: 0.25em; text-align: center; }
+
+  .qr-panel { margin-top: var(--ek-sp-5); }
+  .qr-panel h2 { margin: 0 0 var(--ek-sp-2); font-size: 1.1rem; }
+
+  /* Le cadre garde sa place même sans image : le panneau ne saute pas. */
+  .qr-cadre {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 288px;
+    margin: var(--ek-sp-4) 0;
+    padding: 12px;
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-card);
+    background: var(--ek-white);
+  }
+  .qr-cadre img { display: block; width: 100%; max-width: 288px; height: auto; }
+  .qr-etat {
+    margin: 0;
+    text-align: center;
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.5;
+  }
+  .qr-chrono { text-align: center; margin: 0; }
+  .qr-actions { margin-top: var(--ek-sp-4); }
+</style>
 </head>
 <body class="auth-page">
   <main class="auth-split">
@@ -44,6 +102,84 @@
           <input type="password" id="password" required autocomplete="current-password" />
           <button type="submit">Se connecter</button>
         </form>
+
+        <!-- ── Second facteur ─────────────────────────────────────────────
+             Masqué tant que le serveur ne l'a pas réclamé. Il ne s'affiche
+             qu'après un mot de passe accepté, sur un compte ayant activé la
+             double authentification : le serveur répond alors 200 SANS jeton,
+             et c'est ici que la session se gagne réellement. -->
+        <section id="twofa-panel" class="twofa-panel" hidden aria-labelledby="twofa-titre">
+          <h2 id="twofa-titre">Vérification en deux étapes</h2>
+          <p id="twofa-intro" class="hint">
+            Saisissez le code à 6 chiffres affiché par votre application
+            d'authentification.
+          </p>
+
+          <div id="twofa-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+          <form id="twofa-form" autocomplete="off">
+            <label for="twofa-code">Code à 6 chiffres, ou code de secours</label>
+            <input
+              type="text"
+              id="twofa-code"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="32"
+              required
+              placeholder="123456"
+              aria-describedby="twofa-aide"
+            />
+            <p id="twofa-aide" class="hint">
+              Vous avez perdu votre téléphone ? Utilisez l'un des codes de secours
+              notés à l'activation, au format ABCDE-FGHIJ. Chacun ne sert qu'une fois.
+            </p>
+            <button type="submit">Valider le code</button>
+          </form>
+
+          <div class="actions">
+            <button type="button" id="twofa-back" class="btn secondary">Revenir au mot de passe</button>
+          </div>
+        </section>
+
+        <!-- ── Connexion par QR code ──────────────────────────────────────
+             Deuxième chemin d'entrée, JAMAIS un remplacement : le formulaire
+             ci-dessus reste la voie normale. Tout ce bloc est masqué tant que
+             le client ne le demande pas, et son échec (API muette, image
+             impossible) laisse le formulaire parfaitement utilisable. -->
+        <div class="qr-separateur"><span>ou</span></div>
+
+        <button type="button" id="qr-toggle" class="btn secondary qr-pleine-largeur">
+          Se connecter avec un QR code
+        </button>
+
+        <section id="qr-panel" class="qr-panel" hidden aria-labelledby="qr-titre">
+          <h2 id="qr-titre">Connexion par QR code</h2>
+          <p class="hint">
+            Depuis votre téléphone <strong>déjà connecté</strong> à votre espace client,
+            scannez ce code, vérifiez les informations affichées, puis confirmez avec
+            votre code PIN : cet ordinateur s'ouvrira tout seul.
+          </p>
+
+          <div class="qr-cadre">
+            <img id="qr-image" width="288" height="288" alt="QR code à scanner avec votre téléphone" hidden />
+            <p id="qr-etat" class="qr-etat">Préparation du QR code…</p>
+          </div>
+
+          <p id="qr-chrono" class="hint qr-chrono" role="status" aria-live="polite"></p>
+
+          <div id="qr-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+          <div class="actions qr-actions">
+            <button type="button" id="qr-refresh" class="btn secondary">Nouveau QR code</button>
+            <button type="button" id="qr-close" class="btn secondary">Utiliser mon mot de passe</button>
+          </div>
+
+          <p class="hint">
+            Un QR code n'est valable que <strong>deux minutes</strong> et ne sert qu'une
+            fois. Ne scannez jamais un code affiché ailleurs que sur votre propre écran :
+            il ouvrirait une session sur l'ordinateur d'un inconnu.
+          </p>
+        </section>
 
         <p class="hint auth-alt">
           Pas encore de compte ? <a href="/app/register.html">Ouvrir un compte</a>
@@ -228,9 +364,150 @@
           return;
         }
 
+        /* ── RÉPONSE EN DEUX TEMPS ────────────────────────────────────────
+           Compte protégé par la double authentification : le serveur répond
+           200 — donc res.ok — mais SANS jeton ; il renvoie un « défi » qui ne
+           donne accès à rien d'autre qu'à la seconde étape. Sans ce test, la
+           page écrivait `undefined` en session puis sautait au tableau de
+           bord, et le client bouclait sans jamais pouvoir entrer. */
+        if (data && data.twoFactorRequired && data.challenge) {
+          afficherEtape2FA(data.challenge, data.message);
+          return;
+        }
+
+        /* Ceinture et bretelles : aucune écriture de session sans jeton, quelle
+           que soit la forme d'une réponse future. */
+        if (!data || !data.token) {
+          showMsg(msg, messageErreur(data, res.status), "error");
+          return;
+        }
+
         setSession(data.token, data.user);
         window.location.href = "/app/dashboard.html";
       });
+
+      /* ════════════════════════════════════════════════════════════════════
+         SECONDE ÉTAPE : LE CODE À USAGE UNIQUE
+
+         Le défi vit 5 minutes, ne porte aucun rôle et n'ouvre aucune session :
+         il ne sert qu'ici. On ne le range NI dans localStorage NI dans l'URL —
+         il reste dans cette variable, le temps de la page.
+
+         Trois réponses à distinguer, et une seule mène au tableau de bord :
+           • 200 → jeton : session ouverte ;
+           • 401 → code faux (ou défi périmé) : on laisse réessayer sur place ;
+           • 429 → défi brûlé, ou plafond atteint : le code ne servira plus,
+                   on ramène donc au mot de passe plutôt que de laisser le
+                   client s'acharner sur un champ devenu inutile.
+         ════════════════════════════════════════════════════════════════════ */
+      var panneau2FA = document.getElementById("twofa-panel");
+      var form2FA = document.getElementById("twofa-form");
+      var champCode = document.getElementById("twofa-code");
+      var msg2FA = document.getElementById("twofa-msg");
+      var intro2FA = document.getElementById("twofa-intro");
+      var retour2FA = document.getElementById("twofa-back");
+      var separateurQr = document.querySelector(".qr-separateur");
+      var boutonQr = document.getElementById("qr-toggle");
+      var panneauQr = document.getElementById("qr-panel");
+      var defiCourant = null;
+
+      /** Masque ou remontre tout ce qui n'est pas la seconde étape. */
+      function basculerVersSecondFacteur(actif) {
+        if (form) form.hidden = actif;
+        if (separateurQr) separateurQr.hidden = actif;
+        if (boutonQr) boutonQr.hidden = actif;
+        if (actif && panneauQr) panneauQr.hidden = true;
+        if (panneau2FA) panneau2FA.hidden = !actif;
+      }
+
+      function afficherEtape2FA(challenge, message) {
+        defiCourant = challenge;
+        showMsg(msg, "", "info");
+        showMsg(msg2FA, "", "info");
+        if (intro2FA && message) intro2FA.textContent = message;
+        basculerVersSecondFacteur(true);
+        champCode.value = "";
+        champCode.focus();
+      }
+
+      function revenirAuMotDePasse(texte, type) {
+        defiCourant = null;
+        champCode.value = "";
+        basculerVersSecondFacteur(false);
+        showMsg(msg2FA, "", "info");
+        if (texte) showMsg(msg, texte, type || "info");
+        document.getElementById("password").value = "";
+        document.getElementById("password").focus();
+      }
+
+      if (retour2FA) {
+        retour2FA.addEventListener("click", function () {
+          revenirAuMotDePasse("", "info");
+        });
+      }
+
+      if (form2FA) {
+        form2FA.addEventListener("submit", async function (e) {
+          e.preventDefault();
+          if (!defiCourant) {
+            revenirAuMotDePasse("Reprenez la connexion depuis votre mot de passe.", "info");
+            return;
+          }
+          /* Espaces et tirets retirés : un code de secours se lit « ABCDE-FGHIJ »
+             et se recopie souvent avec des espaces. Le serveur normalise aussi,
+             mais autant ne pas lui envoyer de bruit. */
+          var code = (champCode.value || "").trim();
+          if (!code) {
+            showMsg(msg2FA, "Saisissez le code affiché par votre application.", "error");
+            champCode.focus();
+            return;
+          }
+
+          var boutonValider = form2FA.querySelector("button[type=submit]");
+          var libelleValider = boutonValider.textContent;
+          boutonValider.disabled = true;
+          boutonValider.textContent = "Vérification…";
+          showMsg(msg2FA, "", "info");
+
+          var res2, data2;
+          try {
+            res2 = await fetch("/api/auth/client/login/2fa", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ challenge: defiCourant, code: code }),
+            });
+            data2 = await res2.json().catch(function () { return {}; });
+          } catch (err) {
+            boutonValider.disabled = false;
+            boutonValider.textContent = libelleValider;
+            showMsg(msg2FA, "Serveur injoignable. Vérifiez votre connexion internet, puis réessayez.", "error");
+            return;
+          }
+
+          boutonValider.disabled = false;
+          boutonValider.textContent = libelleValider;
+
+          /* Défi brûlé (trop de codes erronés) ou plafond du compte atteint :
+             ce champ ne sert plus à rien, on ramène au mot de passe. */
+          if (res2.status === 429) {
+            revenirAuMotDePasse(messageErreur(data2, res2.status), "error");
+            return;
+          }
+
+          if (res2.ok && data2 && data2.token) {
+            defiCourant = null;
+            setSession(data2.token, data2.user);
+            window.location.href = "/app/dashboard.html";
+            return;
+          }
+
+          /* 401 = code incorrect, ou défi expiré : dans les deux cas le serveur
+             donne une phrase lisible, et on laisse réessayer sur place. */
+          showMsg(msg2FA, messageErreur(data2, res2.status), "error");
+          champCode.value = "";
+          champCode.focus();
+        });
+      }
 
       /* ────────────────────────────────────────────────────────────────
          SESSION DÉJÀ OUVERTE
@@ -255,6 +532,245 @@
             /* Serveur injoignable : on laisse le formulaire, il reste utilisable. */
           });
       })();
+    })();
+  </script>
+  <script>
+    /* ═══════════════════════════════════════════════════════════════════════
+       CONNEXION PAR QR CODE — CÔTÉ ORDINATEUR
+
+       Bloc SÉPARÉ de celui du formulaire, et volontairement : il ne partage ni
+       son état, ni sa zone de message (#msg, que le verrou anti-forçage réécrit
+       chaque seconde). Tout ce qui suit peut échouer sans rien casser — la
+       connexion par mot de passe reste intacte, et la vérification de session
+       existante placée plus haut n'est pas touchée.
+
+       LE SONDAGE, ET SES QUATRE ARRÊTS
+       La page interroge l'état de la demande. Une seule boucle peut exister à
+       la fois : chaque relance annule la précédente (minuteur unique + numéro
+       de génération, qui fait ignorer la réponse d'une session périmée arrivée
+       en retard). Elle s'arrête
+         • quand la demande est tranchée (approuvée ou refusée),
+         • quand le QR expire (2 min),
+         • quand l'onglet passe en arrière-plan (document.hidden) — et repart
+           au retour si le code est encore valable,
+         • au déchargement de la page.
+
+       RYTHME : 3,2 s. Pas 2 s. Le serveur plafonne /api/auth/ à 20 requêtes par
+       minute et par adresse IP : à 2 s (30/min) le quota s'épuisait en quarante
+       secondes et l'approbation n'était vue que bien plus tard. Un 429 reste
+       traité comme « toujours en attente », jamais comme une erreur.
+       ═══════════════════════════════════════════════════════════════════════ */
+    (function () {
+      var INTERVALLE_MS = 3200;
+      var bouton = document.getElementById("qr-toggle");
+      var panneau = document.getElementById("qr-panel");
+      var image = document.getElementById("qr-image");
+      var etat = document.getElementById("qr-etat");
+      var chrono = document.getElementById("qr-chrono");
+      var zoneMsg = document.getElementById("qr-msg");
+      var boutonRefresh = document.getElementById("qr-refresh");
+      var boutonFermer = document.getElementById("qr-close");
+      var formulaire = document.getElementById("login-form");
+      if (!bouton || !panneau) return; /* balisage absent : rien à faire */
+
+      /** Session en cours : { sessionId, secret, expireLe }. */
+      var session = null;
+      /** Numéro de génération : toute réponse d'une génération périmée est jetée. */
+      var generation = 0;
+      var minuteurSondage = null;
+      var minuteurChrono = null;
+      var ouvert = false;
+
+      function afficher(texte, type) {
+        showMsg(zoneMsg, texte, type || "info");
+      }
+
+      /** Coupe TOUT ce qui tourne. Appelée avant chaque relance : jamais deux boucles. */
+      function arreter() {
+        if (minuteurSondage) { clearTimeout(minuteurSondage); minuteurSondage = null; }
+        if (minuteurChrono) { clearInterval(minuteurChrono); minuteurChrono = null; }
+      }
+
+      function texteRestant(secondes) {
+        var m = Math.floor(secondes / 60);
+        var s = secondes % 60;
+        return m > 0 ? m + " min " + (s < 10 ? "0" : "") + s + " s" : s + " s";
+      }
+
+      function expirer(message) {
+        arreter();
+        session = null;
+        image.hidden = true;
+        image.removeAttribute("src");
+        etat.hidden = false;
+        etat.textContent = message || "Ce QR code a expiré.";
+        chrono.textContent = "";
+      }
+
+      /** Demande un nouveau QR au serveur, puis lance le sondage. */
+      async function nouveauCode() {
+        arreter();
+        generation += 1;
+        var monTour = generation;
+        session = null;
+        image.hidden = true;
+        image.removeAttribute("src");
+        etat.hidden = false;
+        etat.textContent = "Préparation du QR code…";
+        chrono.textContent = "";
+        afficher("", "info");
+        boutonRefresh.disabled = true;
+
+        var res, data;
+        try {
+          res = await fetch("/api/auth/qr/session", { method: "POST" });
+          data = await res.json().catch(function () { return {}; });
+        } catch (e) {
+          if (monTour !== generation) return;
+          boutonRefresh.disabled = false;
+          etat.textContent = "Serveur injoignable.";
+          afficher("Impossible de préparer un QR code. Vérifiez votre connexion, ou connectez-vous avec votre mot de passe.", "error");
+          return;
+        }
+        if (monTour !== generation) return;
+        boutonRefresh.disabled = false;
+
+        if (!res.ok || !data || !data.qrDataUrl || !data.sessionId || !data.secret) {
+          etat.textContent = "QR code indisponible.";
+          afficher(
+            (data && typeof data.error === "string" && data.error) ||
+              "Impossible de préparer un QR code pour le moment. Utilisez votre mot de passe.",
+            "error"
+          );
+          return;
+        }
+
+        /* L'image vient de NOTRE API, en data: — aucune ressource externe. */
+        image.src = data.qrDataUrl;
+        image.hidden = false;
+        etat.hidden = true;
+        session = {
+          sessionId: data.sessionId,
+          secret: data.secret,
+          expireLe: Date.parse(data.expiresAt) || Date.now() + 120000,
+        };
+
+        majChrono();
+        minuteurChrono = setInterval(majChrono, 1000);
+        planifier(INTERVALLE_MS);
+      }
+
+      function majChrono() {
+        if (!session) return;
+        var reste = Math.ceil((session.expireLe - Date.now()) / 1000);
+        if (reste <= 0) {
+          expirer("Ce QR code a expiré.");
+          afficher("Le QR code a expiré sans être confirmé. Générez-en un nouveau.", "info");
+          return;
+        }
+        chrono.textContent = "Valable encore " + texteRestant(reste) + ".";
+      }
+
+      function planifier(delai) {
+        if (minuteurSondage) { clearTimeout(minuteurSondage); minuteurSondage = null; }
+        if (!session || document.hidden) return;
+        minuteurSondage = setTimeout(sonder, delai);
+      }
+
+      async function sonder() {
+        minuteurSondage = null;
+        if (!session || document.hidden) return;
+        var monTour = generation;
+        var courante = session;
+
+        var res, data;
+        try {
+          res = await fetch("/api/auth/qr/session/" + encodeURIComponent(courante.sessionId), {
+            headers: { "x-ek-qr-secret": courante.secret },
+          });
+          data = await res.json().catch(function () { return {}; });
+        } catch (e) {
+          /* Réseau interrompu : on réessaie plus doucement, sans alarmer. */
+          if (monTour === generation) planifier(5000);
+          return;
+        }
+        if (monTour !== generation || session !== courante) return;
+
+        /* Quota d'appels atteint : ce n'est PAS un refus, on ralentit. */
+        if (res.status === 429) return planifier(6000);
+        if (!res.ok) return planifier(5000);
+
+        if (data.etat === "approuve" && data.token) {
+          arreter();
+          session = null;
+          chrono.textContent = "";
+          afficher("Connexion confirmée depuis votre téléphone. Ouverture de votre espace…", "success");
+          setSession(data.token, data.user);
+          window.location.href = "/app/dashboard.html";
+          return;
+        }
+        if (data.etat === "refuse") {
+          expirer("Demande refusée.");
+          afficher(
+            "La demande a été refusée depuis votre téléphone. Aucune session n'a été ouverte. " +
+              "Si ce refus ne vient pas de vous, connectez-vous avec votre mot de passe et changez-le.",
+            "error"
+          );
+          return;
+        }
+        if (data.etat === "expire") {
+          expirer("Ce QR code a expiré.");
+          afficher("Le QR code a expiré sans être confirmé. Générez-en un nouveau.", "info");
+          return;
+        }
+        planifier(INTERVALLE_MS);
+      }
+
+      function ouvrir() {
+        ouvert = true;
+        panneau.hidden = false;
+        bouton.hidden = true;
+        if (formulaire) formulaire.hidden = true;
+        nouveauCode();
+      }
+
+      function fermer() {
+        ouvert = false;
+        arreter();
+        session = null;
+        generation += 1; /* toute réponse en vol devient caduque */
+        image.hidden = true;
+        image.removeAttribute("src");
+        panneau.hidden = true;
+        bouton.hidden = false;
+        if (formulaire) formulaire.hidden = false;
+        afficher("", "info");
+      }
+
+      bouton.addEventListener("click", ouvrir);
+      boutonFermer.addEventListener("click", fermer);
+      boutonRefresh.addEventListener("click", function () { nouveauCode(); });
+
+      /* Onglet masqué : on ne sonde plus. Onglet revenu : on reprend si le code
+         est encore valable, sinon on le déclare expiré sans appeler le serveur. */
+      document.addEventListener("visibilitychange", function () {
+        if (!ouvert) return;
+        if (document.hidden) {
+          if (minuteurSondage) { clearTimeout(minuteurSondage); minuteurSondage = null; }
+          return;
+        }
+        if (!session) return;
+        if (session.expireLe - Date.now() <= 0) {
+          expirer("Ce QR code a expiré.");
+          afficher("Le QR code a expiré sans être confirmé. Générez-en un nouveau.", "info");
+          return;
+        }
+        planifier(500);
+      });
+
+      /* Page quittée ou mise en cache : plus rien ne tourne. */
+      window.addEventListener("pagehide", arreter);
+      window.addEventListener("beforeunload", arreter);
     })();
   </script>
 </body>

@@ -16,6 +16,8 @@ import { adminSiteRoutes } from "./routes/adminSite.js";
 import { profileRoutes } from "./routes/profile.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { documentRoutes } from "./routes/documents.js";
+import { securityRoutes } from "./routes/security.js";
+import { qrLoginRoutes } from "./routes/qrLogin.js";
 import { UPLOADS_DIR, ensureUploadsDir, MAX_UPLOAD_BYTES } from "./lib/uploads.js";
 import { CODE_ROOT } from "./lib/storage.js";
 
@@ -159,6 +161,13 @@ await app.register(adminSiteRoutes);
 await app.register(profileRoutes);
 await app.register(notificationRoutes);
 await app.register(documentRoutes);
+// Réglages de sécurité du titulaire : double authentification (TOTP) et code PIN
+// de confirmation des connexions par QR code.
+await app.register(securityRoutes);
+
+// Connexion par QR code : l'ordinateur affiche un QR éphémère, le téléphone déjà
+// connecté le scanne et confirme avec le code PIN défini ci-dessus.
+await app.register(qrLoginRoutes);
 
 // Médias téléversés depuis l'admin. Servis sous CSP verrouillée : un SVG de logo
 // s'affiche normalement via <img>, mais ne peut exécuter aucun script s'il est
@@ -199,25 +208,6 @@ await app.register(fastifyStatic, {
 });
 
 app.get("/health", async () => ({ ok: true }));
-
-/**
- * TEMPORAIRE — mesure de la chaîne de proxy en production.
- *
- * La limitation des tentatives compte par `request.ip`. En local elle fonctionne,
- * en production non : il faut donc savoir ce que `request.ip` vaut réellement
- * derrière le proxy de Render, et si cette valeur est STABLE d'une requête à
- * l'autre. Sans cette mesure, tout réglage de `trustProxy` serait une devinette.
- *
- * Ne divulgue que l'adresse de l'appelant lui-même et les en-têtes de routage :
- * aucune donnée d'un autre utilisateur, aucun secret. À RETIRER une fois réglé.
- */
-app.get("/api/_diag/ip", async (request) => ({
-  ip: request.ip,
-  ips: request.ips,
-  xForwardedFor: request.headers["x-forwarded-for"] ?? null,
-  xRealIp: request.headers["x-real-ip"] ?? null,
-  socket: request.socket.remoteAddress ?? null,
-}));
 
 app.listen({ port: env.port, host: "0.0.0.0" }).then(() => {
   app.log.info(`EKBANKING API sur http://localhost:${env.port}`);

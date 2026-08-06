@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
-import { prisma } from "../lib/prisma.js";
+import { prisma, SECRETS_CLIENT } from "../lib/prisma.js";
 import { requireAdmin, hashPassword, verifyPassword } from "../lib/auth.js";
 import { generateAccountNumber, generateCardNumber, generateCvv } from "../lib/identifiers.js";
 import { applyManualAdjustment, updateLedgerEntry, deleteLedgerEntry } from "../lib/ledger.js";
@@ -195,7 +195,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const { status } = request.query as { status?: string };
     return prisma.user.findMany({
       where: status ? { status: status as never } : undefined,
-      omit: { passwordHash: true },
+      omit: SECRETS_CLIENT,
       include: { accounts: true },
       orderBy: { createdAt: "desc" },
     });
@@ -205,7 +205,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string };
     const user = await prisma.user.findUnique({
       where: { id },
-      omit: { passwordHash: true },
+      omit: SECRETS_CLIENT,
       include: {
         accounts: {
           include: {
@@ -225,6 +225,59 @@ export async function adminRoutes(app: FastifyInstance) {
     });
     if (!user) return reply.code(404).send({ error: "Client introuvable" });
     return user;
+  });
+
+  /**
+   * RÉARMEMENT DE LA DOUBLE AUTHENTIFICATION — la seule issue d'un client
+   * enfermé dehors.
+   *
+   * La désactivation depuis l'espace client exige un code valide : un titulaire
+   * qui a perdu à la fois son téléphone ET ses codes de secours ne peut donc
+   * plus rien faire, puisqu'il ne peut même plus se connecter pour désactiver.
+   * Sans cette route, seul un UPDATE SQL manuel en production le débloquerait.
+   *
+   * Ce que l'on remet à zéro : le secret, la date d'activation, les codes de
+   * secours. Rien d'autre — ni le mot de passe, ni le code PIN, ni la session.
+   * L'action est journalisée (logAdminAction) et NOTIFIÉE au client : un
+   * réarmement retire une protection, il ne doit jamais passer inaperçu.
+   */
+  app.post("/api/admin/users/:id/2fa/reset", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const user = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, email: true, totpEnabledAt: true, totpSecretEncrypted: true },
+    });
+    if (!user) return reply.code(404).send({ error: "Client introuvable" });
+
+    if (user.totpEnabledAt === null && user.totpSecretEncrypted === null) {
+      return reply
+        .code(409)
+        .send({ error: "La double authentification n'est ni active ni en cours d'enrôlement sur ce compte." });
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { totpSecretEncrypted: null, totpEnabledAt: null, totpBackupCodesHashed: null },
+    });
+    await logAdminAction(request.auth!.sub, "CLIENT_2FA_RESET", "User", user.id);
+
+    await notify(
+      user.id,
+      "SECURITY",
+      "Double authentification réinitialisée",
+      "Un administrateur vient de retirer la double authentification de votre compte, à votre " +
+        "demande, pour vous permettre de vous reconnecter. Votre espace ne demande plus de code " +
+        "à usage unique. Réactivez-la depuis votre profil dès que possible. Si vous n'êtes pas à " +
+        "l'origine de cette demande, contactez immédiatement votre conseiller.",
+      "/app/profile.html"
+    );
+
+    return reply.send({
+      ok: true,
+      message:
+        "Double authentification réinitialisée. Le client peut de nouveau se connecter avec son " +
+        "seul mot de passe, et réactiver l'option depuis son profil.",
+    });
   });
 
   app.post("/api/admin/users/:id/approve", async (request, reply) => {
@@ -319,7 +372,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const account = await prisma.account.findUnique({
       where: { id },
       include: {
-        user: { omit: { passwordHash: true } },
+        user: { omit: SECRETS_CLIENT },
         ledgerEntries: { orderBy: { createdAt: "desc" }, take: 100 },
       },
     });
@@ -522,8 +575,8 @@ export async function adminRoutes(app: FastifyInstance) {
     return prisma.transfer.findMany({
       where: status ? { status: status as never } : undefined,
       include: {
-        fromAccount: { include: { user: { omit: { passwordHash: true } } } },
-        toAccount: { include: { user: { omit: { passwordHash: true } } } },
+        fromAccount: { include: { user: { omit: SECRETS_CLIENT } } },
+        toAccount: { include: { user: { omit: SECRETS_CLIENT } } },
       },
       orderBy: { requestedAt: "desc" },
       take: 200,
@@ -586,7 +639,7 @@ export async function adminRoutes(app: FastifyInstance) {
     return prisma.card.findMany({
       where: status ? { status: status as never } : undefined,
       omit: { panEncrypted: true, cvvEncrypted: true },
-      include: { account: { include: { user: { omit: { passwordHash: true } } } } },
+      include: { account: { include: { user: { omit: SECRETS_CLIENT } } } },
       orderBy: { requestedAt: "desc" },
     });
   });
@@ -682,7 +735,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string };
     const card = await prisma.card.findUnique({
       where: { id },
-      include: { account: { include: { user: { omit: { passwordHash: true } } } } },
+      include: { account: { include: { user: { omit: SECRETS_CLIENT } } } },
     });
     if (!card) return reply.code(404).send({ error: "Carte introuvable" });
     if (!card.panEncrypted) {

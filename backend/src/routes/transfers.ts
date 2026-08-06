@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import type { Beneficiary, Transfer } from "@prisma/client";
-import { prisma } from "../lib/prisma.js";
+import { prisma, SECRETS_CLIENT } from "../lib/prisma.js";
 import { requireClient, requireAdmin } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
 import { isValidIban, normalizeIban } from "../lib/iban.js";
@@ -636,8 +636,8 @@ async function adminTransferRoutes(app: FastifyInstance) {
     const transfer = await prisma.transfer.findUnique({
       where: { id },
       include: {
-        fromAccount: { include: { user: { omit: { passwordHash: true } } } },
-        toAccount: { include: { user: { omit: { passwordHash: true } } } },
+        fromAccount: { include: { user: { omit: SECRETS_CLIENT } } },
+        toAccount: { include: { user: { omit: SECRETS_CLIENT } } },
         beneficiary: true,
       },
     });
@@ -989,7 +989,7 @@ async function adminTransferRoutes(app: FastifyInstance) {
         ...(status ? { status: status as never } : {}),
         ...(userId ? { userId } : {}),
       },
-      include: { user: { omit: { passwordHash: true } } },
+      include: { user: { omit: SECRETS_CLIENT } },
       orderBy: { createdAt: "desc" },
       take: 300,
     });

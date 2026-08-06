@@ -114,6 +114,81 @@
   }
 
   form .hint { margin-top: calc(-1 * var(--ek-sp-2)); }
+
+  /* ---------- Bloc « Sécurité » : 2FA et code PIN ---------- */
+  .sec-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ek-sp-2);
+    margin-bottom: var(--ek-sp-3);
+  }
+  .sec-step { margin-top: var(--ek-sp-4); }
+  .sec-step[hidden] { display: none; }
+
+  /* QR d'enrôlement : image servie par l'API en data:, jamais par un tiers. */
+  .qr-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--ek-sp-4);
+    padding: var(--ek-sp-4);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+  }
+  .qr-box img {
+    flex: none;
+    width: 180px;
+    height: 180px;
+    background: #fff;
+    border-radius: var(--ek-r-field);
+  }
+  .qr-box .qr-side { flex: 1 1 220px; min-width: 200px; }
+  .secret-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ek-sp-2);
+    margin-top: var(--ek-sp-2);
+  }
+  .secret-value {
+    flex: 1 1 auto;
+    padding: 8px 10px;
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: var(--ek-fs-sm);
+    letter-spacing: 0.08em;
+    word-break: break-all;
+  }
+
+  /* Codes de secours : affichés une seule fois, donc mis en évidence. */
+  .backup-box {
+    padding: var(--ek-sp-4);
+    border: 1px solid var(--ek-line);
+    border-left: 3px solid var(--ek-green);
+    border-radius: var(--ek-r-field);
+    background: var(--ek-green-soft);
+  }
+  .backup-codes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: var(--ek-sp-2);
+    margin: var(--ek-sp-3) 0;
+    padding: 0;
+    list-style: none;
+  }
+  .backup-codes li {
+    padding: 8px 10px;
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+    background: var(--ek-white, #fff);
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: var(--ek-fs-sm);
+    letter-spacing: 0.06em;
+    text-align: center;
+  }
+  .backup-warn { font-weight: 600; }
 </style>
 </head>
 <body>
@@ -173,6 +248,134 @@
               de votre adresse email. Vous serez notifié du changement.
             </p>
             <button type="submit">Modifier mon email</button>
+          </form>
+        </div>
+
+        <!-- ---------- Double authentification (TOTP) ---------- -->
+        <div class="card">
+          <div class="section-title"><h2>Double authentification</h2></div>
+          <div id="twofa-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+          <div class="sec-state">
+            <span id="twofa-state" class="badge">Chargement…</span>
+            <span id="twofa-backup-count" class="hint"></span>
+          </div>
+
+          <p class="hint" id="twofa-intro">
+            Une fois activée, votre espace client demande à chaque connexion un code
+            à 6 chiffres affiché par une application d'authentification
+            (Google Authenticator, Authy, FreeOTP…). Sans cette application, un mot
+            de passe volé ne suffit plus à entrer.
+          </p>
+
+          <!-- Le mot de passe est exigé pour POSER le second facteur, comme pour
+               le retirer : un jeton emprunté ne doit pas permettre d'enrôler
+               l'application d'authentification de quelqu'un d'autre. -->
+          <div id="twofa-actions" hidden>
+            <label for="twofa-on-password">Mot de passe actuel</label>
+            <input type="password" id="twofa-on-password" autocomplete="current-password" />
+            <p class="hint">
+              Il est vérifié avant tout enrôlement : sans lui, une session laissée
+              ouverte suffirait à poser un second facteur sur votre compte.
+            </p>
+            <div class="actions">
+              <button type="button" class="btn" id="twofa-start">Activer la double authentification</button>
+            </div>
+          </div>
+
+          <!-- Étape 1 : enrôlement de l'application -->
+          <div class="sec-step" id="twofa-enroll" hidden>
+            <div class="qr-box">
+              <img id="twofa-qr" alt="QR code d'enrôlement de votre application d'authentification" />
+              <div class="qr-side">
+                <p class="hint" style="margin-top:0">
+                  Scannez ce QR code dans votre application. Si vous ne pouvez pas
+                  le scanner, saisissez cette clé à la main :
+                </p>
+                <div class="secret-line">
+                  <span class="secret-value" id="twofa-secret">&nbsp;</span>
+                  <button type="button" class="btn secondary" id="twofa-copy-secret">Copier</button>
+                </div>
+              </div>
+            </div>
+            <form id="twofa-enable-form" style="margin-top: var(--ek-sp-4)">
+              <label for="twofa-code">Code à 6 chiffres affiché par l'application</label>
+              <input type="text" id="twofa-code" inputmode="numeric" autocomplete="one-time-code"
+                     maxlength="7" required placeholder="123456" />
+              <div class="actions">
+                <button type="submit">Confirmer et activer</button>
+                <button type="button" class="btn secondary" id="twofa-cancel">Annuler</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Étape 2 : codes de secours, montrés UNE SEULE FOIS -->
+          <div class="sec-step" id="twofa-backup" hidden>
+            <div class="backup-box">
+              <p class="backup-warn">
+                Conservez ces codes de secours en lieu sûr. Ils ne seront plus
+                jamais affichés, et chacun ne peut servir qu'une seule fois.
+              </p>
+              <ul class="backup-codes" id="backup-codes"></ul>
+              <div class="actions">
+                <button type="button" class="btn secondary" id="backup-copy">Copier les codes</button>
+                <button type="button" class="btn" id="backup-done">J'ai noté mes codes</button>
+              </div>
+              <p class="hint">
+                Un code de secours remplace le code de l'application si vous perdez
+                votre téléphone : il permet de vous connecter et de désactiver la
+                double authentification.
+              </p>
+            </div>
+          </div>
+
+          <!-- Désactivation : mot de passe ET code -->
+          <div class="sec-step" id="twofa-off" hidden>
+            <form id="twofa-disable-form">
+              <label for="twofa-off-password">Mot de passe actuel</label>
+              <input type="password" id="twofa-off-password" required autocomplete="current-password" />
+              <label for="twofa-off-code">Code de l'application (ou code de secours)</label>
+              <input type="text" id="twofa-off-code" autocomplete="one-time-code" maxlength="32" required />
+              <p class="hint">
+                Le mot de passe et un code valide sont exigés tous les deux : ni l'un
+                ni l'autre ne suffit à retirer seul cette protection.
+              </p>
+              <button type="submit" class="btn danger">Désactiver la double authentification</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- ---------- Code PIN de confirmation ---------- -->
+        <div class="card">
+          <div class="section-title"><h2>Code PIN de confirmation</h2></div>
+          <div id="pin-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+          <div class="sec-state">
+            <span id="pin-state" class="badge">Chargement…</span>
+          </div>
+
+          <p class="hint">
+            Ce code sert uniquement à confirmer, depuis cet appareil, une connexion
+            demandée par QR code sur un ordinateur : l'ordinateur affiche un QR, vous
+            le scannez avec ce téléphone, puis vous saisissez ce code PIN pour
+            autoriser la connexion. Il ne remplace jamais votre mot de passe et,
+            à lui seul, il n'ouvre aucune session.
+          </p>
+
+          <form id="pin-form">
+            <label for="pin-password">Mot de passe actuel</label>
+            <input type="password" id="pin-password" required autocomplete="current-password" />
+            <label for="pin-value">Code PIN (6 chiffres minimum)</label>
+            <input type="password" id="pin-value" inputmode="numeric" minlength="6" maxlength="12"
+                   required autocomplete="new-password" />
+            <label for="pin-confirm">Confirmer le code PIN</label>
+            <input type="password" id="pin-confirm" inputmode="numeric" minlength="6" maxlength="12"
+                   required autocomplete="new-password" />
+            <p class="hint">
+              Évitez les codes devinables : chiffres identiques (000000), suites
+              (123456) ou motifs répétés (121212) sont refusés.
+            </p>
+            <button type="submit">Enregistrer mon code PIN</button>
           </form>
         </div>
 
@@ -512,7 +715,240 @@
       }
     });
 
+    // =================================================================
+    // SÉCURITÉ : double authentification (TOTP) et code PIN
+    // -----------------------------------------------------------------
+    // Rien n'est écrit en innerHTML : le secret, les codes de secours et
+    // les messages d'erreur viennent de l'API et passent par textContent.
+    // Aucune ressource externe : l'image du QR est le data: renvoyé par
+    // le serveur, jamais une URL de générateur tiers.
+    // =================================================================
+    const twofaMsg = document.getElementById("twofa-msg");
+    const pinMsg = document.getElementById("pin-msg");
+
+    /** Bascule d'affichage tolérante : une étape absente ne casse jamais la page. */
+    function montrer(id, visible) {
+      const node = document.getElementById(id);
+      if (node) node.hidden = !visible;
+    }
+
+    function setBadge(id, texte, classe) {
+      const node = document.getElementById(id);
+      if (!node) return;
+      node.className = "badge" + (classe ? " " + classe : "");
+      node.textContent = texte;
+    }
+
+    /* Presse-papiers : indisponible hors HTTPS et sur d'anciens navigateurs.
+       On ne laisse jamais le bouton « ne rien faire en silence ». */
+    async function copier(texte, bouton, msg) {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error("indisponible");
+        await navigator.clipboard.writeText(texte);
+        const libelle = bouton.textContent;
+        bouton.textContent = "Copié";
+        setTimeout(() => { bouton.textContent = libelle; }, 2000);
+      } catch {
+        showMsg(msg, "Copie impossible sur ce navigateur : sélectionnez le texte à la main.", "info");
+      }
+    }
+
+    /** Applique l'état renvoyé par GET /api/client/security. */
+    function renderSecurity(etat) {
+      const active = !!(etat && etat.deuxFacteurs && etat.deuxFacteurs.active);
+      setBadge("twofa-state", active ? "Activée" : "Non activée", active ? "active" : "");
+
+      const compteur = document.getElementById("twofa-backup-count");
+      if (compteur) {
+        const restants = etat && etat.codesDeSecours ? etat.codesDeSecours.restants : 0;
+        const total = etat && etat.codesDeSecours ? etat.codesDeSecours.total : 0;
+        compteur.textContent = active ? `${restants} code(s) de secours restant(s) sur ${total}` : "";
+      }
+
+      // Un enrôlement déjà commencé mais jamais confirmé ne protège rien :
+      // le bouton reste « Activer », et un nouvel appel repart d'un secret neuf.
+      montrer("twofa-actions", !active);
+      montrer("twofa-off", active);
+      montrer("twofa-enroll", false);
+      montrer("twofa-backup", false);
+
+      const defini = !!(etat && etat.pin && etat.pin.defini);
+      setBadge("pin-state", defini ? "Code PIN défini" : "Aucun code PIN", defini ? "active" : "");
+      const pinBtn = document.querySelector("#pin-form button[type=submit]");
+      if (pinBtn) pinBtn.textContent = defini ? "Modifier mon code PIN" : "Enregistrer mon code PIN";
+    }
+
+    async function loadSecurity() {
+      try {
+        renderSecurity(await api("/api/client/security"));
+      } catch (err) {
+        setBadge("twofa-state", "État indisponible", "");
+        setBadge("pin-state", "État indisponible", "");
+        // La page reste utilisable : on peut toujours tenter une action, et le
+        // serveur restera seul juge. On signale simplement la lecture ratée.
+        showMsg(twofaMsg, err && err.message ? err.message : "Réglages de sécurité indisponibles.", "error");
+        montrer("twofa-actions", true);
+      }
+    }
+
+    // ---------- Étape 1 : enrôlement ----------
+    document.getElementById("twofa-start").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const champMdp = document.getElementById("twofa-on-password");
+      const motDePasse = champMdp ? champMdp.value : "";
+      if (!motDePasse) {
+        showMsg(twofaMsg, "Saisissez votre mot de passe actuel pour activer la double authentification.", "error");
+        if (champMdp) champMdp.focus();
+        return;
+      }
+      btn.disabled = true;
+      showMsg(twofaMsg, "", "info");
+      try {
+        const data = await api("/api/client/security/totp/setup", {
+          method: "POST",
+          body: { password: motDePasse },
+        });
+        if (champMdp) champMdp.value = "";
+        const img = document.getElementById("twofa-qr");
+        if (data.qrDataUrl) {
+          // data: renvoyé par notre propre serveur — aucune requête sortante.
+          img.src = data.qrDataUrl;
+          img.style.display = "";
+        } else {
+          // Sans image, la clé en clair suffit à enrôler l'application à la main.
+          img.removeAttribute("src");
+          img.style.display = "none";
+        }
+        document.getElementById("twofa-secret").textContent = data.secret || "";
+        montrer("twofa-enroll", true);
+        montrer("twofa-actions", false);
+        document.getElementById("twofa-code").focus();
+      } catch (err) {
+        showMsg(twofaMsg, err && err.message ? err.message : "Activation impossible.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("twofa-copy-secret").addEventListener("click", (e) => {
+      copier(document.getElementById("twofa-secret").textContent || "", e.currentTarget, twofaMsg);
+    });
+
+    document.getElementById("twofa-cancel").addEventListener("click", () => {
+      // Abandon purement local : le secret provisoire reste en base sans rien
+      // protéger, et le prochain « Activer » l'écrasera.
+      montrer("twofa-enroll", false);
+      montrer("twofa-actions", true);
+      showMsg(twofaMsg, "", "info");
+    });
+
+    document.getElementById("twofa-enable-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = document.getElementById("twofa-code");
+      const btn = e.target.querySelector("button[type=submit]");
+      showMsg(twofaMsg, "", "info");
+      btn.disabled = true;
+      try {
+        const data = await api("/api/client/security/totp/enable", {
+          method: "POST",
+          body: { code: code.value.trim() },
+        });
+        code.value = "";
+
+        const liste = document.getElementById("backup-codes");
+        liste.replaceChildren(
+          ...(data.codesDeSecours || []).map((c) => el("li", null, c))
+        );
+        montrer("twofa-enroll", false);
+        montrer("twofa-backup", true);
+        showMsg(twofaMsg, (data && data.message) || "Double authentification activée.", "success");
+        refreshNotificationBadge();
+      } catch (err) {
+        showMsg(twofaMsg, err && err.message ? err.message : "Activation impossible.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // ---------- Codes de secours ----------
+    document.getElementById("backup-copy").addEventListener("click", (e) => {
+      const codes = Array.from(document.querySelectorAll("#backup-codes li"))
+        .map((li) => li.textContent)
+        .join("\n");
+      copier(codes, e.currentTarget, twofaMsg);
+    });
+
+    document.getElementById("backup-done").addEventListener("click", () => {
+      // Les codes disparaissent de l'écran ET de la mémoire de la page : ils ne
+      // sont plus consultables nulle part, exactement comme annoncé.
+      document.getElementById("backup-codes").replaceChildren();
+      montrer("twofa-backup", false);
+      loadSecurity();
+    });
+
+    // ---------- Désactivation ----------
+    document.getElementById("twofa-disable-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const password = document.getElementById("twofa-off-password");
+      const code = document.getElementById("twofa-off-code");
+      const btn = e.target.querySelector("button[type=submit]");
+      showMsg(twofaMsg, "", "info");
+      btn.disabled = true;
+      try {
+        const data = await api("/api/client/security/totp/disable", {
+          method: "POST",
+          body: { password: password.value, code: code.value.trim() },
+        });
+        e.target.reset();
+        showMsg(twofaMsg, (data && data.message) || "Double authentification désactivée.", "success");
+        loadSecurity();
+        refreshNotificationBadge();
+      } catch (err) {
+        showMsg(twofaMsg, err && err.message ? err.message : "Désactivation impossible.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // ---------- Code PIN ----------
+    document.getElementById("pin-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const password = document.getElementById("pin-password");
+      const pin = document.getElementById("pin-value");
+      const confirm = document.getElementById("pin-confirm");
+      const btn = e.target.querySelector("button[type=submit]");
+      showMsg(pinMsg, "", "info");
+
+      if (!/^[0-9]{6,12}$/.test(pin.value)) {
+        showMsg(pinMsg, "Le code PIN doit comporter de 6 à 12 chiffres.", "error");
+        pin.focus();
+        return;
+      }
+      if (pin.value !== confirm.value) {
+        showMsg(pinMsg, "Les deux codes PIN ne correspondent pas.", "error");
+        confirm.focus();
+        return;
+      }
+
+      btn.disabled = true;
+      try {
+        const data = await api("/api/client/security/pin", {
+          method: "PUT",
+          body: { password: password.value, pin: pin.value },
+        });
+        e.target.reset();
+        showMsg(pinMsg, (data && data.message) || "Code PIN enregistré.", "success");
+        loadSecurity();
+        refreshNotificationBadge();
+      } catch (err) {
+        showMsg(pinMsg, err && err.message ? err.message : "Enregistrement impossible.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     load();
+    loadSecurity();
   </script>
 </body>
 </html>

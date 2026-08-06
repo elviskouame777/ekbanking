@@ -112,6 +112,36 @@ model User {
   verificationSentAt    DateTime?
   verificationExpiresAt DateTime?
 
+  // ── Double authentification (TOTP) et code PIN de confirmation ───────────
+  // TOUTES ces colonnes sont NULLABLES et sans défaut : la table User est peuplée
+  // en production, et la double authentification est OPTIONNELLE. Un client qui
+  // ne l'active pas a ces cinq colonnes à null et se connecte exactement comme
+  // avant — aucune clientèle existante ne se retrouve bloquée par la migration.
+
+  /// Secret TOTP CHIFFRÉ (lib/crypto.ts, AES-256-GCM), jamais en clair.
+  /// Présent AVEC totpEnabledAt à null = secret PROVISOIRE, posé par /totp/setup
+  /// et pas encore confirmé : il ne protège rien et n'est pas exigé à la connexion.
+  /// Il faut avoir prouvé qu'on lit bien les codes (/totp/enable) pour l'activer.
+  totpSecretEncrypted String?
+  /// Instant d'activation. null = double authentification INACTIVE — c'est ce
+  /// champ, et lui seul, que la connexion interroge.
+  totpEnabledAt DateTime?
+  /// Codes de secours, en JSON : [{"h":"<sha-256 hex>","u":"<date ISO>"|null}].
+  /// Le code lui-même n'est jamais stocké ; il n'est montré qu'une fois, à
+  /// l'activation. « u » (used) marque la consommation : usage strictement unique.
+  /// SHA-256 et non bcrypt : ce sont des secrets à HAUTE ENTROPIE tirés au sort
+  /// (50 bits), pas des mots de passe devinables — il n'y a rien à ralentir, et
+  /// bcrypt obligerait à éprouver 8 hachages lents à chaque connexion de secours.
+  /// Même raisonnement que verificationTokenHash ci-dessus.
+  totpBackupCodesHashed String?
+
+  /// Empreinte bcrypt du code PIN. Sert UNIQUEMENT à confirmer, depuis le
+  /// téléphone déjà connecté, une demande de connexion par QR code venue d'un
+  /// autre appareil. Ce n'est pas un mot de passe de connexion : à lui seul il
+  /// n'ouvre aucune session. Jamais stocké en clair, jamais renvoyé.
+  pinHash      String?
+  pinUpdatedAt DateTime?
+
   accounts      Account[]
   beneficiaries Beneficiary[]
   notifications Notification[]

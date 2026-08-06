@@ -47,10 +47,34 @@ function seedPassword(): string {
   return "ChangeMe123!";
 }
 
+/**
+ * Racine publique du service, telle qu'un navigateur la voit.
+ *
+ * ⚠️ SÉCURITÉ. Tout ce qui fabrique un lien DESTINÉ À ÊTRE OUVERT AILLEURS (le
+ * lien de confirmation d'adresse, l'URL encodée dans un QR code de connexion)
+ * doit partir d'ici, et JAMAIS d'un en-tête de la requête : `request.host` et
+ * `request.protocol` honorent X-Forwarded-Host / X-Forwarded-Proto, que
+ * n'importe quel appelant écrit à sa guise. Une API qui déduirait l'origine de
+ * ces en-têtes fabriquerait, à la demande, un QR code envoyant le téléphone
+ * d'un client sur le domaine d'un attaquant — avec un identifiant de session
+ * réel en paramètre.
+ *
+ * Vide en développement : les modules concernés retombent alors sur l'en-tête
+ * `Host` RÉEL (celui sur lequel le routeur a aiguillé), ce qui suffit sur
+ * localhost. En production, render.yaml la fixe.
+ */
+function publicBaseUrl(): string {
+  const brut = (process.env.PUBLIC_BASE_URL ?? "").trim();
+  if (!brut) return "";
+  return brut.replace(/\/+$/, "");
+}
+
 export const env = {
   port: Number(process.env.PORT ?? 4100),
   nodeEnv: process.env.NODE_ENV ?? "development",
   isProduction,
+  /** Racine publique (sans barre finale), ou chaîne vide si non configurée. */
+  publicBaseUrl: publicBaseUrl(),
   jwtSecret: required("JWT_SECRET"),
   /// Clé de chiffrement des données de carte (numéro, CVV). Distincte du secret JWT :
   /// une fuite de jeton ne doit pas donner accès aux numéros de carte.

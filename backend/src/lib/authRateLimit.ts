@@ -105,6 +105,36 @@ const REGLES: Regle[] = [
     facteurIp: 4,
   },
   {
+    /**
+     * SECONDE ÉTAPE DE LA CONNEXION (code TOTP ou code de secours).
+     *
+     * Le motif de « connexion-client » (`…/login/?$`) ne couvre PAS ce chemin :
+     * sans cette règle, la route n'était comptée par rien. Et le plafond de 5
+     * essais par défi ne fermait pas la porte, puisqu'il suffisait de redemander
+     * un défi — un login réussi répond 200, ce qui REMET à zéro le seau
+     * « echecs » de la règle amont. Restaient les 20 req/min/IP de server.ts.
+     *
+     * `comptage: "tout"` et non « echecs » : un succès ne doit pas rouvrir le
+     * quota, sinon la boucle « un login + cinq codes » repart intacte. Un client
+     * légitime ne présente qu'un ou deux codes par connexion : 10 par quart
+     * d'heure lui laisse toute la place.
+     *
+     * Le corps ne porte pas d'email (seulement le défi et le code) : la clé
+     * IP + email ne se forme pas, seul le seau de l'IP joue — d'où facteurIp 3,
+     * qui laisse respirer plusieurs clients derrière une même sortie internet.
+     * Le plafond PAR TITULAIRE, lui, est posé dans routes/auth.ts : c'est celui
+     * qui tient face à un attaquant qui change d'adresse.
+     */
+    nom: "code-2fa",
+    methode: "POST",
+    chemin: /^\/api\/auth\/client\/login\/2fa\/?$/,
+    max: 10,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "anonyme",
+    comptage: "tout",
+    facteurIp: 3,
+  },
+  {
     nom: "connexion-admin",
     methode: "POST",
     chemin: /^\/api\/auth\/admin\/login\/?$/,

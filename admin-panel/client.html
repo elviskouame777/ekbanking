@@ -315,6 +315,31 @@
         actions.appendChild(suspend);
       }
 
+      /* RÉARMEMENT DE LA DOUBLE AUTHENTIFICATION.
+         Seule issue d'un titulaire ayant perdu à la fois son téléphone et ses
+         codes de secours : la désactivation depuis l'espace client réclame un
+         code valide, qu'il ne peut plus produire — et il ne peut même plus se
+         connecter pour la demander. Le bouton n'apparaît que si l'option est
+         réellement posée sur le compte. */
+      if (user.totpEnabledAt) {
+        var reset2fa = el("button", { class: "secondary", text: "Réinitialiser la double authentification" });
+        reset2fa.addEventListener("click", function () {
+          confirmDialog("Réinitialiser la double authentification ?", [
+            { text: user.firstName + " " + user.lastName + " pourra de nouveau se connecter avec son seul mot de passe.", strong: true },
+            "À ne faire qu'à la demande du titulaire, après l'avoir identifié : cette action retire une protection de son compte. Le client en est notifié, et l'action est journalisée."
+          ], { confirmLabel: "Réinitialiser" }).then(function (yes) {
+            if (!yes) return;
+            withBusy(reset2fa, "Réinitialisation…", function () {
+              return api("/api/admin/users/" + userId + "/2fa/reset", { method: "POST" });
+            }).then(function () {
+              flash("Double authentification réinitialisée. Le client en a été notifié.", "success");
+              load();
+            }).catch(function (e) { flash(errText(e), "error"); });
+          });
+        });
+        actions.appendChild(reset2fa);
+      }
+
       headerEl.appendChild(el("div", { class: "card" }, [
         el("div", {
           style: "display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--ek-sp-4);"

@@ -1,11 +1,29 @@
 const TOKEN_KEY = "ek_client_token";
 const USER_KEY = "ek_client_user";
 
-function getToken() { return localStorage.getItem(TOKEN_KEY); }
+/* Un navigateur ayant subi l'ancien bug porte encore la chaîne "undefined" dans
+   son stockage : elle est truthy, donc elle rouvrirait la boucle de redirection
+   à la première visite après correctif. On la traite comme une absence de jeton
+   — le client retombe simplement sur le formulaire de connexion. */
+function getToken() {
+  const brut = localStorage.getItem(TOKEN_KEY);
+  if (!brut || brut === "undefined" || brut === "null") return null;
+  return brut;
+}
 function getUser() { try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); } catch { return null; } }
+/* Garde-fou : SANS jeton, on n'écrit RIEN.
+   localStorage.setItem convertit tout en chaîne : appelé avec `undefined` — ce
+   que renvoyait une réponse de connexion en deux temps (twoFactorRequired, sans
+   token) — il écrivait la chaîne littérale "undefined", que getToken() rendait
+   ensuite comme un jeton parfaitement truthy. requireAuth() laissait passer,
+   l'API répondait 401 sur `Bearer undefined`, clearSession() renvoyait à la
+   connexion : le client bouclait indéfiniment. Un appel sans jeton est un bug
+   d'appelant, jamais une session : on le refuse ici, une fois pour toutes. */
 function setSession(token, user) {
+  if (!token || typeof token !== "string") return false;
   localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  localStorage.setItem(USER_KEY, JSON.stringify(user ?? null));
+  return true;
 }
 /* Remplace le jeton SANS toucher au profil mémorisé.
    Sert après un changement de mot de passe : le serveur invalide toutes les

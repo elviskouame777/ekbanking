@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Autoriser une connexion — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     PAGE CONÇUE POUR UN TÉLÉPHONE.
+     Une seule colonne, du texte lisible sans zoom, des cibles tactiles
+     larges (54 px minimum). Elle s'ouvre en scannant un QR code : elle
+     n'est presque jamais vue sur un écran d'ordinateur.
+     Uniquement des var(--ek-*) : aucune couleur en dur.
+     ------------------------------------------------------------------ */
+  .qr-page {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: var(--ek-sp-5) clamp(16px, 5vw, 24px) var(--ek-sp-8);
+  }
+  .qr-page .brand { display: inline-block; margin-bottom: var(--ek-sp-5); }
+  .qr-page h1 { margin: 0 0 var(--ek-sp-2); font-size: clamp(1.4rem, 5.5vw, 1.75rem); }
+  .qr-page p { line-height: 1.6; }
+
+  /* Avertissement d'hameçonnage : c'est la pièce maîtresse de cette page,
+     elle doit être lue AVANT les boutons, donc placée avant eux. */
+  .qr-alerte {
+    margin: var(--ek-sp-4) 0;
+    padding: 14px 16px;
+    border: 1px solid var(--ek-warn-line);
+    border-left: 4px solid var(--ek-warn-ink);
+    border-radius: var(--ek-r-field);
+    background: var(--ek-warn-bg);
+    color: var(--ek-warn-ink);
+    font-size: 0.95rem;
+    line-height: 1.55;
+  }
+  .qr-alerte strong { display: block; margin-bottom: 4px; }
+
+  .qr-contexte { margin: var(--ek-sp-4) 0; }
+  .qr-contexte dl { margin: 0; }
+  .qr-ligne {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--ek-line);
+  }
+  .qr-ligne:last-child { border-bottom: 0; }
+  .qr-ligne dt { margin: 0; color: var(--ek-gray); font-size: 0.9rem; }
+  .qr-ligne dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+
+  .qr-page label { display: block; margin-top: var(--ek-sp-4); font-weight: 600; }
+  #pin {
+    width: 100%;
+    margin-top: 8px;
+    padding: 14px 16px;
+    font-size: 1.5rem;
+    letter-spacing: 0.35em;
+    text-align: center;
+  }
+
+  /* Confirmer et Refuser ont le MÊME poids visuel : refuser ne doit jamais
+     être le choix discret. Empilés, pleine largeur, dans cet ordre à
+     l'écran mais tous deux immédiatement visibles sans faire défiler. */
+  .qr-boutons { display: flex; flex-direction: column; gap: 12px; margin-top: var(--ek-sp-5); }
+  .qr-boutons .btn {
+    width: 100%;
+    min-height: 54px;
+    justify-content: center;
+    font-size: 1.05rem;
+  }
+  .qr-chrono { text-align: center; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+  .qr-retour { margin-top: var(--ek-sp-6); text-align: center; }
+</style>
+</head>
+<body>
+  <main class="qr-page">
+    <a href="/app/dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+
+    <h1>Autoriser une connexion</h1>
+    <p id="intro" class="hint">Vérification de la demande…</p>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+    <!-- Tout le bloc de décision reste caché tant que le contexte n'est pas
+         chargé : on ne demande jamais un code PIN sans avoir montré POUR QUOI. -->
+    <section id="decision" hidden>
+      <div class="qr-alerte">
+        <strong>Vous n'êtes pas en train de vous connecter sur un ordinateur ? Refusez.</strong>
+        Confirmer ouvrira une session complète sur l'appareil décrit ci-dessous —
+        comptes, virements, cartes. Si ce n'est pas le vôtre, ou si quelqu'un vous
+        a demandé de scanner ce code, refusez et n'entrez aucun code.
+      </div>
+
+      <div class="qr-contexte card">
+        <dl>
+          <div class="qr-ligne"><dt>Appareil</dt><dd id="ctx-navigateur">—</dd></div>
+          <div class="qr-ligne"><dt>Système</dt><dd id="ctx-systeme">—</dd></div>
+          <div class="qr-ligne"><dt>Adresse (approximative)</dt><dd id="ctx-ip">—</dd></div>
+          <div class="qr-ligne"><dt>Demande reçue à</dt><dd id="ctx-heure">—</dd></div>
+        </dl>
+      </div>
+      <p id="chrono" class="qr-chrono" role="status" aria-live="polite"></p>
+
+      <form id="pin-form" autocomplete="off">
+        <label for="pin">Votre code PIN de confirmation</label>
+        <input
+          type="password"
+          id="pin"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          autocomplete="off"
+          maxlength="12"
+          required
+          aria-describedby="pin-aide"
+        />
+        <p id="pin-aide" class="hint">
+          Le code que vous avez choisi dans votre espace, rubrique Sécurité.
+          Il ne sert qu'à confirmer ce genre de demande.
+        </p>
+
+        <div class="qr-boutons">
+          <button type="submit" id="confirmer" class="btn success">Confirmer la connexion</button>
+          <button type="button" id="refuser" class="btn danger">Refuser</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Visiteur non connecté sur ce téléphone. -->
+    <section id="connexion-requise" hidden>
+      <p>
+        Pour autoriser une connexion, vous devez d'abord être connecté à votre
+        espace client <strong>sur ce téléphone</strong>. Connectez-vous, puis
+        scannez à nouveau le QR code affiché sur l'ordinateur.
+      </p>
+      <div class="qr-boutons">
+        <a href="/app/login.html" class="btn">Me connecter sur ce téléphone</a>
+      </div>
+    </section>
+
+    <p class="qr-retour hint"><a href="/app/dashboard.html">Retour à mon espace</a></p>
+  </main>
+
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+    /* ═══════════════════════════════════════════════════════════════════════
+       PAGE D'APPROBATION — CÔTÉ TÉLÉPHONE
+
+       C'est ici que se joue la sécurité de toute la fonction : la personne qui
+       confirme doit COMPRENDRE ce qu'elle autorise. La page montre donc d'abord
+       le contexte de la demande (appareil, système, adresse approximative,
+       heure) et l'avertissement d'hameçonnage, et seulement ensuite le champ du
+       code PIN. Le bouton « Refuser » a exactement le même poids visuel que
+       « Confirmer » : un refus doit être aussi facile qu'un accord.
+
+       Aucune donnée reçue de l'API n'est insérée en HTML : tout passe par
+       textContent. Et aucun appel raté ne laisse la page muette — chaque échec
+       se termine par une phrase lisible et une issue.
+       ═══════════════════════════════════════════════════════════════════════ */
+    (function () {
+      var msg = document.getElementById("msg");
+      var intro = document.getElementById("intro");
+      var decision = document.getElementById("decision");
+      var connexionRequise = document.getElementById("connexion-requise");
+      var champPin = document.getElementById("pin");
+      var formulaire = document.getElementById("pin-form");
+      var boutonConfirmer = document.getElementById("confirmer");
+      var boutonRefuser = document.getElementById("refuser");
+      var chrono = document.getElementById("chrono");
+      var minuteurChrono = null;
+      var expireLe = 0;
+      var termine = false;
+
+      function afficher(texte, type) {
+        showMsg(msg, texte, type || "info");
+      }
+
+      /** Identifiant de session, lu dans l'adresse. Forme stricte, sinon rien. */
+      function identifiant() {
+        var brut = "";
+        try {
+          brut = new URLSearchParams(window.location.search).get("s") || "";
+        } catch (e) { brut = ""; }
+        return /^[0-9a-f]{64}$/.test(brut) ? brut : null;
+      }
+
+      function terminer(texte, type) {
+        termine = true;
+        if (minuteurChrono) { clearInterval(minuteurChrono); minuteurChrono = null; }
+        decision.hidden = true;
+        connexionRequise.hidden = true;
+        chrono.textContent = "";
+        intro.textContent = "";
+        afficher(texte, type);
+      }
+
+      function demanderConnexion() {
+        if (minuteurChrono) { clearInterval(minuteurChrono); minuteurChrono = null; }
+        decision.hidden = true;
+        connexionRequise.hidden = false;
+        intro.textContent = "";
+      }
+
+      var sessionId = identifiant();
+      if (!sessionId) {
+        terminer(
+          "Ce lien ne correspond à aucune demande de connexion. Ouvrez la page de connexion " +
+            "sur l'ordinateur, puis scannez le QR code qui s'y affiche.",
+          "error"
+        );
+        return;
+      }
+
+      if (!getToken()) {
+        intro.textContent = "";
+        demanderConnexion();
+        afficher(
+          "Vous n'êtes pas connecté sur ce téléphone : impossible d'autoriser cette demande.",
+          "info"
+        );
+        return;
+      }
+
+      /* ── Contexte de la demande ─────────────────────────────────────── */
+      function majChrono() {
+        if (termine) return;
+        var reste = Math.ceil((expireLe - Date.now()) / 1000);
+        if (reste <= 0) {
+          terminer(
+            "Cette demande a expiré : elle n'est valable que deux minutes. Rafraîchissez le " +
+              "QR code sur l'ordinateur, puis scannez-le à nouveau.",
+            "info"
+          );
+          return;
+        }
+        var m = Math.floor(reste / 60);
+        var s = reste % 60;
+        chrono.textContent =
+          "Cette demande expire dans " + (m > 0 ? m + " min " + (s < 10 ? "0" : "") + s + " s" : s + " s") + ".";
+      }
+
+      function heureLisible(iso) {
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return "—";
+        return d.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+      }
+
+      async function chargerContexte() {
+        var res, data;
+        try {
+          res = await fetch("/api/auth/qr/session/" + encodeURIComponent(sessionId) + "/contexte", {
+            headers: { Authorization: "Bearer " + getToken() },
+          });
+          data = await res.json().catch(function () { return {}; });
+        } catch (e) {
+          terminer(
+            "Serveur injoignable. Vérifiez votre connexion internet, puis scannez de nouveau le QR code.",
+            "error"
+          );
+          return;
+        }
+
+        if (res.status === 401) {
+          clearSession();
+          demanderConnexion();
+          afficher(
+            "Votre session sur ce téléphone a expiré. Reconnectez-vous, puis scannez de nouveau le QR code.",
+            "info"
+          );
+          return;
+        }
+        if (!res.ok) {
+          terminer(
+            (data && typeof data.error === "string" && data.error) ||
+              "Cette demande de connexion n'est plus valable.",
+            "info"
+          );
+          return;
+        }
+
+        /* textContent partout : ces valeurs viennent du serveur, et l'en-tête
+           du navigateur demandeur est écrit par l'appareil demandeur. */
+        document.getElementById("ctx-navigateur").textContent = data.navigateur || "inconnu";
+        document.getElementById("ctx-systeme").textContent = data.systeme || "inconnu";
+        document.getElementById("ctx-ip").textContent = data.ip || "inconnue";
+        document.getElementById("ctx-heure").textContent = heureLisible(data.demandeeLe);
+
+        expireLe = Date.parse(data.expireLe) || Date.now() + 120000;
+        intro.textContent =
+          "Un ordinateur demande à ouvrir votre espace client. Vérifiez ces informations avant de décider.";
+        decision.hidden = false;
+        majChrono();
+        minuteurChrono = setInterval(majChrono, 1000);
+
+        /* ⚠️ AUCUN focus() sur le champ PIN.
+           Sur un téléphone — le seul appareil censé voir cette page — donner le
+           focus à une saisie ouvre le clavier virtuel et fait défiler le champ
+           dans la zone restante. Or le champ arrive APRÈS l'avertissement
+           d'hameçonnage et les quatre lignes de contexte : le clavier les
+           poussait hors écran à l'instant précis où l'utilisateur voit
+           apparaître « tapez votre code ». La page réclamait donc une
+           confirmation sans avoir laissé lire ce qu'elle autorisait — en
+           annulant SA PROPRE contre-mesure, la seule qui donne à la victime
+           une chance de reconnaître que l'ordinateur décrit n'est pas le sien.
+           On amène l'avertissement en HAUT de l'écran, et c'est tout. */
+        try {
+          var alerte = document.querySelector(".qr-alerte");
+          if (alerte && alerte.scrollIntoView) alerte.scrollIntoView({ block: "start" });
+        } catch (e) { /* navigateur trop ancien : l'affichage reste correct */ }
+
+        /* Délai de lecture : le geste réflexe « je tape et je valide » est rendu
+           impossible pendant 3 secondes. REFUSER, lui, reste actif tout de suite —
+           un refus ne doit jamais être plus difficile qu'un accord. */
+        ouvrirLaSaisieApresLecture();
+      }
+
+      /** Champ PIN et bouton « Confirmer » verrouillés le temps de lire. */
+      var DELAI_LECTURE_MS = 3000;
+      function ouvrirLaSaisieApresLecture() {
+        champPin.disabled = true;
+        boutonConfirmer.disabled = true;
+        var libelle = boutonConfirmer.textContent;
+        var reste = Math.ceil(DELAI_LECTURE_MS / 1000);
+        boutonConfirmer.textContent = "Lisez les informations… (" + reste + " s)";
+
+        var tic = setInterval(function () {
+          reste -= 1;
+          if (termine) { clearInterval(tic); return; }
+          if (reste > 0) {
+            boutonConfirmer.textContent = "Lisez les informations… (" + reste + " s)";
+            return;
+          }
+          clearInterval(tic);
+          boutonConfirmer.textContent = libelle;
+          if (termine) return;
+          champPin.disabled = false;
+          boutonConfirmer.disabled = false;
+        }, 1000);
+      }
+
+      /* ── Confirmation ───────────────────────────────────────────────── */
+      formulaire.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        if (termine) return;
+        var pin = (champPin.value || "").trim();
+        if (!/^\d{4,12}$/.test(pin)) {
+          afficher("Saisissez votre code PIN (chiffres uniquement).", "error");
+          champPin.focus();
+          return;
+        }
+
+        boutonConfirmer.disabled = true;
+        boutonRefuser.disabled = true;
+        var libelle = boutonConfirmer.textContent;
+        boutonConfirmer.textContent = "Confirmation…";
+
+        var res, data;
+        try {
+          res = await fetch("/api/auth/qr/approve", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + getToken() },
+            body: JSON.stringify({ sessionId: sessionId, pin: pin }),
+          });
+          data = await res.json().catch(function () { return {}; });
+        } catch (err) {
+          boutonConfirmer.disabled = false;
+          boutonRefuser.disabled = false;
+          boutonConfirmer.textContent = libelle;
+          afficher("Serveur injoignable. Réessayez dans un instant.", "error");
+          return;
+        }
+
+        boutonConfirmer.textContent = libelle;
+        champPin.value = "";
+
+        if (res.ok) {
+          terminer(
+            (data && data.message) ||
+              "Connexion autorisée. Revenez sur l'ordinateur : votre espace s'y ouvre.",
+            "success"
+          );
+          return;
+        }
+
+        if (res.status === 401 && data && data.sessionAnnulee) {
+          terminer(data.error, "error");
+          return;
+        }
+        if (res.status === 404 || res.status === 429 || res.status === 409) {
+          terminer(
+            (data && typeof data.error === "string" && data.error) ||
+              "Cette demande n'est plus valable.",
+            res.status === 409 ? "info" : "error"
+          );
+          return;
+        }
+
+        /* Code faux, essais restants : on laisse réessayer. */
+        boutonConfirmer.disabled = false;
+        boutonRefuser.disabled = false;
+        afficher(
+          (data && typeof data.error === "string" && data.error) || "Code PIN incorrect.",
+          "error"
+        );
+        champPin.focus();
+      });
+
+      /* ── Refus ──────────────────────────────────────────────────────── */
+      boutonRefuser.addEventListener("click", async function () {
+        if (termine) return;
+        boutonConfirmer.disabled = true;
+        boutonRefuser.disabled = true;
+
+        var res, data;
+        try {
+          res = await fetch("/api/auth/qr/refuse", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + getToken() },
+            body: JSON.stringify({ sessionId: sessionId }),
+          });
+          data = await res.json().catch(function () { return {}; });
+        } catch (e) {
+          boutonConfirmer.disabled = false;
+          boutonRefuser.disabled = false;
+          afficher("Serveur injoignable. Réessayez, ou ignorez simplement cette demande : elle expire seule en deux minutes.", "error");
+          return;
+        }
+
+        terminer(
+          res.ok
+            ? (data && data.message) || "Demande refusée. Aucune connexion n'a été ouverte."
+            : (data && typeof data.error === "string" && data.error) ||
+                "Cette demande n'était déjà plus valable : aucune connexion n'a été ouverte.",
+          res.ok ? "success" : "info"
+        );
+      });
+
+      chargerContexte();
+    })();
+  </script>
+</body>
+</html>
