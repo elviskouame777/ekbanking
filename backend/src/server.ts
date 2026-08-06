@@ -62,11 +62,26 @@ const app = Fastify({
   // authRateLimit, quota de @fastify/rate-limit) s'effondraient — il suffisait de
   // changer d'en-tête à chaque essai pour forcer un mot de passe sans plafond.
   // Avec un nombre n, proxy-addr parcourt [socket.remoteAddress, ...XFF inversé]
-  // et s'arrête après n sauts : n = 1 retient la DERNIÈRE valeur du
-  // X-Forwarded-For, celle que Render vient d'ajouter, donc non falsifiable.
-  // Si l'hébergeur intercalait un jour deux couches de proxy, passer à 2 — jamais
-  // à `true`.
-  trustProxy: 1,
+  // et s'arrête après n sauts.
+  //
+  // POURQUOI 2 ET NON 1 — mesuré en production, pas supposé (route /api/_diag/ip) :
+  // Render place CLOUDFLARE devant l'application. La chaîne réellement reçue est
+  //     X-Forwarded-For: <vraie IP du client>, <IP du nœud Cloudflare>
+  // et le nœud Cloudflare CHANGE à chaque requête (172.70.243.71, 172.70.247.160,
+  // 172.70.250.224, 172.69.156.213 sur quatre appels consécutifs).
+  // Avec n = 1, request.ip valait donc ce nœud mouvant : chaque tentative tombait
+  // dans un compteur neuf et la limitation ne bloquait jamais rien en production,
+  // alors qu'elle fonctionnait parfaitement en local (où il n'y a aucun proxy).
+  // Avec n = 2 on franchit le socket interne PUIS le nœud Cloudflare, et on
+  // retient la vraie IP du client — stable, et non falsifiable : un en-tête forgé
+  // par le client se retrouve poussé d'un cran vers la gauche par Cloudflare, donc
+  // hors de la fenêtre de confiance.
+  //
+  // ⚠️ JAMAIS `true` : proxy-addr retiendrait alors l'entrée la plus à GAUCHE,
+  // celle que le client écrit lui-même — request.ip redeviendrait falsifiable et
+  // tous les compteurs qui en dérivent s'effondreraient.
+  // Si l'hébergement change un jour de topologie, remesurer avant de retoucher.
+  trustProxy: 2,
   logger:
     env.nodeEnv === "development"
       ? { transport: { target: "pino-pretty" }, serializers: { req: reqSansQuery } }
