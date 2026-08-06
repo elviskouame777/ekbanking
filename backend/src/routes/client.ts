@@ -1,0 +1,171 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { prisma } from "../lib/prisma.js";
+import { requireClient } from "../lib/auth.js";
+import { decryptSecret, groupPan } from "../lib/crypto.js";
+import { formatIban } from "../lib/iban.js";
+import { clientTransferView, incomingTransferView } from "./transfers.js";
+
+const cardRequestSchema = z.object({
+  accountId: z.string().uuid(),
+});
+
+export async function clientRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", requireClient);
+
+  app.get("/api/client/accounts", async (request) => {
+    const accounts = await prisma.account.findMany({
+      where: { userId: request.auth!.sub },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        accountNumber: true,
+        iban: true,
+        type: true,
+        currency: true,
+        balance: true,
+        status: true,
+        createdAt: true,
+      },
+    });
+    // ibanFormate : version lisible (blocs de 4) pour l'affichage, sans perdre la valeur brute.
+    return accounts.map((account) => ({
+      ...account,
+      ibanFormate: account.iban ? formatIban(account.iban) : null,
+    }));
+  });
+
+  app.get("/api/client/accounts/:id/ledger", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const account = await prisma.account.findFirst({
+      where: { id, userId: request.auth!.sub },
+    });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    return prisma.ledgerEntry.findMany({
+      where: { accountId: id },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+  });
+
+  app.get("/api/client/transfers", async (request) => {
+    const accounts = await prisma.account.findMany({
+      where: { userId: request.auth!.sub },
+      select: { id: true },
+    });
+    const accountIds = accounts.map((a) => a.id);
+
+    const transfers = await prisma.transfer.findMany({
+      where: {
+        OR: [{ fromAccountId: { in: accountIds } }, { toAccountId: { in: accountIds } }],
+      },
+      orderBy: { requestedAt: "desc" },
+      take: 100,
+    });
+
+    // La ligne Transfer BRUTE ne sort JAMAIS : elle contient le code attendu, le code
+    // saisi et le nom de stockage du justificatif. On projette exactement comme le
+    // fait le détail (/api/client/transfers/:id) — l'émetteur voit son dossier, le
+    // destinataire n'a droit qu'au résumé de ce qui lui arrive, pas au dialogue
+    // privé entre l'émetteur et la banque.
+    return transfers.map((t) =>
+      t.fromAccountId && accountIds.includes(t.fromAccountId)
+        ? clientTransferView(t)
+        : incomingTransferView(t)
+    );
+  });
+
+  // NOTE : la création de virement (POST /api/client/transfers) vit désormais dans
+  // routes/transfers.ts, avec le carnet de bénéficiaires, la barre de progression et
+  // les pièces réclamées par l'admin. Elle a été retirée d'ici pour qu'une seule
+  // route réponde à cette URL (Fastify refuse de démarrer sur une route dupliquée).
+
+  app.get("/api/client/cards", async (request) => {
+    const accounts = await prisma.account.findMany({
+      where: { userId: request.auth!.sub },
+      select: { id: true },
+    });
+    // Liste : jamais de numéro complet ni de CVV. Ils ne sortent que par
+    // POST /api/client/cards/:id/reveal, à la demande explicite du titulaire.
+    return prisma.card.findMany({
+      where: { accountId: { in: accounts.map((a) => a.id) } },
+      orderBy: { requestedAt: "desc" },
+      select: {
+        id: true,
+        accountId: true,
+        last4: true,
+        holderName: true,
+        expiryMonth: true,
+        expiryYear: true,
+        status: true,
+        requestedAt: true,
+        decidedAt: true,
+        decisionNote: true,
+      },
+    });
+  });
+
+  app.post("/api/client/cards", async (request, reply) => {
+    const parsed = cardRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const account = await prisma.account.findFirst({
+      where: { id: parsed.data.accountId, userId: request.auth!.sub },
+    });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    const card = await prisma.card.create({
+      data: { accountId: account.id },
+    });
+    return reply.code(201).send({
+      id: card.id,
+      status: card.status,
+      message: "Demande de carte envoyée. Elle sera activée après validation par un administrateur.",
+    });
+  });
+
+  /**
+   * Révèle le numéro complet et le CVV de SA carte au titulaire.
+   * La propriété est vérifiée par le compte rattaché à la carte, en partant de
+   * request.auth.sub — jamais d'un identifiant fourni dans la requête.
+   */
+  app.post("/api/client/cards/:id/reveal", async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    const card = await prisma.card.findFirst({
+      where: { id, account: { userId: request.auth!.sub } },
+    });
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    if (card.status !== "ACTIVE") {
+      return reply
+        .code(403)
+        .send({ error: "Seule une carte active peut être consultée. Contactez votre conseiller." });
+    }
+    if (!card.panEncrypted) {
+      return reply.code(409).send({
+        error:
+          "Le numéro de cette carte n'est plus disponible : elle a été émise avant la mise en place du chiffrement. Demandez sa réémission à votre conseiller.",
+      });
+    }
+
+    const pan = decryptSecret(card.panEncrypted);
+    const cvv = decryptSecret(card.cvvEncrypted);
+    if (!pan) {
+      return reply.code(409).send({
+        error:
+          "Le numéro de cette carte est illisible (donnée altérée ou clé de chiffrement changée). Demandez sa réémission à votre conseiller.",
+      });
+    }
+
+    return reply.send({
+      id: card.id,
+      cardNumber: groupPan(pan),
+      cvv,
+      holderName: card.holderName,
+      expiryMonth: card.expiryMonth,
+      expiryYear: card.expiryYear,
+      last4: card.last4,
+    });
+  });
+}

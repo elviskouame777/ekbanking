@@ -1,0 +1,566 @@
+/* ==========================================================================
+   EKBANKING — ADMIN PANEL · feuille COMPLÉMENTAIRE
+   --------------------------------------------------------------------------
+   Le langage visuel (palette vert forêt + crème, Montserrat, titres légers,
+   boutons pilule, cartes à plat, tableaux, badges, modale, topbar verte)
+   vient INTÉGRALEMENT de /shared/theme.css, qui doit être chargé AVANT ce
+   fichier sur chaque page :
+
+       <link rel="stylesheet" href="/shared/theme.css" />
+       <link rel="stylesheet" href="style.css" />
+       ... et <body class="admin"> pour la topbar vert plein.
+
+   Ici : UNIQUEMENT ce qui est propre au back-office et absent du socle.
+   Règle absolue : aucun token de couleur en dur, tout passe par var(--ek-*).
+   L'ancien thème brun/or a été entièrement supprimé.
+   ========================================================================== */
+
+
+/* ==========================================================================
+   1. ÉCRAN DE CONNEXION STAFF (login.html)
+   Plus sobre et plus « service interne » que le login client : fond crème,
+   bandeau vert forêt en tête de page, carte posée dessus.
+   ========================================================================== */
+
+body.admin.auth-page {
+  background: var(--ek-cream);
+}
+
+/* Bandeau vert plein derrière la carte : signale la zone back-office
+   exactement comme le fait la topbar sur les pages internes. */
+.staff-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 210px;
+  background: var(--ek-green);
+  border-bottom: 1px solid var(--ek-green-press);
+  z-index: 0;
+}
+
+body.admin.auth-page .auth-container {
+  position: relative;
+  z-index: 1;
+  margin-top: 88px;
+  border-top-width: 3px;
+  box-shadow: var(--ek-shadow-lift);
+}
+
+/* Sur-titre « Back-office administrateur » */
+.staff-kicker {
+  margin: var(--ek-sp-2) 0 0;
+  color: var(--ek-mint-ink);
+  font-size: var(--ek-fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+}
+
+/* Filet crème de séparation avant le formulaire */
+.staff-rule {
+  margin: var(--ek-sp-5) 0 0;
+  border: 0;
+  border-top: 1px solid var(--ek-line);
+}
+
+/* Mention légale de bas de carte */
+.staff-note {
+  margin-top: var(--ek-sp-5);
+  padding-top: var(--ek-sp-4);
+  border-top: 1px solid var(--ek-line-soft);
+  text-align: center;
+  font-size: var(--ek-fs-xs);
+  line-height: 1.6;
+}
+
+@media (max-width: 720px) {
+  .staff-band { height: 150px; }
+  body.admin.auth-page .auth-container { margin-top: 56px; }
+}
+
+
+/* ==========================================================================
+   2. EN-TÊTE DE PAGE (dashboard) — titre + action à droite
+   ========================================================================== */
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--ek-sp-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--ek-sp-6);
+}
+.page-head h1 { margin: 0 0 var(--ek-sp-1); }
+.page-head .lead {
+  margin: 0;
+  color: var(--ek-gray);
+  font-size: var(--ek-fs-sm);
+}
+
+
+/* ==========================================================================
+   3. FILES D'ATTENTE — .card contenant .section-title + le conteneur JS
+   Le socle place .section-title entre deux sections de page (grande marge
+   haute) ; en tête de carte il doit être collé au bord.
+   ========================================================================== */
+
+.card > .section-title:first-child {
+  margin: 0 0 var(--ek-sp-4);
+  padding-bottom: var(--ek-sp-3);
+  align-items: center;
+}
+
+/* Le titre de carte descend d'un cran par rapport à un titre de page. */
+.card > .section-title h2 {
+  font-size: var(--ek-fs-h3);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* Compteur d'éléments en attente : badge du socle, chiffres à chasse fixe. */
+.queue-count {
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: center;
+}
+
+/* Espace entre deux files */
+.queue + .queue { margin-top: var(--ek-sp-5); }
+
+
+/* ==========================================================================
+   4. TABLEAUX DE TRAITEMENT — colonne d'actions alignée à droite
+   ========================================================================== */
+
+th.col-actions,
+td.actions { text-align: right; }
+
+td.actions > button:last-child,
+td.actions > .btn:last-child { margin-right: 0; }
+
+/* La colonne « Motif » reste secondaire et ne doit pas écraser la ligne. */
+td.note-cell {
+  max-width: 260px;
+  white-space: normal;
+  color: var(--ek-gray);
+}
+
+
+/* ==========================================================================
+   5. DENSITÉ DES KPI DU BACK-OFFICE
+   Le socle définit .kpi-grid / .kpi / .value / .label ; on ne règle ici que
+   la tuile « Total des soldes », plus large et au contenu textuel.
+   ========================================================================== */
+
+.kpi-grid { margin-bottom: var(--ek-sp-7); }
+
+
+/* ==========================================================================
+   6. ÉCRAN « SITE WEB » (site.html)
+   Administration du contenu public : identité, hero, images, pied de page.
+   Tout est construit sur les classes du socle (.card, .actions, .msg, .badge,
+   .empty, .hint, .modal) ; ici, uniquement ce qui manque.
+   ========================================================================== */
+
+/* --- Onglets ------------------------------------------------------------
+   Segmenté posé sur la ligne crème : l'onglet actif est un aplat vert.
+   Les <button> sont des pilules par défaut (socle) : on les neutralise. */
+.tabs {
+  display: flex;
+  gap: var(--ek-sp-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--ek-sp-5);
+  padding-bottom: var(--ek-sp-3);
+  border-bottom: 1px solid var(--ek-line);
+}
+
+.tabs .tab {
+  padding: 9px 20px;
+  background: transparent;
+  border: 1px solid var(--ek-line-strong);
+  border-radius: var(--ek-r-pill);
+  color: var(--ek-ink-soft);
+  font-size: var(--ek-fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+}
+.tabs .tab:hover {
+  background: var(--ek-green-soft);
+  border-color: var(--ek-green);
+  color: var(--ek-green);
+}
+.tabs .tab.active,
+.tabs .tab.active:hover {
+  background: var(--ek-green);
+  border-color: var(--ek-green);
+  color: var(--ek-on-green);
+}
+
+/* Filet de sécurité : un panneau masqué doit l'être quoi qu'il arrive. */
+.tab-panel[hidden] { display: none !important; }
+.tab-panel:focus-visible { outline: 3px solid var(--ek-focus); outline-offset: 4px; }
+
+/* Le premier titre d'un panneau est déjà précédé de la barre d'onglets. */
+.tab-panel > .section-title:first-child { margin-top: var(--ek-sp-2); }
+
+
+/* --- Aperçu en direct du logotype --------------------------------------- */
+.preview-box {
+  display: flex;
+  align-items: center;
+  gap: var(--ek-sp-4);
+  flex-wrap: wrap;
+  margin: var(--ek-sp-4) 0 0;
+  padding: var(--ek-sp-4) var(--ek-sp-5);
+  background: var(--ek-cream-soft);
+  border: 1px dashed var(--ek-line-strong);
+  border-radius: var(--ek-r-card);
+}
+.preview-label {
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+}
+.preview-box .brand { font-size: 1.5rem; }
+
+
+/* --- Champ « image » : aperçu + boutons + URL --------------------------- */
+.media-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--ek-sp-5);
+  margin-top: var(--ek-sp-4);
+}
+
+.media-field { min-width: 0; }
+.media-field + .media-field { margin-top: 0; }
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ek-ink-soft);
+  font-size: var(--ek-fs-sm);
+  font-weight: 500;
+}
+
+.media-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  padding: var(--ek-sp-3);
+  background: var(--ek-cream-soft);
+  border: 1px solid var(--ek-line);
+  border-radius: var(--ek-r-card);
+}
+.media-preview img { max-height: 140px; width: auto; }
+
+.media-none {
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-sm);
+}
+
+.media-field .actions { margin-top: var(--ek-sp-3); }
+.media-field .actions button { padding: 7px 16px; font-size: var(--ek-fs-xs); }
+
+.media-url {
+  overflow-wrap: anywhere;
+  font-family: var(--ek-font-mono);
+  font-size: var(--ek-fs-xs);
+}
+
+
+/* --- Médiathèque (dans la modale) --------------------------------------- */
+.modal.modal-wide { max-width: 760px; }
+
+.upload-row { margin-top: var(--ek-sp-4); }
+.upload-row .actions { align-items: center; }
+.upload-row input[type="file"] { flex: 1 1 220px; min-width: 180px; }
+
+.upload-progress {
+  height: 8px;
+  margin-top: var(--ek-sp-3);
+  background: var(--ek-green-soft);
+  border: 1px solid var(--ek-line);
+  border-radius: var(--ek-r-pill);
+  overflow: hidden;
+}
+.upload-progress > i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--ek-mint);
+  transition: width var(--ek-t);
+}
+
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--ek-sp-4);
+  margin-top: var(--ek-sp-3);
+}
+
+/* État vide / erreur de la médiathèque : il occupe TOUTE la largeur de la
+   grille, sinon il est comprimé dans une colonne de vignette. */
+.media-grid > .empty { grid-column: 1 / -1; }
+
+.media-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ek-sp-2);
+  min-width: 0;
+}
+
+/* Vignette cliquable : un <button> qu'il faut sortir du style pilule. */
+.media-item .media-pick {
+  display: block;
+  width: 100%;
+  padding: var(--ek-sp-3);
+  background: var(--ek-white);
+  border: 1px solid var(--ek-line);
+  border-radius: var(--ek-r-card);
+  color: var(--ek-ink);
+  font-size: var(--ek-fs-xs);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: left;
+  white-space: normal;
+}
+.media-item .media-pick:hover {
+  background: var(--ek-cream-soft);
+  border-color: var(--ek-green);
+  color: var(--ek-ink);
+}
+.media-item.selected .media-pick {
+  border-color: var(--ek-green);
+  box-shadow: inset 0 0 0 2px var(--ek-mint);
+}
+
+.media-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 88px;
+  margin-bottom: var(--ek-sp-2);
+  background: var(--ek-cream-soft);
+  border-radius: var(--ek-r-field);
+  overflow: hidden;
+}
+.media-thumb img { max-height: 84px; width: auto; }
+
+.media-name {
+  display: block;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.media-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-xs);
+}
+
+.media-item .media-del {
+  align-self: flex-start;
+  padding: 5px 14px;
+  font-size: var(--ek-fs-xs);
+}
+
+
+/* --- Éditeurs répétés (diapositives, images) ---------------------------- */
+.card.editor { border-top: 3px solid var(--ek-line-strong); }
+.card.editor.create { border-top-color: var(--ek-mint); }
+
+.editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ek-sp-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--ek-sp-4);
+  padding-bottom: var(--ek-sp-3);
+  border-bottom: 1px solid var(--ek-line);
+}
+.editor-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ek-sp-3);
+  flex-wrap: wrap;
+}
+.editor-title h3 { margin: 0; font-size: var(--ek-fs-h3); font-weight: 600; }
+
+.editor-body { display: grid; gap: var(--ek-sp-4); }
+.editor-body .media-preview { min-height: 110px; }
+.editor-body .field > label { margin-top: 0; }
+
+/* Titre de groupe de section (images) */
+.group-title { margin-top: var(--ek-sp-6); align-items: center; }
+.group-title h3 { margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--ek-green); }
+
+/* Barre d'enregistrement d'un bloc : alignée à droite, détachée du contenu. */
+.form-actions {
+  margin-top: var(--ek-sp-5);
+  padding-top: var(--ek-sp-4);
+  border-top: 1px solid var(--ek-line-soft);
+  justify-content: flex-end;
+}
+
+@media (max-width: 720px) {
+  .tabs .tab { flex: 1 1 auto; }
+  .editor-head { align-items: flex-start; }
+  .media-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+}
+
+
+/* ==========================================================================
+   7. ZONES À CONSÉQUENCE (fiche client, cartes)
+   Trois niveaux de gravité, tous bâtis sur les jetons d'état du socle :
+     .zone-warn   — action réversible mais à expliquer (devise, IBAN)
+     .zone-danger — action IRRÉVERSIBLE et sans trace côté client (registre)
+   Ce sont des <fieldset> : le socle leur donne déjà bordure et légende.
+   ========================================================================== */
+
+fieldset.zone-warn {
+  background: var(--ek-warn-bg);
+  border-color: var(--ek-warn-line);
+  border-left: 3px solid var(--ek-gold-warm);
+}
+fieldset.zone-warn > legend { color: var(--ek-warn-ink); }
+
+fieldset.zone-danger {
+  background: var(--ek-bad-bg);
+  border-color: var(--ek-bad-line);
+  border-left: 3px solid var(--ek-red);
+}
+fieldset.zone-danger > legend { color: var(--ek-bad-ink); }
+
+/* Avertissement court posé au-dessus d'un tableau ou d'un formulaire.
+   Reprend exactement les jetons de .msg, sans en être un (aria-live). */
+.zone-note {
+  margin: 0 0 var(--ek-sp-4);
+  padding: 10px 14px;
+  border: 1px solid var(--ek-bad-line);
+  border-left: 3px solid var(--ek-red);
+  border-radius: var(--ek-r-field);
+  background: var(--ek-bad-bg);
+  color: var(--ek-bad-ink);
+  font-size: var(--ek-fs-sm);
+  line-height: 1.55;
+}
+.zone-note.soft {
+  border-color: var(--ek-warn-line);
+  border-left-color: var(--ek-gold-warm);
+  background: var(--ek-warn-bg);
+  color: var(--ek-warn-ink);
+}
+
+
+/* ==========================================================================
+   8. IBAN — valeur en chasse fixe, groupée par blocs de 4
+   ========================================================================== */
+
+.iban-value {
+  display: inline-block;
+  font-family: var(--ek-font-mono);
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+  color: var(--ek-ink);
+}
+.iban-none {
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-sm);
+  font-style: italic;
+}
+.iban-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ek-sp-3);
+  flex-wrap: wrap;
+}
+/* Saisie manuelle : le champ doit accueillir 34 caractères sans se replier. */
+.iban-input {
+  font-family: var(--ek-font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+
+/* ==========================================================================
+   9. RÉVÉLATION DE CARTE — numéro + CVV affichés 60 secondes
+   Aucun secret n'est jamais rendu dans une liste : ce bloc n'existe dans le
+   DOM que le temps de la consultation, et se vide tout seul.
+   ========================================================================== */
+
+.secret-box {
+  margin-top: var(--ek-sp-3);
+  padding: var(--ek-sp-4);
+  background: var(--ek-green-050);
+  border: 1px solid var(--ek-line-strong);
+  border-left: 3px solid var(--ek-green);
+  border-radius: var(--ek-r-card);
+}
+.secret-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--ek-sp-4);
+}
+.secret-label {
+  display: block;
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+}
+.secret-value {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--ek-font-mono);
+  font-size: 1.05rem;
+  letter-spacing: 0.05em;
+  color: var(--ek-ink);
+  overflow-wrap: anywhere;
+}
+.secret-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ek-sp-3);
+  flex-wrap: wrap;
+  margin-top: var(--ek-sp-4);
+  padding-top: var(--ek-sp-3);
+  border-top: 1px solid var(--ek-line);
+}
+.countdown {
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* ==========================================================================
+   10. LIGNE D'ÉDITION DÉPLIÉE DANS UN TABLEAU (cartes, registre)
+   Une <tr> supplémentaire portant un formulaire : elle ne doit pas réagir au
+   survol comme une ligne de données.
+   ========================================================================== */
+
+tr.row-editor:hover { background: transparent; }
+tr.row-editor > td {
+  padding-top: var(--ek-sp-4);
+  padding-bottom: var(--ek-sp-5);
+  background: var(--ek-cream-soft);
+}
+tr.row-editor .row > * { flex: 1 1 160px; min-width: 150px; }
+
+/* Boutons de fin de ligne : plus compacts que la pilule standard. */
+td.actions button { padding: 7px 16px; font-size: var(--ek-fs-xs); }
+
+@media (max-width: 720px) {
+  .secret-grid { grid-template-columns: 1fr; }
+}

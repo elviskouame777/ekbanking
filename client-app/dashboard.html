@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mes comptes — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     Complément local de la page « Mes comptes ».
+     Uniquement des tokens var(--ek-*) : aucune couleur en dur.
+     Les styles du bloc « Documents » vivent dans style.css (section 11) :
+     ils servent à toute carte de compte, pas seulement à cette page.
+     ------------------------------------------------------------------ */
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  /* La carte de solde est l'élément héros : pleine largeur quand il n'y a
+     qu'un compte, deux colonnes au-delà (auto-fit efface les pistes vides). */
+  #accounts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: var(--ek-sp-4);
+  }
+  #accounts .balance-card {
+    margin-bottom: 0;
+    padding: var(--ek-sp-6) var(--ek-sp-5);
+  }
+  #accounts .balance-card .amount {
+    margin-top: var(--ek-sp-4);
+    /* Assez grand pour être l'élément héros, assez sobre pour qu'un montant
+       long (« 1 250 400,00 EUR ») tienne sur UNE ligne en grille 2 colonnes. */
+    font-size: clamp(1.85rem, 0.9rem + 2.4vw, 2.6rem);
+  }
+  .balance-meta {
+    margin-top: var(--ek-sp-4);
+    padding-top: var(--ek-sp-3);
+    border-top: 1px solid rgba(255, 255, 255, 0.18);
+    font-size: var(--ek-fs-xs);
+    font-weight: 500;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-on-green-muted);
+  }
+
+  @media (max-width: 420px) {
+    #accounts .balance-card { padding: var(--ek-sp-5) var(--ek-sp-4); }
+  }
+
+  /* Sous-titre du relevé : rappelle de quel compte viennent les opérations. */
+  .ledger-caption { margin: calc(-1 * var(--ek-sp-3)) 0 var(--ek-sp-4); }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <h1>Mes comptes</h1>
+      <p>Vos soldes en temps réel, vos documents bancaires et le détail de vos dernières opérations.</p>
+    </div>
+
+    <div id="accounts"></div>
+
+    <div class="section-title">
+      <h2>Dernières opérations</h2>
+    </div>
+    <p class="hint ledger-caption" id="ledger-caption" hidden></p>
+    <div id="ledger" class="card" tabindex="0" role="region" aria-label="Dernières opérations"></div>
+  </div>
+
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché.
+       icons.js vient APRÈS site-config.js : il expose window.EKIcons et
+       remplit les [data-icon] statiques au DOMContentLoaded. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+    "use strict";
+    requireAuth();
+    renderNav("dashboard.html");
+
+    /* Toutes les données d'API sont posées en textContent : ce fichier ne
+       construit jamais de markup par concaténation de chaînes. */
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = text;
+      return node;
+    }
+
+    /* Les cartes de compte sont construites APRÈS le DOMContentLoaded :
+       la passe automatique d'icons.js est déjà passée, on la rejoue sur le
+       sous-arbre fraîchement inséré. Sans EKIcons, la page reste lisible :
+       chaque bouton porte déjà son libellé en toutes lettres. */
+    function paintIcons(root) {
+      if (window.EKIcons && typeof EKIcons.apply === "function") {
+        try { EKIcons.apply(root); } catch (err) { /* une icône n'emporte pas la page */ }
+      }
+    }
+
+    /* Repli si l'API n'a pas renvoyé ibanFormate : blocs de 4, comme au dos
+       d'un relevé. On ne reformate jamais un IBAN absent. */
+    function groupIban(iban) {
+      return String(iban).replace(/\s+/g, "").toUpperCase().replace(/(.{4})/g, "$1 ").trim();
+    }
+
+    function typeLabel(t) {
+      return t === "CHECKING" ? "Compte courant" : "Épargne";
+    }
+
+    // ---------------------------------------------------------------
+    // Copie de l'IBAN
+    // ---------------------------------------------------------------
+    /* Le libellé du bouton vit dans un <span> dédié : on le remplace sans
+       jamais toucher au SVG de l'icône, qui est le premier enfant. */
+    async function copyIban(value, labelEl, statusEl) {
+      const plain = String(value).replace(/\s+/g, "");
+      let ok = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(plain);
+          ok = true;
+        }
+      } catch { ok = false; }
+      if (!ok) ok = legacyCopy(plain);
+      const label = labelEl.textContent;
+      labelEl.textContent = ok ? "Copié" : "Échec";
+      statusEl.textContent = ok
+        ? "IBAN copié dans le presse-papiers."
+        : "La copie automatique est indisponible : sélectionnez l'IBAN à l'écran.";
+      setTimeout(() => {
+        labelEl.textContent = label;
+        statusEl.textContent = "";
+      }, 2500);
+    }
+
+    /** Repli pour les navigateurs sans API presse-papiers (ou permission refusée). */
+    function legacyCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "readonly");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      let ok = false;
+      try {
+        ta.select();
+        ok = document.execCommand("copy");
+      } catch { ok = false; }
+      ta.value = "";
+      ta.remove();
+      return ok;
+    }
+
+    // ===============================================================
+    // DOCUMENTS PDF — relevé de compte et attestation d'IBAN
+    // ---------------------------------------------------------------
+    // Ces deux routes sont AUTHENTIFIÉES : un simple <a href> ne porterait
+    // pas l'en-tête Authorization et repartirait en 401. On passe donc par
+    // fetch(), on récupère le binaire en blob, on déclenche le
+    // téléchargement par une ancre éphémère, puis on RÉVOQUE l'URL d'objet
+    // (sans quoi le blob reste en mémoire jusqu'au déchargement de l'onglet).
+    // ===============================================================
+
+    /** Jour au format AAAA-MM-JJ, calculé en heure LOCALE (pas d'ISO UTC :
+        un 1er du mois à 00 h basculerait au mois précédent selon le fuseau). */
+    function jourIso(d) {
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const jj = String(d.getDate()).padStart(2, "0");
+      return `${d.getFullYear()}-${mm}-${jj}`;
+    }
+
+    /** Recule (ou avance) de n mois en bornant le quantième : le 31 mai
+        moins 3 mois donne le 28/29 février, jamais un 3 mars fantôme. */
+    function decalerMois(date, n) {
+      const jour = date.getDate();
+      const copie = new Date(date.getFullYear(), date.getMonth() + n, 1);
+      const dernier = new Date(copie.getFullYear(), copie.getMonth() + 1, 0).getDate();
+      copie.setDate(Math.min(jour, dernier));
+      return copie;
+    }
+
+    /**
+     * Fenêtre demandée par le client.
+     * Renvoie { from, to } en AAAA-MM-JJ, ou { erreur } si la saisie
+     * personnalisée est incomplète ou à l'envers.
+     */
+    function periodeChoisie(choix, fromInput, toInput) {
+      const aujourdHui = new Date();
+      if (choix === "custom") {
+        const from = fromInput.value;
+        const to = toInput.value;
+        if (!from || !to) {
+          return { erreur: "Indiquez une date de début ET une date de fin." };
+        }
+        if (from > to) {
+          return { erreur: "La date de début doit précéder la date de fin." };
+        }
+        return { from, to };
+      }
+      if (choix === "month") {
+        const debut = new Date(aujourdHui.getFullYear(), aujourdHui.getMonth(), 1);
+        return { from: jourIso(debut), to: jourIso(aujourdHui) };
+      }
+      if (choix === "12m") {
+        return { from: jourIso(decalerMois(aujourdHui, -12)), to: jourIso(aujourdHui) };
+      }
+      // Défaut : les 3 derniers mois, comme le serveur.
+      return { from: jourIso(decalerMois(aujourdHui, -3)), to: jourIso(aujourdHui) };
+    }
+
+    /** Nom de fichier proposé par le serveur, à défaut celui qu'on connaît. */
+    function nomDepuisEntete(entete, repli) {
+      if (!entete) return repli;
+      const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(entete);
+      if (!m || !m[1]) return repli;
+      try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+    }
+
+    /** Message lisible tiré d'une réponse d'erreur JSON (zod compris). */
+    async function messageErreur(res) {
+      let data = null;
+      try { data = await res.json(); } catch { data = null; }
+      const brut = data && data.error;
+      if (typeof brut === "string" && brut.trim()) return brut;
+      if (brut && brut.formErrors && brut.formErrors[0]) return brut.formErrors[0];
+      if (res.status === 401) return "Session expirée : reconnectez-vous pour éditer ce document.";
+      if (res.status === 404) return "Ce compte est introuvable.";
+      return `Le document n'a pas pu être édité (erreur ${res.status}).`;
+    }
+
+    /**
+     * Télécharge un PDF authentifié. Ne lève jamais : le message est rendu
+     * dans la zone d'état de la carte du compte.
+     */
+    async function telechargerPdf(url, nomParDefaut, statusEl, boutons, succes) {
+      boutons.forEach((b) => { b.disabled = true; });
+      showMsg(statusEl, "Préparation du document… quelques secondes.", "info");
+
+      let res;
+      try {
+        res = await fetch(url, {
+          headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
+          cache: "no-store",
+        });
+      } catch (err) {
+        showMsg(statusEl, "Serveur injoignable : le document n'a pas pu être édité.", "error");
+        boutons.forEach((b) => { b.disabled = false; });
+        return;
+      }
+
+      if (!res.ok) {
+        // 409 = compte sans IBAN : le serveur explique déjà la démarche.
+        showMsg(statusEl, await messageErreur(res), "error");
+        boutons.forEach((b) => { b.disabled = false; });
+        return;
+      }
+
+      let blob;
+      try {
+        blob = await res.blob();
+      } catch (err) {
+        showMsg(statusEl, "Document reçu mais illisible. Réessayez dans un instant.", "error");
+        boutons.forEach((b) => { b.disabled = false; });
+        return;
+      }
+
+      const nom = nomDepuisEntete(res.headers.get("Content-Disposition"), nomParDefaut);
+      const objectUrl = URL.createObjectURL(blob);
+      try {
+        const a = document.createElement("a");
+        a.href = objectUrl;
+        a.download = nom;
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } finally {
+        /* Révocation différée : Firefox annule un téléchargement dont l'URL
+           d'objet disparaît dans le même tour de boucle. */
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
+      }
+
+      showMsg(statusEl, `${succes} Fichier : ${nom}`, "success");
+      boutons.forEach((b) => { b.disabled = false; });
+    }
+
+    /** Bloc « Documents » posé sous chaque carte de solde. */
+    function renderDocuments(a) {
+      const panel = el("section", "doc-panel");
+      panel.setAttribute("aria-label", `Documents du compte ${a.accountNumber}`);
+
+      const titre = el("h3", "doc-title");
+      titre.setAttribute("data-icon", "document");
+      titre.appendChild(document.createTextNode("Mes documents"));
+      panel.appendChild(titre);
+
+      // --- Choix de la période du relevé ----------------------------
+      const champ = el("div", "doc-field");
+      const selectId = `doc-periode-${a.id}`;
+      const label = el("label", null, "Période du relevé");
+      label.setAttribute("for", selectId);
+      const select = document.createElement("select");
+      select.id = selectId;
+      [
+        ["3m", "Les 3 derniers mois"],
+        ["month", "Le mois en cours"],
+        ["12m", "Les 12 derniers mois"],
+        ["custom", "Dates personnalisées"],
+      ].forEach(([value, texte]) => {
+        const opt = el("option", null, texte);
+        opt.value = value;
+        select.appendChild(opt);
+      });
+      champ.appendChild(label);
+      champ.appendChild(select);
+      panel.appendChild(champ);
+
+      // --- Dates personnalisées (masquées par défaut) ---------------
+      const dates = el("div", "doc-dates row");
+      dates.hidden = true;
+      const aujourdHui = jourIso(new Date());
+
+      const boxFrom = el("div");
+      const fromId = `doc-du-${a.id}`;
+      const labelFrom = el("label", null, "Du");
+      labelFrom.setAttribute("for", fromId);
+      const fromInput = document.createElement("input");
+      fromInput.type = "date";
+      fromInput.id = fromId;
+      fromInput.max = aujourdHui;
+      boxFrom.appendChild(labelFrom);
+      boxFrom.appendChild(fromInput);
+
+      const boxTo = el("div");
+      const toId = `doc-au-${a.id}`;
+      const labelTo = el("label", null, "Au");
+      labelTo.setAttribute("for", toId);
+      const toInput = document.createElement("input");
+      toInput.type = "date";
+      toInput.id = toId;
+      toInput.max = aujourdHui;
+      boxTo.appendChild(labelTo);
+      boxTo.appendChild(toInput);
+
+      dates.appendChild(boxFrom);
+      dates.appendChild(boxTo);
+      panel.appendChild(dates);
+
+      select.addEventListener("change", () => {
+        const perso = select.value === "custom";
+        dates.hidden = !perso;
+        if (perso && !fromInput.value) {
+          fromInput.value = jourIso(decalerMois(new Date(), -1));
+          toInput.value = aujourdHui;
+        }
+      });
+
+      // --- Les deux téléchargements ---------------------------------
+      const actions = el("div", "actions doc-actions");
+
+      const btnReleve = el("button", "btn secondary");
+      btnReleve.type = "button";
+      btnReleve.setAttribute("data-icon", "download");
+      btnReleve.appendChild(document.createTextNode("Relevé de compte (PDF)"));
+
+      const btnIban = el("button", "btn secondary");
+      btnIban.type = "button";
+      btnIban.setAttribute("data-icon", "download");
+      btnIban.appendChild(document.createTextNode("Attestation d'IBAN (PDF)"));
+
+      actions.appendChild(btnReleve);
+      actions.appendChild(btnIban);
+      panel.appendChild(actions);
+
+      const status = el("div", "msg doc-msg");
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      status.style.display = "none";
+      panel.appendChild(status);
+
+      if (!a.iban) {
+        panel.appendChild(el("p", "hint doc-hint",
+          "L'attestation d'IBAN ne pourra être éditée qu'une fois l'IBAN attribué par votre conseiller."));
+      }
+
+      const boutons = [btnReleve, btnIban];
+
+      btnReleve.addEventListener("click", () => {
+        const periode = periodeChoisie(select.value, fromInput, toInput);
+        if (periode.erreur) {
+          showMsg(status, periode.erreur, "error");
+          return;
+        }
+        const url = `/api/client/accounts/${encodeURIComponent(a.id)}/statement` +
+          `?from=${encodeURIComponent(periode.from)}&to=${encodeURIComponent(periode.to)}`;
+        telechargerPdf(url, `releve-${a.accountNumber}.pdf`, status, boutons, "Relevé de compte téléchargé.");
+      });
+
+      btnIban.addEventListener("click", () => {
+        const url = `/api/client/accounts/${encodeURIComponent(a.id)}/iban-certificate`;
+        telechargerPdf(url, `attestation-iban-${a.accountNumber}.pdf`, status, boutons, "Attestation d'IBAN téléchargée.");
+      });
+
+      return panel;
+    }
+
+    // ---------------------------------------------------------------
+    // Rendu d'un compte
+    // ---------------------------------------------------------------
+    function renderAccount(a) {
+      /* Le compte devient un BLOC : l'aplat vert (solde, IBAN) puis le
+         panneau blanc des documents. #accounts reste la grille. */
+      const bloc = el("div", "account-block");
+      const box = el("div", "balance-card");
+
+      const head = el("div", "account-number");
+      head.appendChild(el("span", null, a.accountNumber));
+      const dot = el("span", null, "·");
+      dot.setAttribute("aria-hidden", "true");
+      head.appendChild(dot);
+      head.appendChild(el("span", null, typeLabel(a.type)));
+      if (a.status === "BLOCKED") head.appendChild(el("span", "badge blocked", "Bloqué"));
+      box.appendChild(head);
+
+      // --- IBAN, juste sous le numéro de compte -----------------------
+      const ibanRow = el("div", "account-iban");
+      const iban = a.iban || null;
+      if (iban) {
+        // L'intitulé « IBAN » n'a de sens qu'en face d'une valeur : sans IBAN,
+        // seule la mention d'attente s'affiche, sans étiquette orpheline.
+        ibanRow.appendChild(el("span", "account-iban-key", "IBAN"));
+        ibanRow.appendChild(el("span", "account-iban-val num", a.ibanFormate || groupIban(iban)));
+        const btn = el("button", "iban-copy");
+        btn.type = "button";
+        /* L'icône accompagne un libellé : elle reste décorative (aria-hidden,
+           posé par icons.js). Le sens est porté par l'aria-label du bouton. */
+        btn.setAttribute("data-icon", "copy");
+        const label = el("span", "iban-copy-label", "Copier");
+        btn.appendChild(label);
+        const status = el("span", "visually-hidden");
+        status.setAttribute("role", "status");
+        status.setAttribute("aria-live", "polite");
+        btn.setAttribute("aria-label", `Copier l'IBAN du compte ${a.accountNumber}`);
+        btn.addEventListener("click", () => copyIban(iban, label, status));
+        ibanRow.appendChild(btn);
+        ibanRow.appendChild(status);
+      } else {
+        ibanRow.appendChild(el("span", "account-iban-pending", "IBAN en cours d'attribution"));
+      }
+      box.appendChild(ibanRow);
+
+      // Devise RÉELLE du compte : jamais de devise écrite en dur.
+      box.appendChild(el("div", "amount", money(a.balance, a.currency)));
+      box.appendChild(el("div", "balance-meta", "Solde disponible"));
+
+      bloc.appendChild(box);
+      try {
+        bloc.appendChild(renderDocuments(a));
+      } catch (err) {
+        /* Un panneau de documents fautif ne doit pas masquer le solde. */
+      }
+      return bloc;
+    }
+
+    // ---------------------------------------------------------------
+    // Rendu du relevé
+    // ---------------------------------------------------------------
+    function renderLedger(entries, account) {
+      const table = el("table");
+      const thead = el("thead");
+      const hrow = el("tr");
+      ["Date", "Type", "Montant", "Solde après", "Note"].forEach((h) => hrow.appendChild(el("th", null, h)));
+      thead.appendChild(hrow);
+      table.appendChild(thead);
+
+      const tbody = el("tbody");
+      entries.forEach((e) => {
+        const tr = el("tr");
+        const credit = e.type === "CREDIT";
+        tr.appendChild(el("td", null, formatDate(e.createdAt)));
+        tr.appendChild(el("td", null, credit ? "Crédit" : "Débit"));
+        // Le montant du relevé est libellé dans la devise DU COMPTE consulté.
+        const amount = el("td", credit ? "ledger-credit" : "ledger-debit",
+          `${credit ? "+" : "-"}${money(e.amount, account.currency)}`);
+        tr.appendChild(amount);
+        tr.appendChild(el("td", "num", money(e.balanceAfter, account.currency)));
+        tr.appendChild(el("td", "ledger-note", e.note || ""));
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      return table;
+    }
+
+    // ---------------------------------------------------------------
+    // Chargement
+    // ---------------------------------------------------------------
+    async function load() {
+      const accountsEl = document.getElementById("accounts");
+      const ledgerEl = document.getElementById("ledger");
+      const captionEl = document.getElementById("ledger-caption");
+
+      let accounts;
+      try {
+        accounts = await api("/api/client/accounts");
+      } catch (err) {
+        accountsEl.replaceChildren(el("div", "msg error", err && err.message ? err.message : "Comptes indisponibles."));
+        ledgerEl.replaceChildren(el("div", "empty", "Aucune opération à afficher."));
+        return;
+      }
+
+      if (!accounts.length) {
+        accountsEl.replaceChildren(el("div", "empty", "Aucun compte pour le moment."));
+        ledgerEl.replaceChildren(el("div", "empty", "Aucune opération à afficher."));
+        return;
+      }
+
+      accountsEl.replaceChildren(...accounts.map(renderAccount));
+      paintIcons(accountsEl);
+
+      const account = accounts[0];
+      captionEl.textContent = `Compte ${account.accountNumber} · montants en ${account.currency}`;
+      captionEl.hidden = false;
+
+      let entries;
+      try {
+        entries = await api(`/api/client/accounts/${encodeURIComponent(account.id)}/ledger`);
+      } catch (err) {
+        ledgerEl.replaceChildren(el("div", "msg error", err && err.message ? err.message : "Opérations indisponibles."));
+        return;
+      }
+
+      ledgerEl.replaceChildren(
+        entries.length
+          ? renderLedger(entries, account)
+          : el("div", "empty", "Aucune opération pour le moment.")
+      );
+    }
+
+    load();
+  </script>
+</body>
+</html>

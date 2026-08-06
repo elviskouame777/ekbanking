@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="EKBANKING — monogramme EK">
+  <defs>
+    <linearGradient id="ek-logo-tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2C504D"/>
+      <stop offset="0.55" stop-color="#213A38"/>
+      <stop offset="1" stop-color="#172A29"/>
+    </linearGradient>
+    <clipPath id="ek-logo-clip">
+      <rect x="0" y="0" width="120" height="120" rx="26" ry="26"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#ek-logo-clip)">
+    <rect x="0" y="0" width="120" height="120" rx="26" ry="26" fill="url(#ek-logo-tile)"/>
+
+    <!-- arcs de marque -->
+    <g fill="none" stroke="#5CA785" stroke-opacity="0.28">
+      <circle cx="120" cy="120" r="88" stroke-width="1"/>
+      <circle cx="120" cy="120" r="68" stroke-width="2"/>
+      <circle cx="120" cy="120" r="48" stroke-width="1"/>
+    </g>
+
+    <!-- E (crème) -->
+    <g fill="#F0EDDE">
+      <rect x="26" y="34" width="9" height="40"/>
+      <rect x="26" y="34" width="25" height="8"/>
+      <rect x="26" y="50" width="20" height="8"/>
+      <rect x="26" y="66" width="25" height="8"/>
+    </g>
+
+    <!-- K (menthe) -->
+    <g fill="#5CA785">
+      <rect x="60" y="34" width="9" height="40"/>
+      <polygon points="69,47 84,34 94,34 69,58"/>
+      <polygon points="69,50 94,74 84,74 69,61"/>
+    </g>
+
+    <!-- filet or -->
+    <rect x="26" y="84" width="28" height="3" fill="#F1D600"/>
+  </g>
+</svg>

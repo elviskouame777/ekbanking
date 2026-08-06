@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Admin — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+</head>
+<body class="admin auth-page">
+  <div class="staff-band" aria-hidden="true"></div>
+
+  <main class="auth-container">
+    <h1 data-ek="brand">EK<span>BANKING</span></h1>
+    <p class="staff-kicker">Back-office administrateur</p>
+
+    <hr class="staff-rule" />
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+    <form id="login-form">
+      <label for="email">Email professionnel</label>
+      <input type="email" id="email" required autocomplete="email" placeholder="prenom.nom@ekbanking.com" />
+
+      <label for="password">Mot de passe</label>
+      <input type="password" id="password" required autocomplete="current-password" placeholder="••••••••" />
+
+      <button type="submit">Accéder au back-office</button>
+    </form>
+
+    <p class="hint staff-note">
+      Espace réservé au personnel autorisé d'EKBANKING.<br />
+      Chaque connexion et chaque décision de validation sont enregistrées.
+    </p>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("msg");
+      showMsg(msg, "", "info");
+      try {
+        const data = await api("/api/auth/admin/login", {
+          method: "POST",
+          body: { email: email.value.trim(), password: password.value },
+        });
+        setSession(data.token, data.admin);
+        window.location.href = "/admin/dashboard.html";
+      } catch (err) {
+        showMsg(msg, err.message, "error");
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,1047 @@
+import crypto from "node:crypto";
+import type { FastifyInstance, FastifyReply } from "fastify";
+import { z } from "zod";
+import { Prisma } from "@prisma/client";
+import type { Beneficiary, Transfer } from "@prisma/client";
+import { prisma } from "../lib/prisma.js";
+import { requireClient, requireAdmin } from "../lib/auth.js";
+import { logAdminAction } from "../lib/audit.js";
+import { isValidIban, normalizeIban } from "../lib/iban.js";
+import {
+  executeInternalTransfer,
+  executeExternalTransfer,
+  InsufficientFundsError,
+} from "../lib/ledger.js";
+import {
+  storePrivateDocument,
+  readPrivateDocument,
+  deletePrivateDocument,
+  PrivateFileError,
+  MAX_DOCUMENT_BYTES,
+} from "../lib/privateFiles.js";
+
+/**
+ * Cycle de vie complet du virement (client + admin) et carnet de bénéficiaires.
+ *
+ * Règle cardinale : l'argent ne bouge QU'À progress = 100, par un appel à
+ * executeInternalTransfer / executeExternalTransfer. Aucune écriture au registre
+ * n'est produite avant. On ne touche jamais Account.balance directement.
+ */
+
+// ─────────────────────────────────────────────────────────────
+// Constantes et utilitaires
+// ─────────────────────────────────────────────────────────────
+
+/** Gel de 24 h d'un bénéficiaire fraîchement ajouté. */
+const COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+/** Paliers d'avancement : 10 à la création puis 25 / 50 / 75 / 100. */
+const PROGRESS_STEPS = [10, 25, 50, 75, 100] as const;
+
+/** Alphabet du code de validation : ni 0/O ni 1/I, illisibles au téléphone. */
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const CODE_LENGTH = 6;
+
+/** Statuts au-delà desquels plus aucune action n'est possible. */
+const TERMINAL_STATUSES = ["COMPLETED", "REJECTED", "CANCELLED"] as const;
+
+function generateValidationCode(): string {
+  let out = "";
+  for (let i = 0; i < CODE_LENGTH; i++) {
+    out += CODE_ALPHABET.charAt(crypto.randomInt(0, CODE_ALPHABET.length));
+  }
+  return out;
+}
+
+function nextProgress(current: number): number {
+  return PROGRESS_STEPS.find((step) => step > current) ?? 100;
+}
+
+function isTerminal(status: Transfer["status"]): boolean {
+  return (TERMINAL_STATUSES as readonly string[]).includes(status);
+}
+
+/**
+ * Message renvoyé quand la revendication atomique d'un virement échoue : quelqu'un
+ * (un second clic, l'annulation du client) est passé entre la lecture et l'écriture.
+ */
+const STATE_CHANGED =
+  "Ce virement a changé d'état entre-temps (autre validation, annulation du client). Rien n'a été modifié : rechargez la fiche.";
+
+/** Refus métier levé à l'intérieur d'une transaction, pour l'annuler entièrement. */
+class TransferRuleError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TransferRuleError";
+  }
+}
+
+/** Message lisible expliquant pourquoi un virement n'accepte plus d'action. */
+function terminalMessage(status: Transfer["status"]): string {
+  if (status === "COMPLETED") return "Ce virement a déjà été exécuté.";
+  if (status === "REJECTED") return "Ce virement a été rejeté.";
+  return "Ce virement a été annulé.";
+}
+
+function isBeneficiaryUsable(beneficiary: Beneficiary, now = new Date()): boolean {
+  if (beneficiary.status === "BLOCKED") return false;
+  if (beneficiary.status === "ACTIVE") return true;
+  return beneficiary.usableAt.getTime() <= now.getTime();
+}
+
+function remainingCooldownMs(beneficiary: Beneficiary, now = new Date()): number {
+  if (beneficiary.status === "ACTIVE") return 0;
+  if (beneficiary.status === "BLOCKED") return 0;
+  return Math.max(0, beneficiary.usableAt.getTime() - now.getTime());
+}
+
+function beneficiaryView(beneficiary: Beneficiary, now = new Date()) {
+  return {
+    id: beneficiary.id,
+    label: beneficiary.label,
+    kind: beneficiary.kind,
+    accountNumber: beneficiary.accountNumber,
+    iban: beneficiary.iban,
+    bankName: beneficiary.bankName,
+    status: beneficiary.status,
+    createdAt: beneficiary.createdAt,
+    usableAt: beneficiary.usableAt,
+    approvedAt: beneficiary.approvedAt,
+    utilisable: isBeneficiaryUsable(beneficiary, now),
+    disponibleDans: remainingCooldownMs(beneficiary, now),
+  };
+}
+
+/**
+ * Projection d'un virement destinée au CLIENT.
+ * N'expose jamais validationCode ni le nom de stockage du justificatif.
+ */
+export function clientTransferView(transfer: Transfer) {
+  return {
+    id: transfer.id,
+    kind: transfer.kind,
+    fromAccountId: transfer.fromAccountId,
+    toAccountId: transfer.toAccountId,
+    beneficiaryId: transfer.beneficiaryId,
+    beneficiaryName: transfer.beneficiaryName,
+    beneficiaryIban: transfer.beneficiaryIban,
+    amount: transfer.amount,
+    currency: transfer.currency,
+    note: transfer.note,
+    status: transfer.status,
+    progress: transfer.progress,
+    requirement: transfer.requirement,
+    // Message de l'admin (mise en attente / rejet / annulation) affiché au client.
+    decisionNote: transfer.decisionNote,
+    requestedAt: transfer.requestedAt,
+    decidedAt: transfer.decidedAt,
+    codeRequestedAt: transfer.codeRequestedAt,
+    codeSubmittedAt: transfer.codeSubmittedAt,
+    codeVerifiedAt: transfer.codeVerifiedAt,
+    documentRequestedAt: transfer.documentRequestedAt,
+    documentOriginalName: transfer.documentOriginalName,
+    documentUploadedAt: transfer.documentUploadedAt,
+    documentVerifiedAt: transfer.documentVerifiedAt,
+    cancelledAt: transfer.cancelledAt,
+    completedAt: transfer.completedAt,
+  };
+}
+
+/**
+ * Projection destinée au DESTINATAIRE d'un virement interne.
+ * Il a le droit de savoir qu'une somme lui arrive, mais le dialogue entre
+ * l'émetteur et la banque (message de mise en attente, code réclamé,
+ * justificatif fourni) ne le regarde pas.
+ */
+export function incomingTransferView(transfer: Transfer) {
+  return {
+    id: transfer.id,
+    kind: transfer.kind,
+    sens: "ENTRANT" as const,
+    toAccountId: transfer.toAccountId,
+    amount: transfer.amount,
+    currency: transfer.currency,
+    note: transfer.note,
+    status: transfer.status,
+    progress: transfer.progress,
+    requestedAt: transfer.requestedAt,
+    completedAt: transfer.completedAt,
+  };
+}
+
+/** En-têtes de téléchargement d'un justificatif (jamais rendu inline). */
+function sendDocument(reply: FastifyReply, transfer: Transfer, buffer: Buffer) {
+  const original = transfer.documentOriginalName ?? "justificatif";
+  const ascii = original.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  reply.header("Content-Type", transfer.documentMimeType ?? "application/octet-stream");
+  reply.header(
+    "Content-Disposition",
+    `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(original)}`
+  );
+  reply.header("Content-Security-Policy", "default-src 'none'; sandbox");
+  reply.header("X-Content-Type-Options", "nosniff");
+  reply.header("Cache-Control", "no-store");
+  return reply.send(buffer);
+}
+
+// ─────────────────────────────────────────────────────────────
+// Schémas de validation
+// ─────────────────────────────────────────────────────────────
+
+const beneficiaryCreateSchema = z
+  .object({
+    label: z.string().trim().min(1, "Libellé requis").max(120),
+    kind: z.enum(["INTERNAL", "EXTERNAL"]),
+    accountNumber: z.string().trim().max(40).optional(),
+    iban: z.string().trim().max(40).optional(),
+    bankName: z.string().trim().max(120).optional(),
+  })
+  .transform((v) => ({
+    ...v,
+    accountNumber: v.accountNumber || undefined,
+    iban: v.iban || undefined,
+    bankName: v.bankName || undefined,
+  }));
+
+const transferCreateSchema = z.object({
+  beneficiaryId: z.string().uuid("Bénéficiaire invalide"),
+  amount: z.number().positive("Le montant doit être strictement positif").finite(),
+  note: z.string().trim().max(280).optional(),
+  /// Optionnel : si le client n'a qu'un seul compte, on le déduit.
+  fromAccountId: z.string().uuid().optional(),
+});
+
+const codeSubmitSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(1, "Code requis")
+    .max(32)
+    .transform((v) => v.toUpperCase()),
+});
+
+const reasonSchema = z.object({ reason: z.string().trim().min(1).max(280) });
+const optionalReasonSchema = z.object({ reason: z.string().trim().max(280).optional() });
+
+// ─────────────────────────────────────────────────────────────
+// Routes CLIENT
+// ─────────────────────────────────────────────────────────────
+
+async function clientTransferRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", requireClient);
+
+  /** Charge un virement en vérifiant qu'il appartient bien au demandeur. */
+  async function loadOwnTransfer(userId: string, transferId: string, mustBeSender: boolean) {
+    const transfer = await prisma.transfer.findUnique({
+      where: { id: transferId },
+      include: { fromAccount: { select: { userId: true } }, toAccount: { select: { userId: true } } },
+    });
+    if (!transfer) return null;
+    const isSender = transfer.fromAccount?.userId === userId;
+    const isRecipient = transfer.toAccount?.userId === userId;
+    if (mustBeSender ? !isSender : !isSender && !isRecipient) return null;
+    return Object.assign(transfer, { estEmetteur: isSender });
+  }
+
+  // ── Carnet de bénéficiaires ──────────────────────────────
+  app.get("/api/client/beneficiaries", async (request) => {
+    const beneficiaries = await prisma.beneficiary.findMany({
+      where: { userId: request.auth!.sub },
+      orderBy: { createdAt: "desc" },
+    });
+    const now = new Date();
+    return beneficiaries.map((b) => beneficiaryView(b, now));
+  });
+
+  app.post("/api/client/beneficiaries", async (request, reply) => {
+    const parsed = beneficiaryCreateSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const data = parsed.data;
+    const userId = request.auth!.sub;
+
+    let accountNumber: string | null = null;
+    let iban: string | null = null;
+    let bankName: string | null = null;
+
+    if (data.kind === "INTERNAL") {
+      if (!data.accountNumber) {
+        return reply
+          .code(400)
+          .send({ error: "Numéro de compte EKBANKING requis pour un bénéficiaire interne." });
+      }
+      const target = await prisma.account.findUnique({
+        where: { accountNumber: data.accountNumber },
+        select: { id: true },
+      });
+      if (!target) {
+        return reply.code(404).send({ error: "Aucun compte EKBANKING ne porte ce numéro." });
+      }
+      accountNumber = data.accountNumber;
+    } else {
+      if (data.iban) {
+        if (!isValidIban(data.iban)) {
+          return reply.code(400).send({ error: "IBAN invalide (clé de contrôle incorrecte)." });
+        }
+        iban = normalizeIban(data.iban);
+      }
+      bankName = data.bankName ?? null;
+      if (!iban && !bankName) {
+        return reply.code(400).send({
+          error: "Un bénéficiaire externe demande un IBAN valide ou, à défaut, les coordonnées bancaires.",
+        });
+      }
+    }
+
+    // Évite les doublons dans le carnet (même destinataire enregistré deux fois).
+    const duplicate = await prisma.beneficiary.findFirst({
+      where: {
+        userId,
+        ...(accountNumber ? { accountNumber } : {}),
+        ...(iban ? { iban } : {}),
+        ...(!accountNumber && !iban ? { label: data.label, kind: data.kind } : {}),
+      },
+    });
+    if (duplicate) {
+      return reply.code(409).send({ error: "Ce bénéficiaire figure déjà dans votre carnet." });
+    }
+
+    const now = new Date();
+    const beneficiary = await prisma.beneficiary.create({
+      data: {
+        userId,
+        label: data.label,
+        kind: data.kind,
+        accountNumber,
+        iban,
+        bankName,
+        status: "COOLDOWN",
+        usableAt: new Date(now.getTime() + COOLDOWN_MS),
+      },
+    });
+
+    return reply.code(201).send({
+      ...beneficiaryView(beneficiary, now),
+      message:
+        "Bénéficiaire enregistré. Par sécurité, il sera utilisable dans 24 h — un administrateur peut le débloquer avant.",
+    });
+  });
+
+  app.delete("/api/client/beneficiaries/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const beneficiary = await prisma.beneficiary.findFirst({
+      where: { id, userId: request.auth!.sub },
+    });
+    if (!beneficiary) return reply.code(404).send({ error: "Bénéficiaire introuvable" });
+
+    const enCours = await prisma.transfer.count({
+      where: { beneficiaryId: id, status: { in: ["PENDING", "BLOCKED"] } },
+    });
+    if (enCours > 0) {
+      return reply.code(409).send({
+        error: `Impossible de supprimer : ${enCours} virement(s) en cours utilisent ce bénéficiaire.`,
+      });
+    }
+
+    await prisma.beneficiary.delete({ where: { id } });
+    return reply.send({ message: "Bénéficiaire supprimé" });
+  });
+
+  // ── Création d'un virement ───────────────────────────────
+  app.post("/api/client/transfers", async (request, reply) => {
+    const parsed = transferCreateSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const data = parsed.data;
+    const userId = request.auth!.sub;
+
+    const beneficiary = await prisma.beneficiary.findFirst({
+      where: { id: data.beneficiaryId, userId },
+    });
+    if (!beneficiary) return reply.code(404).send({ error: "Bénéficiaire introuvable" });
+
+    if (beneficiary.status === "BLOCKED") {
+      return reply.code(403).send({ error: "Ce bénéficiaire a été bloqué par un administrateur." });
+    }
+    const now = new Date();
+    if (!isBeneficiaryUsable(beneficiary, now)) {
+      const restant = remainingCooldownMs(beneficiary, now);
+      const heures = Math.floor(restant / 3_600_000);
+      const minutes = Math.ceil((restant % 3_600_000) / 60_000);
+      return reply.code(403).send({
+        error: `Ce bénéficiaire n'est pas encore utilisable. Il le sera dans ${heures} h ${minutes} min (le ${beneficiary.usableAt.toLocaleString("fr-FR")}).`,
+        disponibleDans: restant,
+        usableAt: beneficiary.usableAt,
+      });
+    }
+
+    // Compte source : explicite, ou déduit si le client n'a qu'un seul compte.
+    const accounts = await prisma.account.findMany({
+      where: { userId },
+      orderBy: { createdAt: "asc" },
+    });
+    if (accounts.length === 0) return reply.code(404).send({ error: "Aucun compte disponible" });
+
+    const fromAccount = data.fromAccountId
+      ? accounts.find((a) => a.id === data.fromAccountId)
+      : accounts.length === 1
+        ? accounts[0]
+        : undefined;
+    if (!fromAccount) {
+      return reply.code(data.fromAccountId ? 404 : 400).send({
+        error: data.fromAccountId
+          ? "Compte source introuvable"
+          : "Précisez le compte à débiter (fromAccountId).",
+      });
+    }
+    if (fromAccount.status !== "ACTIVE") {
+      return reply.code(403).send({ error: "Ce compte est bloqué, virement impossible" });
+    }
+
+    const amount = new Prisma.Decimal(data.amount);
+    if (amount.decimalPlaces() > 2) {
+      return reply.code(400).send({ error: "Le montant ne peut pas avoir plus de 2 décimales." });
+    }
+    if (amount.greaterThan(fromAccount.balance)) {
+      return reply.code(400).send({ error: "Solde insuffisant" });
+    }
+
+    if (beneficiary.kind === "INTERNAL") {
+      if (!beneficiary.accountNumber) {
+        return reply.code(400).send({ error: "Bénéficiaire interne sans numéro de compte." });
+      }
+      const toAccount = await prisma.account.findUnique({
+        where: { accountNumber: beneficiary.accountNumber },
+      });
+      if (!toAccount) return reply.code(404).send({ error: "Compte destinataire introuvable" });
+      if (toAccount.id === fromAccount.id) {
+        return reply
+          .code(400)
+          .send({ error: "Impossible de faire un virement vers le même compte" });
+      }
+      // Aucune conversion n'est appliquée nulle part dans EKBANKING : débiter 500 EUR
+      // pour créditer 500 USD inventerait de la valeur. On refuse le mélange.
+      if (toAccount.currency !== fromAccount.currency) {
+        return reply.code(400).send({
+          error: `Virement impossible entre deux comptes de devises différentes (${fromAccount.currency} → ${toAccount.currency}) : aucune conversion n'est appliquée.`,
+        });
+      }
+
+      const transfer = await prisma.transfer.create({
+        data: {
+          kind: "INTERNAL",
+          fromAccountId: fromAccount.id,
+          toAccountId: toAccount.id,
+          beneficiaryId: beneficiary.id,
+          beneficiaryName: beneficiary.label,
+          amount,
+          currency: fromAccount.currency,
+          note: data.note,
+          status: "PENDING",
+          progress: 10,
+        },
+      });
+      return reply.code(201).send(clientTransferView(transfer));
+    }
+
+    const transfer = await prisma.transfer.create({
+      data: {
+        kind: "EXTERNAL",
+        fromAccountId: fromAccount.id,
+        beneficiaryId: beneficiary.id,
+        beneficiaryName: beneficiary.label,
+        beneficiaryIban: beneficiary.iban,
+        amount,
+        currency: fromAccount.currency,
+        note: data.note,
+        status: "PENDING",
+        progress: 10,
+      },
+    });
+    return reply.code(201).send(clientTransferView(transfer));
+  });
+
+  // ── Suivi (interrogation périodique côté client) ─────────
+  app.get("/api/client/transfers/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await loadOwnTransfer(request.auth!.sub, id, false);
+    if (!transfer) return reply.code(404).send({ error: "Virement introuvable" });
+    // Le destinataire d'un virement interne n'a droit qu'à la vue « entrant ».
+    return transfer.estEmetteur ? clientTransferView(transfer) : incomingTransferView(transfer);
+  });
+
+  // ── Réponse à une demande de code ────────────────────────
+  app.post("/api/client/transfers/:id/code", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = codeSubmitSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const transfer = await loadOwnTransfer(request.auth!.sub, id, true);
+    if (!transfer) return reply.code(404).send({ error: "Virement introuvable" });
+    if (isTerminal(transfer.status)) {
+      return reply.code(409).send({ error: terminalMessage(transfer.status) });
+    }
+    if (transfer.requirement !== "CODE") {
+      return reply.code(409).send({ error: "Aucun code n'est demandé pour ce virement." });
+    }
+
+    const updated = await prisma.transfer.update({
+      where: { id },
+      data: { codeSubmitted: parsed.data.code, codeSubmittedAt: new Date() },
+    });
+
+    // Le client n'apprend JAMAIS ici si le code est correct : seul l'admin vérifie.
+    return reply.send({
+      message: "Code transmis. Il sera vérifié par un conseiller.",
+      transfer: clientTransferView(updated),
+    });
+  });
+
+  // ── Téléversement du justificatif ────────────────────────
+  app.post("/api/client/transfers/:id/document", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await loadOwnTransfer(request.auth!.sub, id, true);
+    if (!transfer) return reply.code(404).send({ error: "Virement introuvable" });
+    if (isTerminal(transfer.status)) {
+      return reply.code(409).send({ error: terminalMessage(transfer.status) });
+    }
+    if (transfer.requirement !== "DOCUMENT") {
+      return reply.code(409).send({ error: "Aucun justificatif n'est demandé pour ce virement." });
+    }
+    if (!request.isMultipart()) {
+      return reply.code(400).send({ error: "Envoi multipart attendu (champ « file »)." });
+    }
+
+    // La limite globale du serveur est à 4 Mo : on la relève explicitement à 5 Mo
+    // pour les justificatifs, et on vérifie la troncature (sinon un fichier de
+    // 4,5 Mo serait enregistré amputé, sans erreur visible).
+    const file = await request.file({ limits: { fileSize: MAX_DOCUMENT_BYTES } }).catch(() => null);
+    if (!file) return reply.code(400).send({ error: "Aucun fichier reçu." });
+
+    let buffer: Buffer;
+    try {
+      buffer = await file.toBuffer();
+    } catch {
+      return reply
+        .code(413)
+        .send({ error: `Fichier trop volumineux (max ${MAX_DOCUMENT_BYTES / 1024 / 1024} Mo).` });
+    }
+    if (file.file.truncated) {
+      return reply
+        .code(413)
+        .send({ error: `Fichier trop volumineux (max ${MAX_DOCUMENT_BYTES / 1024 / 1024} Mo).` });
+    }
+
+    let stored: { storedName: string; sizeBytes: number };
+    try {
+      stored = await storePrivateDocument(file.mimetype, buffer);
+    } catch (err) {
+      if (err instanceof PrivateFileError) return reply.code(400).send({ error: err.message });
+      throw err;
+    }
+
+    // Un seul justificatif par virement : l'ancien fichier quitte le disque.
+    await deletePrivateDocument(transfer.documentPath);
+
+    const updated = await prisma.transfer.update({
+      where: { id },
+      data: {
+        documentPath: stored.storedName,
+        documentOriginalName: file.filename?.slice(0, 200) ?? "justificatif",
+        documentMimeType: file.mimetype,
+        documentUploadedAt: new Date(),
+        documentVerifiedAt: null,
+      },
+    });
+
+    return reply.code(201).send({
+      message: "Justificatif transmis. Il sera examiné par un conseiller.",
+      transfer: clientTransferView(updated),
+    });
+  });
+
+  app.get("/api/client/transfers/:id/document", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await loadOwnTransfer(request.auth!.sub, id, true);
+    if (!transfer) return reply.code(404).send({ error: "Virement introuvable" });
+    if (!transfer.documentPath) {
+      return reply.code(404).send({ error: "Aucun justificatif n'a été téléversé." });
+    }
+    try {
+      const buffer = await readPrivateDocument(transfer.documentPath);
+      return sendDocument(reply, transfer, buffer);
+    } catch {
+      return reply.code(404).send({ error: "Justificatif introuvable sur le serveur." });
+    }
+  });
+
+  // ── Annulation par le client ─────────────────────────────
+  app.post("/api/client/transfers/:id/cancel", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await loadOwnTransfer(request.auth!.sub, id, true);
+    if (!transfer) return reply.code(404).send({ error: "Virement introuvable" });
+    if (transfer.status === "COMPLETED" || transfer.status === "REJECTED") {
+      return reply.code(409).send({ error: terminalMessage(transfer.status) });
+    }
+    if (transfer.status === "CANCELLED") {
+      return reply.code(409).send({ error: "Ce virement est déjà annulé." });
+    }
+
+    // Garde et écriture dans le MÊME ordre SQL. Sans cela, une annulation lancée
+    // pendant la validation finale de l'admin répondait « Virement annulé » à un
+    // client dont le compte venait pourtant d'être débité.
+    const claim = await prisma.transfer.updateMany({
+      where: { id, status: { in: ["PENDING", "BLOCKED"] } },
+      data: { status: "CANCELLED", cancelledAt: new Date(), requirement: "NONE" },
+    });
+    if (claim.count === 0) {
+      const now = await prisma.transfer.findUnique({ where: { id }, select: { status: true } });
+      return reply.code(409).send({
+        error: now
+          ? `Ce virement n'est plus annulable : ${terminalMessage(now.status).toLowerCase()}`
+          : "Ce virement n'est plus annulable.",
+      });
+    }
+
+    const updated = await prisma.transfer.findUniqueOrThrow({ where: { id } });
+    return reply.send({
+      message: "Virement annulé.",
+      transfer: clientTransferView(updated),
+    });
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// Routes ADMIN
+// ─────────────────────────────────────────────────────────────
+
+async function adminTransferRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", requireAdmin);
+
+  /** Charge un virement et refuse d'emblée toute action sur un dossier clos. */
+  async function loadActionable(id: string, reply: FastifyReply) {
+    const transfer = await prisma.transfer.findUnique({ where: { id } });
+    if (!transfer) {
+      reply.code(404).send({ error: "Virement introuvable" });
+      return null;
+    }
+    if (isTerminal(transfer.status)) {
+      reply.code(409).send({ error: terminalMessage(transfer.status) });
+      return null;
+    }
+    return transfer;
+  }
+
+  // ── Détail complet (vue admin : code inclus) ─────────────
+  app.get("/api/admin/transfers/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await prisma.transfer.findUnique({
+      where: { id },
+      include: {
+        fromAccount: { include: { user: { omit: { passwordHash: true } } } },
+        toAccount: { include: { user: { omit: { passwordHash: true } } } },
+        beneficiary: true,
+      },
+    });
+    if (!transfer) return reply.code(404).send({ error: "Virement introuvable" });
+    return transfer;
+  });
+
+  // ── 1. Valider une étape (+25) ───────────────────────────
+  app.post("/api/admin/transfers/:id/advance", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await loadActionable(id, reply);
+    if (!transfer) return reply;
+
+    if (transfer.status === "BLOCKED") {
+      return reply.code(409).send({
+        error: "Ce virement est en attente. Débloquez-le avant de poursuivre la validation.",
+      });
+    }
+    if (transfer.status !== "PENDING") {
+      return reply.code(409).send({ error: "Ce virement ne peut plus être validé." });
+    }
+    if (transfer.requirement !== "NONE") {
+      return reply.code(409).send({
+        error:
+          transfer.requirement === "CODE"
+            ? "Un code de validation est réclamé au client : vérifiez-le avant d'avancer."
+            : "Un justificatif est réclamé au client : validez-le avant d'avancer.",
+        requirement: transfer.requirement,
+      });
+    }
+
+    const target = nextProgress(transfer.progress);
+
+    if (target < 100) {
+      // La garde et l'écriture ne font qu'un seul ordre SQL : deux clics simultanés
+      // ne peuvent pas faire sauter deux paliers d'un coup, le second ne trouve plus
+      // le virement à l'avancement qu'il avait lu.
+      const claim = await prisma.transfer.updateMany({
+        where: { id, status: "PENDING", progress: transfer.progress, requirement: "NONE" },
+        data: { progress: target },
+      });
+      if (claim.count === 0) return reply.code(409).send({ error: STATE_CHANGED });
+
+      const updated = await prisma.transfer.findUniqueOrThrow({ where: { id } });
+      await logAdminAction(request.auth!.sub, "ADVANCE_TRANSFER", "Transfer", id, {
+        de: transfer.progress,
+        vers: target,
+      });
+      return reply.send({ message: `Étape validée : ${target} %`, transfer: updated });
+    }
+
+    // ── Palier final : c'est ICI, et nulle part ailleurs, que l'argent bouge.
+    //
+    // Tout se joue dans UNE transaction qui commence par revendiquer le virement
+    // (updateMany conditionnel sur l'état exact qu'on a lu). Si un autre appel — un
+    // second clic, une annulation du client, un rejeu réseau — est passé avant, la
+    // revendication ne trouve aucune ligne et rien ne bouge. Le mouvement d'argent
+    // partage cette transaction : il réussit ou est annulé AVEC la transition d'état,
+    // jamais l'un sans l'autre.
+    if (!transfer.fromAccountId) {
+      return reply.code(400).send({ error: "Virement sans compte source : exécution impossible." });
+    }
+
+    const now = new Date();
+    let completed: Transfer;
+    try {
+      completed = await prisma.$transaction(async (tx) => {
+        const claim = await tx.transfer.updateMany({
+          where: { id, status: "PENDING", progress: transfer.progress, requirement: "NONE" },
+          data: {
+            progress: 100,
+            status: "COMPLETED",
+            completedAt: now,
+            decidedAt: now,
+            decidedById: request.auth!.sub,
+          },
+        });
+        if (claim.count === 0) throw new TransferRuleError(STATE_CHANGED);
+
+        const fresh = await tx.transfer.findUniqueOrThrow({ where: { id } });
+        const fromAccount = await tx.account.findUnique({ where: { id: fresh.fromAccountId! } });
+        if (!fromAccount) throw new TransferRuleError("Compte source introuvable");
+        if (fromAccount.status !== "ACTIVE") {
+          throw new TransferRuleError("Le compte source est bloqué : exécution impossible.");
+        }
+        // La devise du compte a pu changer depuis la demande. Aucune conversion n'est
+        // appliquée nulle part : exécuter un virement libellé EUR sur un compte USD
+        // inventerait de la valeur, on refuse.
+        if (fresh.currency !== fromAccount.currency) {
+          throw new TransferRuleError(
+            `Le compte source est désormais libellé en ${fromAccount.currency} alors que le virement est en ${fresh.currency}. Aucune conversion n'est appliquée : le virement ne peut pas être exécuté.`
+          );
+        }
+        if (fresh.kind === "INTERNAL") {
+          const toAccount = await tx.account.findUnique({ where: { id: fresh.toAccountId! } });
+          if (!toAccount) throw new TransferRuleError("Compte destinataire introuvable");
+          if (fresh.currency !== toAccount.currency) {
+            throw new TransferRuleError(
+              `Le compte destinataire est libellé en ${toAccount.currency} alors que le virement est en ${fresh.currency}. Aucune conversion n'est appliquée : le virement ne peut pas être exécuté.`
+            );
+          }
+          await executeInternalTransfer(id, tx);
+        } else {
+          await executeExternalTransfer(id, tx);
+        }
+
+        return tx.transfer.findUniqueOrThrow({ where: { id } });
+      });
+    } catch (err) {
+      if (err instanceof TransferRuleError) return reply.code(409).send({ error: err.message });
+      if (err instanceof InsufficientFundsError) {
+        return reply.code(409).send({
+          error: "Solde devenu insuffisant au moment de l'exécution. Le virement n'a pas été exécuté.",
+        });
+      }
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+
+    await logAdminAction(request.auth!.sub, "COMPLETE_TRANSFER", "Transfer", id, {
+      montant: transfer.amount.toString(),
+      devise: transfer.currency,
+    });
+    return reply.send({ message: "Virement exécuté (100 %).", transfer: completed });
+  });
+
+  // ── 2. Demander un code de validation ────────────────────
+  app.post("/api/admin/transfers/:id/request-code", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await loadActionable(id, reply);
+    if (!transfer) return reply;
+
+    const code = generateValidationCode();
+    const updated = await prisma.transfer.update({
+      where: { id },
+      data: {
+        requirement: "CODE",
+        validationCode: code,
+        codeRequestedAt: new Date(),
+        codeSubmitted: null,
+        codeSubmittedAt: null,
+        codeVerifiedAt: null,
+      },
+    });
+    await logAdminAction(request.auth!.sub, "REQUEST_TRANSFER_CODE", "Transfer", id);
+
+    // Le code n'est révélé qu'à l'admin, qui le communique au client hors application.
+    return reply.send({
+      message: "Code généré. Communiquez-le au client, puis vérifiez sa saisie.",
+      code,
+      transfer: updated,
+    });
+  });
+
+  // ── Vérification du code saisi par le client ─────────────
+  app.post("/api/admin/transfers/:id/verify-code", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await loadActionable(id, reply);
+    if (!transfer) return reply;
+
+    if (transfer.requirement !== "CODE" || !transfer.validationCode) {
+      return reply.code(409).send({ error: "Aucun code n'a été demandé pour ce virement." });
+    }
+    if (!transfer.codeSubmitted) {
+      return reply.code(400).send({ error: "Le client n'a pas encore saisi de code." });
+    }
+
+    const attendu = transfer.validationCode.trim().toUpperCase();
+    const recu = transfer.codeSubmitted.trim().toUpperCase();
+    if (attendu !== recu) {
+      await logAdminAction(request.auth!.sub, "VERIFY_TRANSFER_CODE_FAILED", "Transfer", id);
+      return reply.code(400).send({
+        error: "Code incorrect. Le virement reste bloqué sur cette demande.",
+        requirement: "CODE",
+      });
+    }
+
+    const updated = await prisma.transfer.update({
+      where: { id },
+      data: { codeVerifiedAt: new Date(), requirement: "NONE" },
+    });
+    await logAdminAction(request.auth!.sub, "VERIFY_TRANSFER_CODE", "Transfer", id);
+    return reply.send({ message: "Code vérifié. Vous pouvez poursuivre la validation.", transfer: updated });
+  });
+
+  // ── 3. Demander un justificatif ──────────────────────────
+  app.post("/api/admin/transfers/:id/request-document", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await loadActionable(id, reply);
+    if (!transfer) return reply;
+
+    // Une nouvelle demande repart de zéro : l'ancienne pièce quitte le disque.
+    await deletePrivateDocument(transfer.documentPath);
+
+    const updated = await prisma.transfer.update({
+      where: { id },
+      data: {
+        requirement: "DOCUMENT",
+        documentRequestedAt: new Date(),
+        documentPath: null,
+        documentOriginalName: null,
+        documentMimeType: null,
+        documentUploadedAt: null,
+        documentVerifiedAt: null,
+      },
+    });
+    await logAdminAction(request.auth!.sub, "REQUEST_TRANSFER_DOCUMENT", "Transfer", id);
+    return reply.send({ message: "Justificatif demandé au client.", transfer: updated });
+  });
+
+  app.get("/api/admin/transfers/:id/document", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await prisma.transfer.findUnique({ where: { id } });
+    if (!transfer) return reply.code(404).send({ error: "Virement introuvable" });
+    if (!transfer.documentPath) {
+      return reply.code(404).send({ error: "Aucun justificatif n'a été téléversé." });
+    }
+    try {
+      const buffer = await readPrivateDocument(transfer.documentPath);
+      await logAdminAction(request.auth!.sub, "DOWNLOAD_TRANSFER_DOCUMENT", "Transfer", id);
+      return sendDocument(reply, transfer, buffer);
+    } catch {
+      return reply.code(404).send({ error: "Justificatif introuvable sur le serveur." });
+    }
+  });
+
+  app.post("/api/admin/transfers/:id/verify-document", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const transfer = await loadActionable(id, reply);
+    if (!transfer) return reply;
+
+    if (transfer.requirement !== "DOCUMENT") {
+      return reply.code(409).send({ error: "Aucun justificatif n'a été demandé pour ce virement." });
+    }
+    if (!transfer.documentPath) {
+      return reply.code(400).send({ error: "Le client n'a pas encore téléversé de justificatif." });
+    }
+
+    const updated = await prisma.transfer.update({
+      where: { id },
+      data: { documentVerifiedAt: new Date(), requirement: "NONE" },
+    });
+    await logAdminAction(request.auth!.sub, "VERIFY_TRANSFER_DOCUMENT", "Transfer", id);
+    return reply.send({
+      message: "Justificatif validé. Vous pouvez poursuivre la validation.",
+      transfer: updated,
+    });
+  });
+
+  // ── 4. Mettre en attente ─────────────────────────────────
+  app.post("/api/admin/transfers/:id/hold", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = reasonSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: "Un message explicatif est obligatoire pour mettre un virement en attente." });
+    }
+
+    const transfer = await loadActionable(id, reply);
+    if (!transfer) return reply;
+    if (transfer.status === "BLOCKED") {
+      return reply.code(409).send({ error: "Ce virement est déjà en attente." });
+    }
+
+    const claim = await prisma.transfer.updateMany({
+      where: { id, status: "PENDING" },
+      data: { status: "BLOCKED", decisionNote: parsed.data.reason },
+    });
+    if (claim.count === 0) return reply.code(409).send({ error: STATE_CHANGED });
+
+    const updated = await prisma.transfer.findUniqueOrThrow({ where: { id } });
+    await logAdminAction(request.auth!.sub, "HOLD_TRANSFER", "Transfer", id, {
+      reason: parsed.data.reason,
+    });
+    return reply.send({ message: "Virement mis en attente.", transfer: updated });
+  });
+
+  // ── 5. Rejeter (définitif) ───────────────────────────────
+  // Vit ici, et non dans admin.ts, pour partager la garde `loadActionable` : un
+  // virement déjà exécuté, rejeté ou ANNULÉ PAR LE CLIENT n'accepte plus de décision.
+  app.post("/api/admin/transfers/:id/reject", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = reasonSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: "Un message explicatif est obligatoire pour rejeter un virement." });
+    }
+
+    const transfer = await loadActionable(id, reply);
+    if (!transfer) return reply;
+
+    const now = new Date();
+    const claim = await prisma.transfer.updateMany({
+      where: { id, status: { in: ["PENDING", "BLOCKED"] } },
+      data: {
+        status: "REJECTED",
+        decidedAt: now,
+        decidedById: request.auth!.sub,
+        requirement: "NONE",
+        decisionNote: parsed.data.reason,
+      },
+    });
+    if (claim.count === 0) return reply.code(409).send({ error: STATE_CHANGED });
+
+    const updated = await prisma.transfer.findUniqueOrThrow({ where: { id } });
+    await logAdminAction(request.auth!.sub, "REJECT_TRANSFER", "Transfer", id, {
+      reason: parsed.data.reason,
+    });
+    return reply.send({ message: "Virement rejeté", transfer: updated });
+  });
+
+  // ── 6. Annuler (distinct du rejet) ───────────────────────
+  app.post("/api/admin/transfers/:id/cancel", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = optionalReasonSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const transfer = await loadActionable(id, reply);
+    if (!transfer) return reply;
+
+    const now = new Date();
+    const claim = await prisma.transfer.updateMany({
+      where: { id, status: { in: ["PENDING", "BLOCKED"] } },
+      data: {
+        status: "CANCELLED",
+        cancelledAt: now,
+        decidedAt: now,
+        decidedById: request.auth!.sub,
+        requirement: "NONE",
+        decisionNote: parsed.data.reason ?? transfer.decisionNote,
+      },
+    });
+    if (claim.count === 0) return reply.code(409).send({ error: STATE_CHANGED });
+
+    const updated = await prisma.transfer.findUniqueOrThrow({ where: { id } });
+    await logAdminAction(request.auth!.sub, "CANCEL_TRANSFER", "Transfer", id, {
+      reason: parsed.data.reason,
+    });
+    return reply.send({ message: "Virement annulé.", transfer: updated });
+  });
+
+  // ── Carnets de bénéficiaires (tous clients) ──────────────
+  app.get("/api/admin/beneficiaries", async (request) => {
+    // `userId` permet d'afficher le carnet d'un seul client depuis sa fiche.
+    const { status, userId } = request.query as { status?: string; userId?: string };
+    const beneficiaries = await prisma.beneficiary.findMany({
+      where: {
+        ...(status ? { status: status as never } : {}),
+        ...(userId ? { userId } : {}),
+      },
+      include: { user: { omit: { passwordHash: true } } },
+      orderBy: { createdAt: "desc" },
+      take: 300,
+    });
+    const now = new Date();
+    return beneficiaries.map((b) => ({
+      ...beneficiaryView(b, now),
+      userId: b.userId,
+      user: b.user,
+      approvedById: b.approvedById,
+    }));
+  });
+
+  app.post("/api/admin/beneficiaries/:id/approve", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const beneficiary = await prisma.beneficiary.findUnique({ where: { id } });
+    if (!beneficiary) return reply.code(404).send({ error: "Bénéficiaire introuvable" });
+    if (beneficiary.status === "ACTIVE") {
+      return reply.code(409).send({ error: "Ce bénéficiaire est déjà actif." });
+    }
+
+    const updated = await prisma.beneficiary.update({
+      where: { id },
+      data: { status: "ACTIVE", approvedAt: new Date(), approvedById: request.auth!.sub },
+    });
+    await logAdminAction(request.auth!.sub, "APPROVE_BENEFICIARY", "Beneficiary", id);
+    return reply.send({
+      message: "Bénéficiaire débloqué : il est utilisable immédiatement.",
+      beneficiary: beneficiaryView(updated),
+    });
+  });
+
+  app.post("/api/admin/beneficiaries/:id/block", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const beneficiary = await prisma.beneficiary.findUnique({ where: { id } });
+    if (!beneficiary) return reply.code(404).send({ error: "Bénéficiaire introuvable" });
+    if (beneficiary.status === "BLOCKED") {
+      return reply.code(409).send({ error: "Ce bénéficiaire est déjà bloqué." });
+    }
+
+    const updated = await prisma.beneficiary.update({ where: { id }, data: { status: "BLOCKED" } });
+    await logAdminAction(request.auth!.sub, "BLOCK_BENEFICIARY", "Beneficiary", id);
+    return reply.send({
+      message: "Bénéficiaire bloqué : plus aucun virement ne peut le viser.",
+      beneficiary: beneficiaryView(updated),
+    });
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+
+export async function transferRoutes(app: FastifyInstance) {
+  // Deux contextes encapsulés : chacun porte son propre garde d'authentification.
+  await app.register(clientTransferRoutes);
+  await app.register(adminTransferRoutes);
+}

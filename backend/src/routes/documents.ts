@@ -1,0 +1,218 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { prisma } from "../lib/prisma.js";
+import { requireClient } from "../lib/auth.js";
+import { getSiteSetting } from "../lib/siteConfig.js";
+import { notify } from "../lib/notifications.js";
+import { genererReleve, genererAttestationIban, type MarqueBanque } from "../lib/pdf.js";
+
+/**
+ * Documents PDF remis au client : relevé de compte et attestation d'IBAN.
+ *
+ * Deux règles gouvernent ce fichier :
+ *  1. Un PDF ne sort QUE par une route authentifiée, et le compte est retrouvé
+ *     à partir de request.auth.sub — jamais à partir d'un identifiant de client
+ *     fourni dans la requête. Le compte d'autrui est donc indiscernable d'un
+ *     compte inexistant : 404 dans les deux cas.
+ *  2. Chaque édition de document donne lieu à une notification (point 6 du
+ *     cahier des charges) : le client garde la trace de ce que la banque a émis
+ *     en son nom, ce qui rend visible un téléchargement qu'il n'aurait pas fait.
+ */
+
+/** Jour ISO (YYYY-MM-DD) tel que saisi dans un <input type="date">. */
+const jourIso = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date attendue au format AAAA-MM-JJ")
+  .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00.000Z`)), "Date invalide");
+
+const periodeSchema = z.object({
+  from: jourIso.optional(),
+  to: jourIso.optional(),
+});
+
+const idSchema = z.string().uuid();
+
+/** Début du jour indiqué, en heure UTC (les dates de la base sont stockées en UTC). */
+function debutDeJour(iso: string): Date {
+  return new Date(`${iso}T00:00:00.000Z`);
+}
+
+/** Fin du jour indiqué, incluse : une opération du jour « to » figure au relevé. */
+function finDeJour(iso: string): Date {
+  return new Date(`${iso}T23:59:59.999Z`);
+}
+
+/** Fenêtre par défaut : les 3 derniers mois jusqu'à aujourd'hui. */
+function periodeParDefaut(): { du: Date; au: Date } {
+  const au = new Date();
+  const du = new Date(au);
+  du.setMonth(du.getMonth() - 3);
+  du.setHours(0, 0, 0, 0);
+  return { du, au };
+}
+
+/** Identité de la banque telle qu'elle apparaît sur les documents édités. */
+async function marqueBanque(): Promise<MarqueBanque> {
+  const s = await getSiteSetting();
+  return {
+    nom: `${s.brandPrefix}${s.brandSuffix}`,
+    logoPath: s.logoUrl,
+    contactEmail: s.contactEmail,
+    contactPhone: s.contactPhone,
+    contactAddress: s.contactAddress,
+  };
+}
+
+/** Nom de fichier sûr : pas de séparateur, pas d'accent, pas de guillemet. */
+function nomFichier(base: string): string {
+  return base.replace(/[^A-Za-z0-9._-]/g, "-");
+}
+
+function moisIso(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export async function documentRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", requireClient);
+
+  /**
+   * Relevé de compte PDF. Période par défaut : les 3 derniers mois.
+   * ?from=AAAA-MM-JJ&to=AAAA-MM-JJ pour choisir une autre fenêtre.
+   */
+  app.get("/api/client/accounts/:id/statement", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!idSchema.safeParse(id).success) {
+      return reply.code(404).send({ error: "Compte introuvable" });
+    }
+
+    const parsed = periodeSchema.safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const defaut = periodeParDefaut();
+    const du = parsed.data.from ? debutDeJour(parsed.data.from) : defaut.du;
+    const au = parsed.data.to ? finDeJour(parsed.data.to) : defaut.au;
+    if (du > au) {
+      return reply
+        .code(400)
+        .send({ error: "La date de début doit précéder la date de fin." });
+    }
+
+    // Propriété vérifiée par le couple (id du compte, id du porteur du jeton).
+    const account = await prisma.account.findFirst({
+      where: { id, userId: request.auth!.sub },
+      include: { user: { select: { firstName: true, lastName: true, email: true } } },
+    });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    const ecritures = await prisma.ledgerEntry.findMany({
+      where: { accountId: account.id, createdAt: { gte: du, lte: au } },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true, type: true, amount: true, balanceAfter: true, note: true },
+    });
+
+    const marque = await marqueBanque();
+    const titulaire = {
+      nom: `${account.user.firstName} ${account.user.lastName}`,
+      email: account.user.email,
+    };
+
+    const pdf = await genererReleve({
+      marque,
+      titulaire,
+      compte: {
+        accountNumber: account.accountNumber,
+        iban: account.iban,
+        type: account.type,
+        currency: account.currency,
+        balance: account.balance,
+      },
+      periode: { du, au },
+      ecritures,
+    });
+
+    const fichier = nomFichier(`releve-${account.accountNumber}-${moisIso(au)}.pdf`);
+
+    // Notifiée AVANT l'envoi : une fois le flux binaire parti, plus rien ne
+    // garantit qu'un travail asynchrone restant s'exécute. Le PDF est déjà
+    // produit ici — le document est donc bien émis.
+    await notify(
+      request.auth!.sub,
+      "DOCUMENT_DOWNLOADED",
+      "Relevé de compte édité",
+      `Un relevé du compte ${account.accountNumber} a été édité pour la période du ` +
+        `${du.toLocaleDateString("fr-FR")} au ${au.toLocaleDateString("fr-FR")}. ` +
+        `Si vous n'êtes pas à l'origine de cette demande, contactez votre conseiller.`,
+      // /app/documents.html n'existe pas : le panneau « Mes documents »
+      // (relevé + attestation d'IBAN) est sur le tableau de bord.
+      "/app/dashboard.html"
+    );
+
+    return reply
+      .header("Content-Type", "application/pdf")
+      .header("Content-Disposition", `attachment; filename="${fichier}"`)
+      .header("Content-Length", String(pdf.length))
+      .header("Cache-Control", "no-store")
+      .send(pdf);
+  });
+
+  /** Attestation d'IBAN PDF (équivalent RIB), logo de la banque en filigrane. */
+  app.get("/api/client/accounts/:id/iban-certificate", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!idSchema.safeParse(id).success) {
+      return reply.code(404).send({ error: "Compte introuvable" });
+    }
+
+    const account = await prisma.account.findFirst({
+      where: { id, userId: request.auth!.sub },
+      include: { user: { select: { firstName: true, lastName: true, email: true } } },
+    });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    if (!account.iban) {
+      return reply.code(409).send({
+        error:
+          "Ce compte n'a pas encore d'IBAN : l'attestation ne peut donc pas être éditée. " +
+          "Votre conseiller attribuera l'IBAN, vous serez notifié dès qu'il sera disponible.",
+      });
+    }
+
+    const marque = await marqueBanque();
+
+    const pdf = await genererAttestationIban({
+      marque,
+      titulaire: {
+        nom: `${account.user.firstName} ${account.user.lastName}`,
+        email: account.user.email,
+      },
+      compte: {
+        accountNumber: account.accountNumber,
+        iban: account.iban,
+        currency: account.currency,
+        type: account.type,
+      },
+      // Le BIC n'existe pas en base : on ne l'invente pas. Un BIC faux sur une
+      // attestation ferait rejeter un virement par la banque du donneur d'ordre.
+      bic: null,
+    });
+
+    const fichier = nomFichier(`attestation-iban-${account.accountNumber}.pdf`);
+
+    await notify(
+      request.auth!.sub,
+      "DOCUMENT_DOWNLOADED",
+      "Attestation d'IBAN éditée",
+      `Une attestation d'IBAN du compte ${account.accountNumber} a été éditée. ` +
+        `Si vous n'êtes pas à l'origine de cette demande, contactez votre conseiller.`,
+      // /app/documents.html n'existe pas : le panneau « Mes documents »
+      // (relevé + attestation d'IBAN) est sur le tableau de bord.
+      "/app/dashboard.html"
+    );
+
+    return reply
+      .header("Content-Type", "application/pdf")
+      .header("Content-Disposition", `attachment; filename="${fichier}"`)
+      .header("Content-Length", String(pdf.length))
+      .header("Cache-Control", "no-store")
+      .send(pdf);
+  });
+}

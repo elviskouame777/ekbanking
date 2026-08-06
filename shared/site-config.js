@@ -1,0 +1,528 @@
+/* ==========================================================================
+   EKBANKING — COUCHE DE CONFIGURATION PARTAGÉE DU FRONTEND
+   Fichier : /shared/site-config.js
+   Chargement : <script src="/shared/site-config.js" defer></script>
+                (fonctionne aussi bien dans <head> avec defer qu'en fin de <body>)
+
+   RÔLE
+   Récupère UNE SEULE FOIS /api/site-config et applique automatiquement la
+   marque (nom, logo, favicon, titre), le pied de page et les mentions légales
+   à tous les éléments porteurs d'un attribut data-ek. Aucune page n'a plus
+   besoin de coder ces valeurs en dur, ni d'écrire la moindre ligne de JS.
+
+   JavaScript classique : PAS de module ES, PAS d'import/export.
+   Ne dépend d'aucune autre bibliothèque (ni app.js, ni theme.css).
+
+   --------------------------------------------------------------------------
+   CONTRAT data-ek — LISTE COMPLÈTE DES ATTRIBUTS DISPONIBLES
+   --------------------------------------------------------------------------
+   Poser l'attribut sur l'élément suffit. Écrire une valeur de repli en dur
+   dans le HTML est RECOMMANDÉ : si l'API est injoignable, cette valeur reste
+   affichée telle quelle.
+
+   data-ek="brand"
+       Rendu du logotype en deux parties, sur n'importe quel élément
+       (typiquement <a class="brand">) :
+           préfixe (nœud texte) + <span>suffixe</span>
+       C'est EXACTEMENT la structure attendue par .brand dans theme.css
+       (`EK<span>BANKING</span>`) : le préfixe hérite du 700 de .brand, le
+       suffixe passe en menthe/400 via `.brand span`.
+       ⚠️ Le préfixe est un NŒUD TEXTE, pas un <strong> : la règle globale
+       `strong, b { font-weight: 600 }` de theme.css abaisserait la graisse
+       du logotype de 700 à 600.
+       PRÉSERVATION : les enfants <small> et <img> déjà présents dans
+       l'élément sont conservés (l'<img> est replacée avant le texte, le
+       <small> après). C'est vital côté /admin/ : la mention
+       <small>ADMIN</small> pilote la topbar verte via `.topbar:has(.brand
+       small)` — la perdre ferait basculer tout le back-office en thème client.
+       Opération idempotente : ré-appliquer ne duplique rien.
+
+   data-ek="brand-full"
+       Nom complet en texte simple (brand.full, ex. « EKBANKING »).
+       À utiliser dans une phrase, jamais pour le logotype.
+
+   data-ek="tagline"          → brand.tagline (accroche)
+   data-ek="footer-text"      → footer.text
+   data-ek="legal-notice"     → footer.legalNotice
+   data-ek="contact-email"    → footer.contactEmail
+   data-ek="contact-phone"    → footer.contactPhone
+   data-ek="contact-address"  → footer.contactAddress
+       Texte injecté via textContent. Si la donnée est absente, nulle ou vide,
+       l'élément est MASQUÉ (display:none) — jamais laissé vide.
+       Bonus : sur un <a>, contact-email pose href="mailto:…" et
+       contact-phone pose href="tel:…" (espaces retirés).
+
+   data-ek="logo"             → sur une <img> : src = brand.logoUrl,
+                                alt = nom complet.
+       Si logoUrl est nul, l'image est masquée et le rendu TEXTUEL de la
+       marque reste visible (c'est le comportement voulu : le logo est un
+       enrichissement, jamais un prérequis).
+
+   data-ek="card-logo"        → sur une <img> : src = brand.cardLogoUrl,
+                                alt = nom complet. Même règle de masquage.
+       Destiné au visuel de carte bancaire de client-app/cards.html.
+
+   AUTOMATISMES SANS ATTRIBUT (appliqués au document entier)
+   · <title> : toute occurrence littérale de « EKBANKING » est remplacée par
+     le nom complet configuré.
+   · favicon : si brand.faviconUrl est renseigné, le <link rel="icon"> est mis
+     à jour (créé s'il n'existe pas).
+
+   --------------------------------------------------------------------------
+   API PUBLIQUE — window.EKSite
+   --------------------------------------------------------------------------
+   EKSite.ready          Promise résolue avec l'objet de configuration
+                         ({brand, hero, images, footer}), ou avec null si
+                         l'API est injoignable. NE REJETTE JAMAIS.
+   EKSite.config         L'objet de configuration, ou null tant qu'il n'est
+                         pas chargé (et définitivement null en cas d'échec).
+   EKSite.onReady(cb)    Appelle cb(config) une fois la configuration chargée
+                         (immédiatement si elle l'est déjà). Une exception
+                         levée par cb est absorbée et n'empêche pas les
+                         autres rappels.
+   EKSite.apply(root)    Ré-applique le contrat data-ek à un sous-arbre —
+                         à appeler après avoir injecté du DOM (ex. renderNav).
+                         Sans effet tant que la configuration n'est pas là.
+   EKSite.failed         true si la récupération a échoué (diagnostic).
+
+   --------------------------------------------------------------------------
+   TOLÉRANCE AUX PANNES — EXIGENCE DURE
+   --------------------------------------------------------------------------
+   Si /api/site-config est injoignable, lent ou renvoie n'importe quoi, la
+   page reste PARFAITEMENT utilisable avec son contenu écrit en dur : aucune
+   exception non attrapée, aucun écran blanc, aucune promesse rejetée.
+   L'espace client et le back-office doivent fonctionner même si cette couche
+   tombe entièrement.
+
+   SÉCURITÉ
+   Toute valeur venant de la base est posée avec textContent — JAMAIS
+   innerHTML : les champs sont saisis par l'admin et ne doivent pas pouvoir
+   injecter de HTML. Seule la structure préfixe/suffixe est construite ici,
+   avec createElement/createTextNode. Les URL (logo, favicon) sont filtrées :
+   seuls les chemins relatifs, http(s) et data:image/ sont acceptés.
+   ========================================================================== */
+
+(function (window, document) {
+  "use strict";
+
+  /* Double inclusion du script sur une même page : on ne refait rien. */
+  if (window.EKSite && window.EKSite.ready) return;
+
+  var ENDPOINT = "/api/site-config";
+  var TIMEOUT_MS = 8000;      // au-delà, on abandonne et on garde le HTML en dur
+  var PLACEHOLDER = "EKBANKING"; // jeton remplacé dans le <title>
+
+  var callbacks = [];
+  var applied = false;        // la première application a-t-elle eu lieu ?
+
+  var EKSite = {
+    config: null,
+    failed: false,
+    ready: null,
+    onReady: onReady,
+    apply: apply
+  };
+  window.EKSite = EKSite;
+
+  /* ----------------------------------------------------------------------
+     Petits utilitaires
+     ---------------------------------------------------------------------- */
+
+  function isFilled(value) {
+    return typeof value === "string" && value.trim() !== "";
+  }
+
+  function hide(el) {
+    el.style.display = "none";
+  }
+
+  function show(el) {
+    /* On ne rétablit que ce qu'on a nous-même masqué : si la page a posé un
+       display volontaire (flex, grid…), il n'est pas écrasé. */
+    if (el.style.display === "none") el.style.display = "";
+  }
+
+  /* Filtre d'URL : bloque javascript:, data:text/html et autres schémas
+     exotiques. Accepte les chemins relatifs / racine, http(s) et data:image/. */
+  function safeUrl(value) {
+    if (!isFilled(value)) return null;
+    var url = value.trim();
+    if (/^(https?:)?\/\//i.test(url)) return url;
+    if (/^data:image\//i.test(url)) return url;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return null; // tout autre schéma
+    return url;                                        // relatif ou /uploads/...
+  }
+
+  /* Nom complet, avec repli si le backend n'a pas renvoyé `full`. */
+  function brandFull(cfg) {
+    var brand = (cfg && cfg.brand) || {};
+    if (isFilled(brand.full)) return brand.full.trim();
+    var joined = (brand.prefix || "") + (brand.suffix || "");
+    return isFilled(joined) ? joined : "";
+  }
+
+  /* Lecture défensive : cfg peut être null ou partiel. */
+  function pick(cfg, group, key) {
+    var section = cfg && cfg[group];
+    if (!section || typeof section !== "object") return null;
+    var value = section[key];
+    return typeof value === "string" ? value : null;
+  }
+
+  /* ----------------------------------------------------------------------
+     Rendu de la marque en deux parties
+     ---------------------------------------------------------------------- */
+
+  /**
+   * Reconstruit le contenu de l'élément en : [<img> conservée]
+   * + nœud texte(préfixe) + <span>suffixe</span> + [<small> conservés].
+   * Idempotent, et sans innerHTML.
+   */
+  function renderBrand(el, prefix, suffix) {
+    var kept = [];
+    var node = el.firstChild;
+    while (node) {
+      /* On garde les <img> (logo) et les <small> (mention ADMIN) ; tout le
+         reste — nœuds texte et <span> issus d'un rendu précédent — est
+         reconstruit. */
+      if (node.nodeType === 1 && (node.tagName === "IMG" || node.tagName === "SMALL")) {
+        kept.push(node);
+      }
+      node = node.nextSibling;
+    }
+
+    while (el.firstChild) el.removeChild(el.firstChild);
+
+    var i;
+    for (i = 0; i < kept.length; i++) {
+      if (kept[i].tagName === "IMG") el.appendChild(kept[i]);
+    }
+
+    if (isFilled(prefix)) el.appendChild(document.createTextNode(prefix));
+
+    if (isFilled(suffix)) {
+      var span = document.createElement("span");
+      span.textContent = suffix;
+      el.appendChild(span);
+    }
+
+    for (i = 0; i < kept.length; i++) {
+      if (kept[i].tagName === "SMALL") el.appendChild(kept[i]);
+    }
+
+    show(el);
+  }
+
+  /* ----------------------------------------------------------------------
+     Application du contrat data-ek
+     ---------------------------------------------------------------------- */
+
+  function applyText(el, value) {
+    if (!isFilled(value)) {
+      hide(el);
+      return false;
+    }
+    el.textContent = value;
+    show(el);
+    return true;
+  }
+
+  function applyImage(el, url, altText) {
+    var safe = safeUrl(url);
+    /* Le contrat ne vaut que pour une <img> : sur autre chose, on s'abstient
+       plutôt que de fabriquer un rendu imprévisible. */
+    if (!safe || !el.tagName || el.tagName !== "IMG") {
+      hide(el);
+      return;
+    }
+    el.setAttribute("src", safe);
+    if (isFilled(altText)) el.setAttribute("alt", altText);
+    show(el);
+  }
+
+  function applyElement(el, cfg, full) {
+    var key = el.getAttribute("data-ek");
+    if (!key) return;
+
+    switch (key) {
+      case "brand": {
+        var brand = (cfg && cfg.brand) || {};
+        var prefix = typeof brand.prefix === "string" ? brand.prefix : "";
+        var suffix = typeof brand.suffix === "string" ? brand.suffix : "";
+        /* Rien d'exploitable : on laisse le logotype écrit en dur intact. */
+        if (!isFilled(prefix) && !isFilled(suffix)) return;
+        renderBrand(el, prefix, suffix);
+        break;
+      }
+
+      case "brand-full":
+        if (isFilled(full)) applyText(el, full);
+        break;
+
+      case "tagline":
+        applyText(el, pick(cfg, "brand", "tagline"));
+        break;
+
+      case "footer-text":
+        applyText(el, pick(cfg, "footer", "text"));
+        break;
+
+      case "legal-notice":
+        applyText(el, pick(cfg, "footer", "legalNotice"));
+        break;
+
+      case "contact-email": {
+        var email = pick(cfg, "footer", "contactEmail");
+        if (applyText(el, email) && el.tagName === "A") {
+          el.setAttribute("href", "mailto:" + email.trim());
+        }
+        break;
+      }
+
+      case "contact-phone": {
+        var phone = pick(cfg, "footer", "contactPhone");
+        if (applyText(el, phone) && el.tagName === "A") {
+          el.setAttribute("href", "tel:" + phone.replace(/[\s.]/g, ""));
+        }
+        break;
+      }
+
+      case "contact-address":
+        applyText(el, pick(cfg, "footer", "contactAddress"));
+        break;
+
+      case "logo":
+        applyImage(el, pick(cfg, "brand", "logoUrl"), full);
+        break;
+
+      case "card-logo":
+        applyImage(el, pick(cfg, "brand", "cardLogoUrl"), full);
+        break;
+
+      default:
+        /* Attribut inconnu : on ignore, sans bruit. */
+        break;
+    }
+  }
+
+  /**
+   * Applique le contrat data-ek à un sous-arbre.
+   * @param {Element|Document} [root=document] racine à parcourir.
+   */
+  function apply(root) {
+    var cfg = EKSite.config;
+    if (!cfg) return; // configuration absente : le HTML en dur fait foi
+
+    var scope = root || document;
+    if (!scope || typeof scope.querySelectorAll !== "function") return;
+
+    try {
+      var full = brandFull(cfg);
+      var nodes = scope.querySelectorAll("[data-ek]");
+      for (var i = 0; i < nodes.length; i++) {
+        try {
+          applyElement(nodes[i], cfg, full);
+        } catch (err) {
+          /* Un élément récalcitrant ne doit jamais interrompre les autres. */
+        }
+      }
+      /* L'élément racine lui-même peut porter l'attribut. */
+      if (scope.nodeType === 1 && scope.hasAttribute && scope.hasAttribute("data-ek")) {
+        try { applyElement(scope, cfg, full); } catch (err) { /* ignoré */ }
+      }
+    } catch (err) {
+      /* Filet ultime : jamais d'exception qui remonte. */
+    }
+  }
+
+  /* ----------------------------------------------------------------------
+     Automatismes au niveau du document : <title> et favicon
+     ---------------------------------------------------------------------- */
+
+  /* Balises dont le contenu textuel ne doit jamais être réécrit. */
+  var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, CODE: 1, NOSCRIPT: 1 };
+
+  /**
+   * Remplace le jeton de marque par défaut par le nom configuré, dans les seuls
+   * nœuds de texte de `root`. N'insère aucun HTML : on ne fait que réaffecter
+   * nodeValue, ce qui rend l'injection impossible même si l'admin met des
+   * chevrons dans le nom de sa banque.
+   */
+  function replaceBrandInText(root, full) {
+    if (!root || !isFilled(full) || full === PLACEHOLDER) return;
+    if (!document.createTreeWalker) return;
+    try {
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode: function (node) {
+          if (!node.nodeValue || node.nodeValue.indexOf(PLACEHOLDER) === -1) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          var parent = node.parentNode;
+          if (parent && SKIP_TAGS[parent.nodeName]) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+      var pending = [];
+      var node;
+      while ((node = walker.nextNode())) pending.push(node);
+      for (var i = 0; i < pending.length; i++) {
+        pending[i].nodeValue = pending[i].nodeValue.split(PLACEHOLDER).join(full);
+      }
+    } catch (err) {
+      /* Une substitution de confort ne vaut pas une page cassée. */
+    }
+  }
+
+  function applyDocument(cfg) {
+    try {
+      var full = brandFull(cfg);
+
+      /* <title> : remplacement littéral, sans expression régulière (le nom
+         configuré peut contenir des caractères spéciaux). */
+      if (isFilled(full) && full !== PLACEHOLDER && typeof document.title === "string") {
+        if (document.title.indexOf(PLACEHOLDER) !== -1) {
+          document.title = document.title.split(PLACEHOLDER).join(full);
+        }
+      }
+
+      /* Le nom de la banque est aussi écrit EN TOUTES LETTRES dans les textes
+         rédigés (« un numéro EKBANKING propre », « Ce qu'EKBANKING est… »).
+         Envelopper chacune de ces mentions dans un data-ek serait ingérable et
+         se casserait au premier retouchage de copie : on substitue donc le jeton
+         directement dans les nœuds de texte, comme on le fait pour le <title>.
+         SCRIPT / STYLE / TEXTAREA sont exclus, et les valeurs saisies par
+         l'admin ne sont jamais réinterprétées comme du HTML. */
+      replaceBrandInText(document.body, full);
+
+      var favicon = safeUrl(pick(cfg, "brand", "faviconUrl"));
+      if (favicon) {
+        var links = document.querySelectorAll('link[rel~="icon"]');
+        if (links.length) {
+          for (var i = 0; i < links.length; i++) links[i].setAttribute("href", favicon);
+        } else {
+          var head = document.head || document.getElementsByTagName("head")[0];
+          if (head) {
+            var link = document.createElement("link");
+            link.setAttribute("rel", "icon");
+            link.setAttribute("href", favicon);
+            head.appendChild(link);
+          }
+        }
+      }
+    } catch (err) {
+      /* Ni le titre ni le favicon ne valent une page cassée. */
+    }
+  }
+
+  /* ----------------------------------------------------------------------
+     Cycle de vie
+     ---------------------------------------------------------------------- */
+
+  function onReady(cb) {
+    if (typeof cb !== "function") return;
+    if (EKSite.config || EKSite.failed) {
+      runCallback(cb, EKSite.config);
+      return;
+    }
+    callbacks.push(cb);
+  }
+
+  function runCallback(cb, cfg) {
+    try {
+      cb(cfg);
+    } catch (err) {
+      /* Le rappel d'une page ne doit pas contaminer les autres. */
+    }
+  }
+
+  function flushCallbacks(cfg) {
+    var pending = callbacks;
+    callbacks = [];
+    for (var i = 0; i < pending.length; i++) runCallback(pending[i], cfg);
+  }
+
+  function whenDomReady(fn) {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", fn, { once: true });
+    } else {
+      fn();
+    }
+  }
+
+  /* Récupération unique, tolérante : résout toujours (config ou null). */
+  function fetchConfig() {
+    return new Promise(function (resolve) {
+      if (typeof window.fetch !== "function") {
+        resolve(null);
+        return;
+      }
+
+      var controller = null;
+      var timer = null;
+      try {
+        if (typeof window.AbortController === "function") controller = new AbortController();
+      } catch (err) {
+        controller = null;
+      }
+
+      var settled = false;
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        if (timer) window.clearTimeout(timer);
+        resolve(value);
+      }
+
+      if (controller) {
+        timer = window.setTimeout(function () {
+          try { controller.abort(); } catch (err) { /* ignoré */ }
+          finish(null);
+        }, TIMEOUT_MS);
+      }
+
+      var options = { credentials: "same-origin" };
+      if (controller) options.signal = controller.signal;
+
+      try {
+        window.fetch(ENDPOINT, options).then(function (res) {
+          if (!res || !res.ok) return null;
+          return res.json();
+        }).then(function (data) {
+          finish(data && typeof data === "object" ? data : null);
+        }).catch(function () {
+          finish(null); // réseau coupé, backend éteint, JSON illisible…
+        });
+      } catch (err) {
+        finish(null);
+      }
+    });
+  }
+
+  /* Une seule requête par page, mise en cache dans la promesse EKSite.ready. */
+  EKSite.ready = fetchConfig().then(function (cfg) {
+    if (cfg) {
+      EKSite.config = cfg;
+    } else {
+      EKSite.failed = true;
+    }
+
+    return new Promise(function (resolve) {
+      whenDomReady(function () {
+        if (EKSite.config && !applied) {
+          applied = true;
+          applyDocument(EKSite.config);
+          apply(document);
+        }
+        flushCallbacks(EKSite.config);
+        resolve(EKSite.config);
+      });
+    });
+  }).catch(function () {
+    /* Inatteignable en principe : ceinture et bretelles pour garantir que
+       EKSite.ready ne rejette JAMAIS. */
+    EKSite.failed = true;
+    flushCallbacks(null);
+    return null;
+  });
+
+})(window, document);

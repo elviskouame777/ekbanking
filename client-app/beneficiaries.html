@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mes bénéficiaires — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     Complément local de la page « Mes bénéficiaires ».
+     Uniquement des tokens var(--ek-*) : aucune couleur en dur.
+     ------------------------------------------------------------------ */
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  /* Rappel de la règle des 24 h : bande crème, filet or — modèle « notice ». */
+  .form-note {
+    margin: var(--ek-sp-5) 0 0;
+    padding: 12px 16px;
+    background: var(--ek-cream);
+    border: 1px solid var(--ek-cream-line);
+    border-left: 3px solid var(--ek-gold-warm);
+    border-radius: var(--ek-r-field);
+    color: var(--ek-ink-soft);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.55;
+  }
+  .form-note strong { color: var(--ek-green); font-weight: 600; }
+  .form-note + .form-note { margin-top: var(--ek-sp-3); }
+
+  /* La notice pédagogique de tête reprend le même langage, en pleine largeur. */
+  .rule-note {
+    margin: 0 0 var(--ek-sp-5);
+    padding: var(--ek-sp-4) var(--ek-sp-5);
+    background: var(--ek-cream);
+    border: 1px solid var(--ek-cream-line);
+    border-left: 3px solid var(--ek-gold-warm);
+    border-radius: var(--ek-r-card);
+    color: var(--ek-ink-soft);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.65;
+  }
+  .rule-note h2 {
+    margin: 0 0 var(--ek-sp-2);
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--ek-green);
+  }
+  .rule-note ul { margin: var(--ek-sp-2) 0 0; padding-left: 20px; }
+  .rule-note li { margin-bottom: 4px; }
+  .rule-note li:last-child { margin-bottom: 0; }
+
+  /* Le bloc conditionnel est piloté EN LIGNE par le script (display) :
+     on ne fixe jamais de display ici. */
+  #beneficiary-form #internal-fields,
+  #beneficiary-form #external-fields {
+    margin-top: var(--ek-sp-4);
+    padding: var(--ek-sp-2) var(--ek-sp-4) var(--ek-sp-4);
+    background: var(--ek-cream-soft);
+    border: 1px solid var(--ek-line-soft);
+    border-radius: var(--ek-r-field);
+  }
+  #beneficiary-form { max-width: 620px; }
+  #beneficiary-form button[type="submit"] { margin-top: var(--ek-sp-5); }
+
+  /* --- Liste des bénéficiaires ---------------------------------------- */
+  .ben-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+    gap: var(--ek-sp-4);
+  }
+  .ben-item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ek-sp-3);
+    padding: var(--ek-sp-5);
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-left: 3px solid var(--ek-line-strong);
+    border-radius: var(--ek-r-card);
+  }
+  .ben-item.is-usable { border-left-color: var(--ek-ok-solid); }
+  .ben-item.is-waiting { border-left-color: var(--ek-gold-warm); }
+  .ben-item.is-blocked { border-left-color: var(--ek-red); }
+
+  .ben-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--ek-sp-3);
+  }
+  .ben-label {
+    margin: 0;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ek-green);
+    overflow-wrap: anywhere;
+  }
+  .ben-lines { display: flex; flex-direction: column; gap: 4px; }
+  .ben-line {
+    display: flex;
+    gap: var(--ek-sp-2);
+    font-size: var(--ek-fs-sm);
+    color: var(--ek-ink-soft);
+  }
+  .ben-key {
+    flex: 0 0 auto;
+    min-width: 74px;
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-xs);
+    font-weight: 500;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    line-height: 1.9;
+  }
+  .ben-val {
+    font-family: var(--ek-font-mono);
+    font-size: var(--ek-fs-sm);
+    overflow-wrap: anywhere;
+  }
+  .ben-val.plain { font-family: var(--ek-font); }
+
+  /* État de disponibilité : la phrase clé de cette page. */
+  .ben-state {
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: var(--ek-r-field);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.5;
+  }
+  .ben-state.ok {
+    background: var(--ek-ok-bg);
+    color: var(--ek-ok-ink);
+    border: 1px solid var(--ek-ok-line);
+  }
+  .ben-state.wait {
+    background: var(--ek-warn-bg);
+    color: var(--ek-warn-ink);
+    border: 1px solid var(--ek-warn-line);
+  }
+  .ben-state.bad {
+    background: var(--ek-bad-bg);
+    color: var(--ek-bad-ink);
+    border: 1px solid var(--ek-bad-line);
+  }
+  .ben-state strong { font-weight: 600; }
+  .ben-state .ben-countdown { font-variant-numeric: tabular-nums; }
+
+  .ben-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ek-sp-3);
+    flex-wrap: wrap;
+    margin-top: auto;
+    padding-top: var(--ek-sp-3);
+    border-top: 1px solid var(--ek-line-soft);
+  }
+  .ben-foot .hint { margin-top: 0; }
+
+  @media (max-width: 720px) {
+    .ben-grid { grid-template-columns: 1fr; }
+    /* Sous 720px, le thème bascule .row en colonne mais laisse le
+       `flex: 1 1 220px` posé sur ses enfants : en axe vertical, ce 220px
+       devient une HAUTEUR imposée et creuse un vide sous chaque champ.
+       On rend la hauteur au contenu, sans toucher au fichier du thème. */
+    #beneficiary-form .row > * { flex: 0 0 auto; }
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <h1>Mes bénéficiaires</h1>
+      <p>Votre carnet de destinataires. Un virement ne peut viser qu'un bénéficiaire enregistré ici.</p>
+    </div>
+
+    <div class="rule-note">
+      <h2>Pourquoi un délai de 24 heures ?</h2>
+      <p>
+        Un bénéficiaire que vous venez d'ajouter n'est pas utilisable immédiatement :
+        il le devient <strong>24 heures</strong> après son enregistrement.
+        Ce n'est pas une panne, c'est une <strong>sécurité</strong> : si quelqu'un
+        accédait à votre espace, ce délai laisse le temps de repérer un destinataire
+        que vous n'avez pas ajouté et de le supprimer avant tout virement.
+      </p>
+      <ul>
+        <li>Pendant le délai, le bénéficiaire apparaît avec le temps qu'il reste à attendre.</li>
+        <li>Un conseiller peut le débloquer avant l'échéance : appelez votre agence si c'est urgent.</li>
+        <li>Un bénéficiaire bloqué par la banque ne peut recevoir aucun virement.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Ajouter un bénéficiaire</h3>
+
+      <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+      <form id="beneficiary-form" novalidate>
+        <div class="row">
+          <div>
+            <label for="kind">Type de bénéficiaire</label>
+            <select id="kind">
+              <option value="INTERNAL">Compte EKBANKING (numéro EK...)</option>
+              <option value="EXTERNAL">Compte dans une autre banque</option>
+            </select>
+          </div>
+          <div>
+            <label for="beneficiaryName">Nom du bénéficiaire</label>
+            <input type="text" id="beneficiaryName" maxlength="120" autocomplete="off" required />
+          </div>
+        </div>
+
+        <div id="internal-fields">
+          <label for="toAccountNumber">Numéro de compte destinataire</label>
+          <input type="text" id="toAccountNumber" maxlength="40" autocomplete="off" placeholder="EK0123456789" />
+          <p class="hint">Le numéro figure sur l'espace client du destinataire, au-dessus de son solde.</p>
+        </div>
+
+        <div id="external-fields" style="display:none;">
+          <div class="row">
+            <div>
+              <label for="beneficiaryIban">IBAN</label>
+              <input type="text" id="beneficiaryIban" maxlength="40" autocomplete="off" placeholder="FR76 3000 1007 9412 3456 7890 185" />
+            </div>
+            <div>
+              <label for="bankName">Nom de la banque</label>
+              <input type="text" id="bankName" maxlength="120" autocomplete="off" />
+            </div>
+          </div>
+          <p class="hint">Renseignez l'IBAN ; à défaut, indiquez au moins le nom de la banque.</p>
+        </div>
+
+        <p class="form-note">
+          <strong>Délai de sécurité de 24 h.</strong>
+          Le bénéficiaire est enregistré tout de suite, mais ne pourra recevoir un
+          virement que dans 24 heures — sauf déblocage par un conseiller.
+        </p>
+
+        <!-- Icône décorative : le libellé porte déjà le sens. -->
+        <button type="submit" data-icon="plus">Enregistrer le bénéficiaire</button>
+      </form>
+    </div>
+
+    <div class="section-title">
+      <h2>Carnet de bénéficiaires</h2>
+      <a class="btn secondary" href="transfer.html" data-icon="transfer">Faire un virement</a>
+    </div>
+    <div id="beneficiaries"></div>
+  </div>
+
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+    "use strict";
+    requireAuth();
+    renderNav("beneficiaries.html");
+
+    /* Icône posée sur un bouton CONSTRUIT PAR LE SCRIPT : la passe
+       automatique d'icons.js a déjà eu lieu quand ces boutons naissent. On
+       insère le SVG en premier enfant, puis on marque l'élément (data-icon
+       pour la gouttière du thème, data-icon-done pour l'idempotence).
+       Sans EKIcons, le bouton garde son libellé : rien ne casse. */
+    function withIcon(button, name) {
+      if (!button) return button;
+      if (button.getAttribute("data-icon-done") === "1") return button; // jamais deux SVG
+      if (window.EKIcons && typeof EKIcons.node === "function") {
+        try {
+          var svg = EKIcons.node(name);
+          if (svg) {
+            button.insertBefore(svg, button.firstChild);
+            button.setAttribute("data-icon", name);
+            button.setAttribute("data-icon-done", "1");
+          }
+        } catch (err) { /* une icône ne doit jamais casser une action */ }
+      }
+      return button;
+    }
+
+    var msgEl = document.getElementById("msg");
+    var listEl = document.getElementById("beneficiaries");
+    var formEl = document.getElementById("beneficiary-form");
+    var kindSelect = document.getElementById("kind");
+
+    /* Un <option> ne peut pas contenir de balise : son libellé ne peut donc pas
+       porter data-ek. On le retitre en textContent quand la marque configurée
+       arrive. La valeur "INTERNAL" n'est jamais touchée. */
+    if (window.EKSite && typeof EKSite.onReady === "function") {
+      EKSite.onReady(function (cfg) {
+        var full = cfg && cfg.brand && cfg.brand.full;
+        var opt = kindSelect.querySelector('option[value="INTERNAL"]');
+        if (opt && typeof full === "string" && full.trim()) {
+          opt.textContent = "Compte " + full.trim() + " (numéro EK...)";
+        }
+      });
+    }
+
+    kindSelect.addEventListener("change", function () {
+      var isInternal = kindSelect.value === "INTERNAL";
+      document.getElementById("internal-fields").style.display = isInternal ? "block" : "none";
+      document.getElementById("external-fields").style.display = isInternal ? "none" : "block";
+    });
+
+    /* ------------------------------------------------------------------
+       Utilitaires de rendu — tout passe par textContent, jamais innerHTML.
+       ------------------------------------------------------------------ */
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    }
+
+    /** Message d'erreur lisible même quand l'API renvoie un objet zod. */
+    function cleanError(err) {
+      var text = err && err.message ? String(err.message) : "";
+      if (!text || text === "[object Object]" || text === "undefined") {
+        return "Données invalides. Vérifiez les champs saisis.";
+      }
+      return text;
+    }
+
+    /** Délai restant en toutes lettres : « 23 h 12 min ». */
+    function humanDelay(ms) {
+      var total = Math.max(0, Math.ceil(Number(ms) / 60000)); // en minutes
+      if (total <= 0) return "moins d'une minute";
+      if (total < 60) return total + " min";
+      var hours = Math.floor(total / 60);
+      var minutes = total % 60;
+      return minutes ? hours + " h " + minutes + " min" : hours + " h";
+    }
+
+    /** Nom de la banque tel que configuré, avec repli sur le nom écrit en dur. */
+    function brandName() {
+      var cfg = window.EKSite && EKSite.config;
+      var full = cfg && cfg.brand && cfg.brand.full;
+      return (typeof full === "string" && full.trim()) ? full.trim() : "EKBANKING";
+    }
+
+    function kindLabel(kind) {
+      return kind === "INTERNAL" ? "Compte " + brandName() : "Autre banque";
+    }
+
+    /* ------------------------------------------------------------------
+       Compte à rebours : on ne redemande pas la liste toutes les secondes.
+       On garde l'échéance de chaque carte et on réécrit juste le texte.
+       ------------------------------------------------------------------ */
+
+    var countdownTimer = null;
+    var reloadPending = false;
+
+    function stopCountdown() {
+      if (countdownTimer !== null) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+    }
+
+    function startCountdown() {
+      stopCountdown();
+      if (document.hidden) return;
+      if (!listEl.querySelector("[data-usable-at]")) return;
+      countdownTimer = setInterval(tickCountdown, 30000);
+    }
+
+    /** Réécrit les délais affichés ; recharge la liste dès qu'une échéance tombe. */
+    function tickCountdown() {
+      var nodes = listEl.querySelectorAll("[data-usable-at]");
+      if (!nodes.length) { stopCountdown(); return; }
+      var now = Date.now();
+      var expired = false;
+      for (var i = 0; i < nodes.length; i++) {
+        var due = Number(nodes[i].getAttribute("data-usable-at"));
+        if (!isFinite(due)) continue;
+        var left = due - now;
+        if (left <= 0) { expired = true; continue; }
+        nodes[i].textContent = humanDelay(left);
+      }
+      if (expired && !reloadPending) {
+        reloadPending = true;
+        loadBeneficiaries().catch(function () {}).then(function () { reloadPending = false; });
+      }
+    }
+
+    /* ------------------------------------------------------------------
+       Liste
+       ------------------------------------------------------------------ */
+
+    function renderState(item, card) {
+      var state = el("p", "ben-state");
+      if (item.status === "BLOCKED") {
+        state.className = "ben-state bad";
+        state.appendChild(el("strong", null, "Bloqué. "));
+        state.appendChild(document.createTextNode(
+          "Ce bénéficiaire a été bloqué par la banque : aucun virement ne peut le viser. Contactez votre conseiller."
+        ));
+        card.classList.add("is-blocked");
+        return state;
+      }
+      if (item.utilisable) {
+        state.className = "ben-state ok";
+        state.appendChild(el("strong", null, "Utilisable. "));
+        state.appendChild(document.createTextNode("Vous pouvez lui adresser un virement dès maintenant."));
+        card.classList.add("is-usable");
+        return state;
+      }
+      state.className = "ben-state wait";
+      state.appendChild(el("strong", null, "Disponible dans "));
+      var left = el("strong", "ben-countdown", humanDelay(item.disponibleDans));
+      var due = Date.parse(item.usableAt);
+      if (isFinite(due)) left.setAttribute("data-usable-at", String(due));
+      state.appendChild(left);
+      state.appendChild(document.createTextNode(
+        ". Délai de sécurité de 24 h après l'ajout — un conseiller peut le lever avant."
+      ));
+      card.classList.add("is-waiting");
+      return state;
+    }
+
+    function renderLine(key, value, plain) {
+      var line = el("div", "ben-line");
+      line.appendChild(el("span", "ben-key", key));
+      line.appendChild(el("span", plain ? "ben-val plain" : "ben-val", value));
+      return line;
+    }
+
+    function renderItem(item) {
+      var card = el("article", "ben-item");
+
+      var head = el("div", "ben-head");
+      head.appendChild(el("h3", "ben-label", item.label || "Bénéficiaire"));
+      var badgeClass = item.status === "BLOCKED" ? "badge blocked"
+        : item.utilisable ? "badge active" : "badge pending";
+      var badgeText = item.status === "BLOCKED" ? "Bloqué"
+        : item.utilisable ? "Utilisable" : "En délai";
+      head.appendChild(el("span", badgeClass, badgeText));
+      card.appendChild(head);
+
+      var lines = el("div", "ben-lines");
+      lines.appendChild(renderLine("Type", kindLabel(item.kind), true));
+      if (item.kind === "INTERNAL") {
+        lines.appendChild(renderLine("Compte", item.accountNumber || "—"));
+      } else {
+        if (item.iban) lines.appendChild(renderLine("IBAN", item.iban));
+        if (item.bankName) lines.appendChild(renderLine("Banque", item.bankName, true));
+      }
+      card.appendChild(lines);
+
+      card.appendChild(renderState(item, card));
+
+      var foot = el("div", "ben-foot");
+      foot.appendChild(el("span", "hint", "Ajouté le " + formatDate(item.createdAt)));
+      var del = el("button", "secondary", "Supprimer");
+      del.type = "button";
+      withIcon(del, "trash");
+      del.addEventListener("click", function () { removeBeneficiary(item); });
+      foot.appendChild(del);
+      card.appendChild(foot);
+
+      return card;
+    }
+
+    function renderEmpty() {
+      var box = el("div", "empty");
+      box.appendChild(el("p", null, "Votre carnet est vide."));
+      var p = el("p", null, "Ajoutez un bénéficiaire ci-dessus : il sera utilisable 24 h plus tard.");
+      box.appendChild(p);
+      return box;
+    }
+
+    async function loadBeneficiaries() {
+      var items;
+      try {
+        items = await api("/api/client/beneficiaries");
+      } catch (err) {
+        stopCountdown();
+        listEl.textContent = "";
+        var box = el("div", "empty", "Carnet momentanément indisponible : " + cleanError(err));
+        listEl.appendChild(box);
+        return;
+      }
+
+      stopCountdown();
+      listEl.textContent = "";
+      if (!Array.isArray(items) || !items.length) {
+        listEl.appendChild(renderEmpty());
+        return;
+      }
+      var grid = el("div", "ben-grid");
+      for (var i = 0; i < items.length; i++) {
+        try { grid.appendChild(renderItem(items[i])); } catch (err) { /* une carte fautive n'emporte pas la liste */ }
+      }
+      listEl.appendChild(grid);
+      startCountdown();
+    }
+
+    /* ------------------------------------------------------------------
+       Suppression
+       ------------------------------------------------------------------ */
+
+    async function removeBeneficiary(item) {
+      var name = item && item.label ? item.label : "ce bénéficiaire";
+      if (!window.confirm("Supprimer « " + name + " » de votre carnet ?")) return;
+      showMsg(msgEl, "", "info");
+      try {
+        var data = await api("/api/client/beneficiaries/" + encodeURIComponent(item.id), { method: "DELETE" });
+        showMsg(msgEl, (data && data.message) || "Bénéficiaire supprimé.", "success");
+        await loadBeneficiaries();
+      } catch (err) {
+        showMsg(msgEl, cleanError(err), "error");
+      }
+    }
+
+    /* ------------------------------------------------------------------
+       Ajout
+       ------------------------------------------------------------------ */
+
+    formEl.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      showMsg(msgEl, "", "info");
+
+      var kind = kindSelect.value === "EXTERNAL" ? "EXTERNAL" : "INTERNAL";
+      var label = document.getElementById("beneficiaryName").value.trim();
+      var accountNumber = document.getElementById("toAccountNumber").value.trim();
+      var iban = document.getElementById("beneficiaryIban").value.trim();
+      var bankName = document.getElementById("bankName").value.trim();
+
+      if (!label) {
+        showMsg(msgEl, "Indiquez le nom du bénéficiaire.", "error");
+        document.getElementById("beneficiaryName").focus();
+        return;
+      }
+      if (kind === "INTERNAL" && !accountNumber) {
+        showMsg(msgEl, "Indiquez le numéro de compte EKBANKING du destinataire.", "error");
+        document.getElementById("toAccountNumber").focus();
+        return;
+      }
+      if (kind === "EXTERNAL" && !iban && !bankName) {
+        showMsg(msgEl, "Indiquez l'IBAN du bénéficiaire ou, à défaut, le nom de sa banque.", "error");
+        document.getElementById("beneficiaryIban").focus();
+        return;
+      }
+
+      var body = { label: label, kind: kind };
+      if (kind === "INTERNAL") {
+        body.accountNumber = accountNumber;
+      } else {
+        if (iban) body.iban = iban;
+        if (bankName) body.bankName = bankName;
+      }
+
+      var button = formEl.querySelector('button[type="submit"]');
+      if (button) button.disabled = true;
+      try {
+        var data = await api("/api/client/beneficiaries", { method: "POST", body: body });
+        showMsg(
+          msgEl,
+          (data && data.message) ||
+            "Bénéficiaire enregistré. Il sera utilisable dans 24 h.",
+          "success"
+        );
+        formEl.reset();
+        kindSelect.dispatchEvent(new Event("change"));
+        await loadBeneficiaries();
+      } catch (err) {
+        showMsg(msgEl, cleanError(err), "error");
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+
+    /* Onglet masqué : le compte à rebours s'arrête ; il repart à la réouverture
+       avec des valeurs fraîches. */
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        stopCountdown();
+      } else {
+        loadBeneficiaries().catch(function () {});
+      }
+    });
+    window.addEventListener("pagehide", stopCountdown);
+
+    loadBeneficiaries().catch(function () {});
+  </script>
+</body>
+</html>

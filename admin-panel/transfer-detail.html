@@ -1,0 +1,907 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pilotage d'un virement — Admin EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+<style>
+  /* ------------------------------------------------------------------
+     Poste de pilotage d'un virement.
+     Tout est bâti sur le socle (/shared/theme.css) ; on n'ajoute ici que
+     ce qui manque. Aucune couleur en dur : uniquement var(--ek-*).
+     ------------------------------------------------------------------ */
+
+  /* Barre de progression (même langage visuel que la file des virements) */
+  .prog-track {
+    height: 12px;
+    background: var(--ek-green-soft);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-pill);
+    overflow: hidden;
+  }
+  .prog-fill {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--ek-mint);
+    transition: width var(--ek-t);
+  }
+  .prog-fill.is-done { background: var(--ek-ok-solid); }
+  .prog-fill.is-hold { background: var(--ek-gold-warm); }
+  .prog-fill.is-dead { background: var(--ek-red); }
+
+  /* Paliers 10 → 25 → 50 → 75 → 100 */
+  .steps {
+    display: flex;
+    gap: var(--ek-sp-2);
+    flex-wrap: wrap;
+    margin-top: var(--ek-sp-3);
+    padding: 0;
+    list-style: none;
+  }
+  .steps li {
+    padding: 3px 12px;
+    border: 1px solid var(--ek-line-strong);
+    border-radius: var(--ek-r-pill);
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+  }
+  .steps li.reached {
+    background: var(--ek-ok-bg);
+    border-color: var(--ek-ok-line);
+    color: var(--ek-ok-ink);
+  }
+  .steps li.current {
+    background: var(--ek-green);
+    border-color: var(--ek-green);
+    color: var(--ek-on-green);
+  }
+
+  /* Encadré d'avertissement (crème + liseré or), repris de la vitrine */
+  .warn-box {
+    margin: var(--ek-sp-4) 0 0;
+    padding: var(--ek-sp-4) var(--ek-sp-5);
+    background: var(--ek-cream);
+    border: 1px solid var(--ek-cream-line);
+    border-left: 3px solid var(--ek-gold-warm);
+    border-radius: var(--ek-r-card);
+    color: var(--ek-ink-soft);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.6;
+  }
+  .warn-box strong { color: var(--ek-ink); }
+
+  /* Motif de blocage d'une action : pourquoi le bouton est inactif */
+  .blocked-reason {
+    margin: var(--ek-sp-3) 0 0;
+    padding: 10px 14px;
+    background: var(--ek-warn-bg);
+    border: 1px solid var(--ek-warn-line);
+    border-left: 3px solid var(--ek-gold-warm);
+    border-radius: var(--ek-r-field);
+    color: var(--ek-warn-ink);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.55;
+  }
+
+  /* Grille de faits (émetteur, destinataire, montant…) */
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: var(--ek-sp-4) var(--ek-sp-5);
+  }
+  .fact { min-width: 0; }
+  .fact-key {
+    display: block;
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+  }
+  .fact-val {
+    display: block;
+    margin-top: 3px;
+    color: var(--ek-ink);
+    font-size: var(--ek-fs-base);
+    overflow-wrap: anywhere;
+  }
+  .fact-val.mono { font-family: var(--ek-font-mono); font-size: var(--ek-fs-sm); }
+
+  /* Code de validation : gros, sélectionnable d'un geste, copiable */
+  .code-box {
+    display: flex;
+    align-items: center;
+    gap: var(--ek-sp-4);
+    flex-wrap: wrap;
+    margin-top: var(--ek-sp-3);
+    padding: var(--ek-sp-4) var(--ek-sp-5);
+    background: var(--ek-cream-soft);
+    border: 1px dashed var(--ek-line-strong);
+    border-radius: var(--ek-r-card);
+  }
+  .code-value {
+    padding: 6px 14px;
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+    color: var(--ek-green);
+    font-family: var(--ek-font-mono);
+    font-size: 1.75rem;
+    font-weight: 600;
+    letter-spacing: 0.28em;
+    line-height: 1.3;
+    user-select: all;
+  }
+  .code-submitted {
+    font-family: var(--ek-font-mono);
+    font-size: 1.15rem;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    user-select: all;
+  }
+
+  /* Chronologie des décisions */
+  .timeline { margin: 0; padding: 0; list-style: none; }
+  .timeline li {
+    position: relative;
+    padding: 0 0 var(--ek-sp-4) var(--ek-sp-5);
+    border-left: 2px solid var(--ek-line);
+  }
+  .timeline li:last-child { padding-bottom: 0; border-left-color: transparent; }
+  .timeline li::before {
+    content: "";
+    position: absolute;
+    left: -6px;
+    top: 6px;
+    width: 10px;
+    height: 10px;
+    background: var(--ek-mint);
+    border: 2px solid var(--ek-white);
+    border-radius: 50%;
+  }
+  .timeline .when {
+    display: block;
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-xs);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.03em;
+  }
+  .timeline .what { display: block; margin-top: 2px; color: var(--ek-ink); font-size: var(--ek-fs-sm); }
+
+  .action-group + .action-group {
+    margin-top: var(--ek-sp-5);
+    padding-top: var(--ek-sp-4);
+    border-top: 1px solid var(--ek-line-soft);
+  }
+  .action-group > h3 { margin: 0 0 var(--ek-sp-2); font-size: 1.05rem; }
+
+  .poll-note {
+    margin-top: var(--ek-sp-4);
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-xs);
+    letter-spacing: 0.03em;
+  }
+</style>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <p style="margin-bottom:var(--ek-sp-4);"><a href="transfers.html">&larr; Retour à la file des virements</a></p>
+
+    <div id="header"></div>
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+    <div id="detail"><div class="empty">Chargement du dossier…</div></div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    requireAuth();
+    renderNav("transfers.html");
+
+    // ── Contexte de la page ────────────────────────────────────────────
+    const transferId = new URLSearchParams(location.search).get("id");
+    const msgEl = document.getElementById("msg");
+    const headerEl = document.getElementById("header");
+    const detailEl = document.getElementById("detail");
+
+    const REFRESH_MS = 5000;
+    const PROGRESS_STEPS = [10, 25, 50, 75, 100];
+    const TERMINAL = ["COMPLETED", "REJECTED", "CANCELLED"];
+
+    const STATUS_LABEL = {
+      PENDING: "En attente",
+      COMPLETED: "Exécuté",
+      REJECTED: "Rejeté",
+      BLOCKED: "Mis en attente",
+      CANCELLED: "Annulé",
+    };
+
+    let current = null;      // dernier virement connu
+    let timer = null;        // unique minuterie d'interrogation
+    let busy = false;        // une action ou un chargement est en cours
+    let stopped = false;     // dossier clos : plus rien à surveiller
+    let refreshFailed = false; // le dernier bandeau d'erreur vient d'un chargement raté
+
+    // ── Petits utilitaires de fabrication DOM ──────────────────────────
+    // Toute donnée venant de l'API est posée en textContent, jamais en innerHTML.
+    function make(tag, options) {
+      const node = document.createElement(tag);
+      const o = options || {};
+      if (o.class) node.className = o.class;
+      if (o.text !== undefined && o.text !== null) node.textContent = String(o.text);
+      if (o.style) node.setAttribute("style", o.style);
+      if (o.attrs) for (const key in o.attrs) node.setAttribute(key, o.attrs[key]);
+      if (o.children) o.children.forEach((c) => { if (c) node.appendChild(c); });
+      return node;
+    }
+
+    function statusLabel(s) { return STATUS_LABEL[s] || s || "—"; }
+    function isTerminal(s) { return TERMINAL.indexOf(s) !== -1; }
+    function when(iso) { return iso ? formatDate(iso) : null; }
+
+    function fact(key, value, mono) {
+      return make("div", {
+        class: "fact",
+        children: [
+          make("span", { class: "fact-key", text: key }),
+          make("span", {
+            class: "fact-val" + (mono ? " mono" : ""),
+            text: value === null || value === undefined || value === "" ? "—" : String(value),
+          }),
+        ],
+      });
+    }
+
+    function card(titleText) {
+      const c = make("div", { class: "card" });
+      if (titleText) c.appendChild(make("h3", { text: titleText }));
+      return c;
+    }
+
+    /**
+     * Avancement à AFFICHER. Un virement exécuté est à 100 % par définition :
+     * la voie historique « Approuver » (file des virements) exécute le virement
+     * sans repasser par les paliers et laisse `progress` figé à sa dernière valeur.
+     */
+    function displayProgress(t) {
+      if (t.status === "COMPLETED") return 100;
+      return Math.max(0, Math.min(100, Number(t.progress) || 0));
+    }
+
+    function progressBar(t) {
+      const value = displayProgress(t);
+      let variant = "";
+      if (t.status === "COMPLETED") variant = " is-done";
+      else if (t.status === "BLOCKED") variant = " is-hold";
+      else if (t.status === "REJECTED" || t.status === "CANCELLED") variant = " is-dead";
+
+      const fill = make("span", { class: "prog-fill" + variant });
+      fill.style.width = value + "%";
+
+      const track = make("div", {
+        class: "prog-track",
+        attrs: {
+          role: "progressbar",
+          "aria-valuenow": String(value),
+          "aria-valuemin": "0",
+          "aria-valuemax": "100",
+          "aria-label": "Avancement de la validation du virement",
+        },
+        children: [fill],
+      });
+
+      const steps = make("ul", { class: "steps" });
+      PROGRESS_STEPS.forEach((step) => {
+        let cls = "";
+        if (step === value) cls = "current";
+        else if (step < value) cls = "reached";
+        steps.appendChild(make("li", { class: cls, text: step + " %" }));
+      });
+
+      return make("div", { children: [track, steps] });
+    }
+
+    /** Pourquoi « Valider l'étape » est-il inactif ? null = il est actif. */
+    function advanceBlockReason(t) {
+      if (t.status === "COMPLETED") return "Ce virement a déjà été exécuté : il n'y a plus d'étape à valider.";
+      if (t.status === "REJECTED") return "Ce virement a été rejeté : la validation est close.";
+      if (t.status === "CANCELLED") return "Ce virement a été annulé : la validation est close.";
+      if (t.status === "BLOCKED") {
+        return "Ce virement est mis en attente. Reprenez le dossier (« Reprendre le dossier ») avant de poursuivre la validation.";
+      }
+      if (t.requirement === "CODE") {
+        return t.codeSubmittedAt
+          ? "Un code de validation est réclamé au client. Il l'a saisi : vérifiez-le ci-dessous avant d'avancer."
+          : "Un code de validation est réclamé au client. Attendez qu'il le saisisse, puis vérifiez-le avant d'avancer.";
+      }
+      if (t.requirement === "DOCUMENT") {
+        return t.documentUploadedAt
+          ? "Un justificatif est réclamé au client. Le fichier est arrivé : validez-le ci-dessous avant d'avancer."
+          : "Un justificatif est réclamé au client. Attendez son téléversement, puis validez-le avant d'avancer.";
+      }
+      return null;
+    }
+
+    function nextStep(progress) {
+      for (let i = 0; i < PROGRESS_STEPS.length; i++) {
+        if (PROGRESS_STEPS[i] > progress) return PROGRESS_STEPS[i];
+      }
+      return 100;
+    }
+
+    // ── Appels d'action ────────────────────────────────────────────────
+    async function act(path, options) {
+      const o = options || {};
+      if (busy) return;
+      busy = true;
+      setControlsDisabled(true);
+      try {
+        const result = await api("/api/admin/transfers/" + encodeURIComponent(transferId) + path, {
+          method: "POST",
+          ...(o.body ? { body: o.body } : {}),
+        });
+        showMsg(msgEl, (result && result.message) || o.done || "Action enregistrée.", "success");
+        if (typeof o.after === "function") o.after(result);
+      } catch (e) {
+        showMsg(msgEl, e.message || "Action impossible.", "error");
+      } finally {
+        busy = false;
+        await refresh();
+        // Si le rafraîchissement a échoué, les anciens boutons sont toujours là :
+        // on les rend à l'admin plutôt que de laisser une page morte.
+        setControlsDisabled(false);
+        scheduleRefresh();
+      }
+    }
+
+    function setControlsDisabled(disabled) {
+      detailEl.querySelectorAll("button").forEach((b) => {
+        if (disabled) { b.dataset.wasDisabled = b.disabled ? "1" : "0"; b.disabled = true; }
+        else if (b.dataset.wasDisabled === "0") { b.disabled = false; }
+      });
+    }
+
+    /** Téléchargement du justificatif : la route exige le jeton, donc fetch + blob. */
+    async function downloadDocument(btn) {
+      const original = (current && current.documentOriginalName) || "justificatif";
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/admin/transfers/" + encodeURIComponent(transferId) + "/document", {
+          headers: { Authorization: "Bearer " + getToken() },
+        });
+        if (!res.ok) {
+          let detail = "Erreur " + res.status;
+          try {
+            const data = await res.json();
+            if (data && data.error) detail = typeof data.error === "string" ? data.error : detail;
+          } catch (_) { /* réponse non JSON : on garde le code d'état */ }
+          throw new Error(detail);
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const link = make("a", { attrs: { href: url, download: original } });
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        showMsg(msgEl, "Justificatif téléchargé : " + original, "success");
+      } catch (e) {
+        showMsg(msgEl, e.message || "Téléchargement impossible.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function copyCode(code, btn) {
+      const label = btn.textContent;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(code);
+        } else {
+          const zone = document.createElement("textarea");
+          zone.value = code;
+          zone.setAttribute("style", "position:fixed;top:-1000px;left:-1000px;");
+          document.body.appendChild(zone);
+          zone.select();
+          const ok = document.execCommand("copy");
+          document.body.removeChild(zone);
+          if (!ok) throw new Error("copie refusée");
+        }
+        btn.textContent = "Copié";
+        setTimeout(() => { btn.textContent = label; }, 2000);
+      } catch (e) {
+        showMsg(msgEl, "Copie automatique impossible : sélectionnez le code et copiez-le à la main.", "error");
+      }
+    }
+
+    // ── Rendu : en-tête ────────────────────────────────────────────────
+    function renderHeader(t) {
+      const box = card();
+      box.setAttribute("style", "margin-bottom:var(--ek-sp-4);");
+
+      const top = make("div", {
+        style: "display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--ek-sp-4);",
+      });
+
+      const left = make("div");
+      const title = make("h1", { style: "margin:0 0 var(--ek-sp-2);" });
+      title.appendChild(document.createTextNode(money(t.amount, t.currency) + " "));
+      title.appendChild(make("span", { class: "badge " + String(t.status).toLowerCase(), text: statusLabel(t.status) }));
+      left.appendChild(title);
+      left.appendChild(make("p", {
+        class: "hint",
+        style: "margin:0;",
+        text:
+          (t.kind === "INTERNAL" ? "Virement interne" : "Virement externe") +
+          " · demandé le " + formatDate(t.requestedAt),
+      }));
+      top.appendChild(left);
+
+      const right = make("div", { style: "min-width:220px;flex:1 1 260px;" });
+      right.appendChild(progressBar(t));
+      top.appendChild(right);
+
+      box.appendChild(top);
+
+      if (t.decisionNote) {
+        box.appendChild(make("div", {
+          class: "blocked-reason",
+          text: "Message communiqué au client : " + t.decisionNote,
+        }));
+      }
+
+      const warn = make("div", { class: "warn-box" });
+      warn.appendChild(make("strong", { text: "Le débit n'a lieu qu'à 100 %. " }));
+      warn.appendChild(document.createTextNode(
+        "Tant que l'avancement est inférieur à 100 %, aucun montant n'a quitté le compte du client et aucune écriture n'est portée au registre. " +
+        "La dernière validation exécute réellement le virement (débit de l'émetteur" +
+        (t.kind === "INTERNAL" ? " et crédit du destinataire" : "") + ") et clôt le dossier."
+      ));
+      box.appendChild(warn);
+
+      headerEl.replaceChildren(box);
+    }
+
+    // ── Rendu : les 6 actions ──────────────────────────────────────────
+    function renderActions(t) {
+      const box = card("Poste de pilotage");
+      const closed = isTerminal(t.status);
+
+      // 1. Valider une étape (+25)
+      const g1 = make("div", { class: "action-group" });
+      g1.appendChild(make("h3", { text: "1. Avancement de la validation" }));
+      const reason = advanceBlockReason(t);
+      const target = nextStep(Number(t.progress) || 0);
+      const advanceLabel = target >= 100
+        ? "Valider la dernière étape (100 % — exécute le virement)"
+        : "Valider l'étape (+25 %) → " + target + " %";
+      const advanceBtn = make("button", {
+        class: target >= 100 ? "success" : "",
+        text: advanceLabel,
+        attrs: { "data-advance": t.id },
+      });
+      if (reason) {
+        advanceBtn.disabled = true;
+        // L'explication est une DESCRIPTION, pas le nom du bouton : sans
+        // l'aria-label, certains navigateurs annoncent le title à la place
+        // du libellé et le bouton perd son intitulé.
+        advanceBtn.setAttribute("aria-label", advanceLabel);
+        advanceBtn.setAttribute("title", reason);
+        advanceBtn.setAttribute("aria-describedby", "advance-reason");
+      }
+      g1.appendChild(make("div", { class: "actions", children: [advanceBtn] }));
+      if (reason) {
+        g1.appendChild(make("p", { class: "blocked-reason", attrs: { id: "advance-reason" }, text: reason }));
+      } else if (target >= 100) {
+        g1.appendChild(make("p", {
+          class: "hint",
+          text: "Cette validation est la dernière : elle débite réellement le compte de l'émetteur. Une confirmation vous sera demandée.",
+        }));
+      } else {
+        g1.appendChild(make("p", { class: "hint", text: "Aucune pièce n'est réclamée : la validation peut avancer d'un palier." }));
+      }
+      box.appendChild(g1);
+
+      // 2 et 3. Réclamer une pièce au client
+      const g2 = make("div", { class: "action-group" });
+      g2.appendChild(make("h3", { text: "2. Réclamer une pièce au client" }));
+      const codeBtn = make("button", {
+        class: "secondary",
+        text: t.requirement === "CODE" ? "Générer un nouveau code" : "Demander un code de validation",
+        attrs: { "data-request-code": t.id },
+      });
+      const docBtn = make("button", {
+        class: "secondary",
+        text: t.requirement === "DOCUMENT" ? "Redemander un justificatif" : "Demander un justificatif",
+        attrs: { "data-request-document": t.id },
+      });
+      if (closed) { codeBtn.disabled = true; docBtn.disabled = true; }
+      g2.appendChild(make("div", { class: "actions", children: [codeBtn, docBtn] }));
+      g2.appendChild(make("p", {
+        class: "hint",
+        text: closed
+          ? "Dossier clos : plus aucune pièce ne peut être réclamée."
+          : "Tant qu'une pièce est réclamée et non validée, l'avancement est suspendu.",
+      }));
+      box.appendChild(g2);
+
+      // 4, 5, 6. Décisions
+      const g3 = make("div", { class: "action-group" });
+      g3.appendChild(make("h3", { text: "3. Décisions" }));
+      const row = make("div", { class: "actions" });
+
+      if (t.status === "BLOCKED") {
+        const resumeBtn = make("button", { class: "secondary", text: "Reprendre le dossier", attrs: { "data-unblock": t.id } });
+        if (closed) resumeBtn.disabled = true;
+        row.appendChild(resumeBtn);
+      } else {
+        const holdBtn = make("button", { class: "secondary", text: "Mettre en attente", attrs: { "data-block": t.id } });
+        if (closed || t.status !== "PENDING") holdBtn.disabled = true;
+        row.appendChild(holdBtn);
+      }
+
+      const rejectBtn = make("button", { class: "danger", text: "Rejeter définitivement", attrs: { "data-reject": t.id } });
+      const cancelBtn = make("button", { class: "secondary", text: "Annuler le virement", attrs: { "data-cancel": t.id } });
+      if (closed) { rejectBtn.disabled = true; cancelBtn.disabled = true; }
+      row.appendChild(rejectBtn);
+      row.appendChild(cancelBtn);
+      g3.appendChild(row);
+      g3.appendChild(make("p", {
+        class: "hint",
+        text: closed
+          ? "Ce dossier est clos : " + statusLabel(t.status).toLowerCase() + ". Aucune décision supplémentaire n'est possible."
+          : "« Mettre en attente » et « Rejeter » exigent un message, affiché au client. « Annuler » est une action distincte du rejet.",
+      }));
+      box.appendChild(g3);
+
+      return box;
+    }
+
+    // ── Rendu : panneau du code ────────────────────────────────────────
+    function renderCodePanel(t) {
+      if (t.requirement !== "CODE" && !t.codeRequestedAt) return null;
+      const box = card("Code de validation");
+
+      box.appendChild(make("p", {
+        class: "hint",
+        style: "margin-top:0;",
+        text: "Ce code n'est jamais visible par le client dans l'application : c'est à vous de le lui communiquer par un canal externe (téléphone, guichet).",
+      }));
+
+      if (t.validationCode) {
+        const codeBox = make("div", { class: "code-box" });
+        codeBox.appendChild(make("code", { class: "code-value", text: t.validationCode }));
+        const copyBtn = make("button", { class: "secondary", text: "Copier le code", attrs: { "data-copy-code": t.validationCode } });
+        codeBox.appendChild(copyBtn);
+        box.appendChild(codeBox);
+      } else {
+        box.appendChild(make("div", { class: "empty", text: "Aucun code n'est actuellement en vigueur." }));
+      }
+
+      const facts = make("div", { class: "facts", style: "margin-top:var(--ek-sp-4);" });
+      facts.appendChild(fact("Code réclamé le", when(t.codeRequestedAt)));
+      facts.appendChild(fact("Code saisi par le client le", when(t.codeSubmittedAt)));
+      facts.appendChild(fact("Code vérifié le", when(t.codeVerifiedAt)));
+      box.appendChild(facts);
+
+      if (t.codeSubmitted) {
+        const submitted = make("div", { style: "margin-top:var(--ek-sp-4);" });
+        submitted.appendChild(make("span", { class: "fact-key", text: "Code soumis par le client" }));
+        submitted.appendChild(make("div", { class: "code-submitted", text: t.codeSubmitted }));
+        box.appendChild(submitted);
+      } else if (t.requirement === "CODE") {
+        box.appendChild(make("p", { class: "blocked-reason", text: "Le client n'a pas encore saisi de code. Cette page se rafraîchit toute seule." }));
+      }
+
+      const verifyBtn = make("button", { text: "Vérifier le code saisi", attrs: { "data-verify-code": t.id } });
+      if (isTerminal(t.status) || t.requirement !== "CODE" || !t.codeSubmitted) verifyBtn.disabled = true;
+      if (t.codeVerifiedAt && t.requirement !== "CODE") {
+        box.appendChild(make("p", { class: "hint", text: "Code vérifié : l'avancement peut reprendre." }));
+      }
+      box.appendChild(make("div", { class: "actions", style: "margin-top:var(--ek-sp-4);", children: [verifyBtn] }));
+
+      return box;
+    }
+
+    // ── Rendu : panneau du justificatif ────────────────────────────────
+    function renderDocumentPanel(t) {
+      if (t.requirement !== "DOCUMENT" && !t.documentRequestedAt) return null;
+      const box = card("Justificatif");
+
+      const facts = make("div", { class: "facts" });
+      facts.appendChild(fact("Réclamé le", when(t.documentRequestedAt)));
+      facts.appendChild(fact("Fichier reçu", t.documentOriginalName));
+      facts.appendChild(fact("Téléversé le", when(t.documentUploadedAt)));
+      facts.appendChild(fact("Type de fichier", t.documentMimeType, true));
+      facts.appendChild(fact("Validé le", when(t.documentVerifiedAt)));
+      box.appendChild(facts);
+
+      if (!t.documentUploadedAt && t.requirement === "DOCUMENT") {
+        box.appendChild(make("p", {
+          class: "blocked-reason",
+          text: "Le client n'a pas encore téléversé de justificatif. Cette page se rafraîchit toute seule.",
+        }));
+      }
+
+      const dlBtn = make("button", { class: "secondary", text: "Télécharger le justificatif", attrs: { "data-download-document": t.id } });
+      if (!t.documentUploadedAt) dlBtn.disabled = true;
+      const okBtn = make("button", { text: "Valider le document", attrs: { "data-verify-document": t.id } });
+      if (isTerminal(t.status) || t.requirement !== "DOCUMENT" || !t.documentUploadedAt) okBtn.disabled = true;
+
+      box.appendChild(make("div", { class: "actions", style: "margin-top:var(--ek-sp-4);", children: [dlBtn, okBtn] }));
+      box.appendChild(make("p", {
+        class: "hint",
+        text: "Le fichier n'est jamais servi en statique : il transite par une route authentifiée et chaque téléchargement est journalisé.",
+      }));
+
+      return box;
+    }
+
+    // ── Rendu : contexte ───────────────────────────────────────────────
+    function renderContext(t) {
+      const box = card("Contexte du dossier");
+
+      const from = t.fromAccount;
+      const to = t.toAccount;
+      const ben = t.beneficiary;
+
+      const facts = make("div", { class: "facts" });
+      facts.appendChild(fact("Émetteur", from && from.user ? from.user.firstName + " " + from.user.lastName : null));
+      facts.appendChild(fact("Courriel de l'émetteur", from && from.user ? from.user.email : null));
+      facts.appendChild(fact("Compte à débiter", from ? from.accountNumber : null, true));
+      facts.appendChild(fact("IBAN du compte à débiter", from ? from.iban : null, true));
+      facts.appendChild(fact("Solde actuel du compte", from ? money(from.balance, from.currency) : null));
+      facts.appendChild(fact("Montant du virement", money(t.amount, t.currency)));
+      facts.appendChild(fact("Motif indiqué par le client", t.note));
+      facts.appendChild(fact("Type", t.kind === "INTERNAL" ? "Interne (compte à compte EKBANKING)" : "Externe (hors EKBANKING)"));
+      box.appendChild(facts);
+
+      const destTitle = make("h4", { style: "margin:var(--ek-sp-5) 0 var(--ek-sp-3);", text: "Destinataire" });
+      box.appendChild(destTitle);
+
+      const destFacts = make("div", { class: "facts" });
+      destFacts.appendChild(fact("Bénéficiaire", t.beneficiaryName || (ben ? ben.label : null)));
+      if (t.kind === "INTERNAL") {
+        destFacts.appendChild(fact("Titulaire du compte crédité", to && to.user ? to.user.firstName + " " + to.user.lastName : null));
+        destFacts.appendChild(fact("Compte à créditer", to ? to.accountNumber : null, true));
+      } else {
+        destFacts.appendChild(fact("IBAN du bénéficiaire", t.beneficiaryIban || (ben ? ben.iban : null), true));
+        destFacts.appendChild(fact("Banque du bénéficiaire", ben ? ben.bankName : null));
+      }
+      if (ben) {
+        destFacts.appendChild(fact("Carnet : statut du bénéficiaire", ben.status === "ACTIVE" ? "Actif" : ben.status === "COOLDOWN" ? "Gel de 24 h" : "Bloqué"));
+        destFacts.appendChild(fact("Bénéficiaire enregistré le", when(ben.createdAt)));
+      }
+      box.appendChild(destFacts);
+
+      return box;
+    }
+
+    // ── Rendu : chronologie ────────────────────────────────────────────
+    function renderTimeline(t) {
+      const box = card("Historique des décisions");
+      const events = [];
+      const push = (iso, label) => { if (iso) events.push({ at: new Date(iso).getTime(), iso, label }); };
+
+      push(t.requestedAt, "Virement demandé par le client.");
+      push(t.codeRequestedAt, "Code de validation généré et réclamé au client.");
+      push(t.codeSubmittedAt, "Code saisi par le client.");
+      push(t.codeVerifiedAt, "Code vérifié par un administrateur : avancement débloqué.");
+      push(t.documentRequestedAt, "Justificatif réclamé au client.");
+      push(t.documentUploadedAt, "Justificatif téléversé par le client" + (t.documentOriginalName ? " (" + t.documentOriginalName + ")." : "."));
+      push(t.documentVerifiedAt, "Justificatif validé par un administrateur : avancement débloqué.");
+      push(t.cancelledAt, "Virement annulé.");
+      push(t.completedAt, "Virement exécuté à 100 % : débit et crédit réellement portés au registre.");
+      if (t.status === "REJECTED") push(t.decidedAt, "Virement rejeté définitivement.");
+      if (t.status === "BLOCKED") {
+        box.appendChild(make("p", {
+          class: "hint",
+          style: "margin-top:0;",
+          text: "Dossier actuellement mis en attente : le client voit le message ci-dessus.",
+        }));
+      }
+
+      if (!events.length) {
+        box.appendChild(make("div", { class: "empty", text: "Aucun évènement enregistré." }));
+        return box;
+      }
+
+      events.sort((a, b) => a.at - b.at);
+      const list = make("ul", { class: "timeline" });
+      events.forEach((e) => {
+        list.appendChild(make("li", {
+          children: [
+            make("span", { class: "when", text: formatDate(e.iso) }),
+            make("span", { class: "what", text: e.label }),
+          ],
+        }));
+      });
+      box.appendChild(list);
+
+      box.appendChild(make("p", {
+        class: "hint",
+        text: "Chronologie reconstituée à partir des horodatages du dossier. Le détail nominatif de chaque action administrateur est consigné au journal d'audit du serveur.",
+      }));
+      return box;
+    }
+
+    // ── Câblage des boutons ────────────────────────────────────────────
+    function wire(t) {
+      const q = (sel) => detailEl.querySelector(sel);
+
+      const advanceBtn = q("[data-advance]");
+      if (advanceBtn) {
+        advanceBtn.addEventListener("click", () => {
+          const target = nextStep(Number(t.progress) || 0);
+          if (target >= 100) {
+            const ok = confirm(
+              "Dernière étape : le virement de " + money(t.amount, t.currency) +
+              " va être EXÉCUTÉ. Le compte de l'émetteur sera réellement débité. Confirmer ?"
+            );
+            if (!ok) return;
+          }
+          act("/advance", { done: "Étape validée." });
+        });
+      }
+
+      const codeBtn = q("[data-request-code]");
+      if (codeBtn) {
+        codeBtn.addEventListener("click", () => {
+          act("/request-code", {
+            done: "Code généré.",
+            after: (r) => {
+              if (r && r.code) {
+                showMsg(msgEl, "Code généré : " + r.code + " — communiquez-le au client, puis vérifiez sa saisie.", "success");
+              }
+            },
+          });
+        });
+      }
+
+      const verifyCodeBtn = q("[data-verify-code]");
+      if (verifyCodeBtn) verifyCodeBtn.addEventListener("click", () => act("/verify-code", { done: "Code vérifié." }));
+
+      const docBtn = q("[data-request-document]");
+      if (docBtn) docBtn.addEventListener("click", () => act("/request-document", { done: "Justificatif demandé au client." }));
+
+      const verifyDocBtn = q("[data-verify-document]");
+      if (verifyDocBtn) verifyDocBtn.addEventListener("click", () => act("/verify-document", { done: "Justificatif validé." }));
+
+      const dlBtn = q("[data-download-document]");
+      if (dlBtn) dlBtn.addEventListener("click", () => downloadDocument(dlBtn));
+
+      const holdBtn = q("[data-block]");
+      if (holdBtn) {
+        holdBtn.addEventListener("click", async () => {
+          const reason = await promptReason("Mettre le virement en attente", "Message affiché au client");
+          if (!reason) return;
+          act("/hold", { body: { reason }, done: "Virement mis en attente." });
+        });
+      }
+
+      const resumeBtn = q("[data-unblock]");
+      if (resumeBtn) resumeBtn.addEventListener("click", () => act("/unblock", { done: "Dossier repris : virement remis en attente de validation." }));
+
+      const rejectBtn = q("[data-reject]");
+      if (rejectBtn) {
+        rejectBtn.addEventListener("click", async () => {
+          const reason = await promptReason("Rejeter définitivement le virement", "Message affiché au client");
+          if (!reason) return;
+          act("/reject", { body: { reason }, done: "Virement rejeté." });
+        });
+      }
+
+      const cancelBtn = q("[data-cancel]");
+      if (cancelBtn) {
+        cancelBtn.addEventListener("click", async () => {
+          const ok = confirm(
+            "Annuler ce virement ? L'annulation est définitive et distincte d'un rejet. " +
+            "Vous allez ensuite saisir le message affiché au client."
+          );
+          if (!ok) return;
+          const reason = await promptReason("Annuler le virement", "Message affiché au client");
+          if (!reason) return;
+          act("/cancel", { body: { reason }, done: "Virement annulé." });
+        });
+      }
+
+      const copyBtn = q("[data-copy-code]");
+      if (copyBtn) copyBtn.addEventListener("click", () => copyCode(copyBtn.getAttribute("data-copy-code"), copyBtn));
+    }
+
+    // ── Rendu complet ──────────────────────────────────────────────────
+    function render(t) {
+      current = t;
+      renderHeader(t);
+
+      const parts = [];
+      parts.push(renderActions(t));
+      const codePanel = renderCodePanel(t);
+      if (codePanel) parts.push(codePanel);
+      const docPanel = renderDocumentPanel(t);
+      if (docPanel) parts.push(docPanel);
+      parts.push(renderContext(t));
+      parts.push(renderTimeline(t));
+
+      const note = make("p", { class: "poll-note" });
+      if (isTerminal(t.status)) {
+        note.textContent = "Dossier clos : l'actualisation automatique est arrêtée.";
+      } else {
+        note.textContent = "Cette page s'actualise automatiquement toutes les 5 secondes (suspendue quand l'onglet est masqué).";
+      }
+      parts.push(note);
+
+      detailEl.replaceChildren(...parts);
+      wire(t);
+    }
+
+    // ── Chargement et interrogation périodique ─────────────────────────
+    async function refresh() {
+      if (!transferId) return;
+      try {
+        const t = await api("/api/admin/transfers/" + encodeURIComponent(transferId));
+        render(t);
+        if (isTerminal(t.status)) stopped = true;
+        // Une panne passagère de CHARGEMENT (réseau, session) ne doit pas laisser
+        // un bandeau périmé une fois le dossier revenu. En revanche, l'erreur d'une
+        // ACTION (« code incorrect »…) reste affichée : c'est une réponse à l'admin.
+        if (refreshFailed) {
+          refreshFailed = false;
+          showMsg(msgEl, "", "info");
+        }
+      } catch (e) {
+        // La page reste utilisable : on n'écrase pas l'affichage déjà rendu.
+        refreshFailed = true;
+        showMsg(msgEl, e.message || "Dossier momentanément indisponible.", "error");
+        if (!current) {
+          detailEl.replaceChildren(make("div", { class: "empty", text: "Ce virement n'a pas pu être chargé." }));
+        }
+      }
+    }
+
+    function scheduleRefresh() {
+      if (timer) { clearTimeout(timer); timer = null; }   // jamais deux boucles
+      if (stopped || document.hidden) return;
+      timer = setTimeout(async () => {
+        timer = null;
+        if (stopped || document.hidden || busy) { scheduleRefresh(); return; }
+        // Ne pas rerendre sous une modale ouverte : cela viderait la saisie en cours.
+        if (!document.querySelector(".modal-backdrop")) await refresh();
+        scheduleRefresh();
+      }, REFRESH_MS);
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        if (timer) { clearTimeout(timer); timer = null; }
+        return;
+      }
+      if (stopped) return;
+      refresh().then(scheduleRefresh);
+    });
+
+    if (!transferId) {
+      headerEl.replaceChildren();
+      detailEl.replaceChildren(make("div", {
+        class: "empty",
+        text: "Aucun virement indiqué. Revenez à la file des virements et cliquez sur « Piloter ».",
+      }));
+      showMsg(msgEl, "Identifiant de virement manquant dans l'adresse.", "error");
+    } else {
+      refresh().then(scheduleRefresh);
+    }
+  </script>
+</body>
+</html>

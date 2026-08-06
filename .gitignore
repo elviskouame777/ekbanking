@@ -1,0 +1,40 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# EKBANKING — exclusions Git (RACINE du dépôt)
+#
+# backend/.gitignore ne s'applique QU'AU sous-arbre backend/ : ses lignes
+# `uploads/` et `private-uploads/` ne couvraient donc PAS les dossiers du même
+# nom situés ici, à la racine — qui sont justement ceux qu'utilise le code en
+# développement (STORAGE_ROOT retombe sur la racine du dépôt quand STORAGE_DIR
+# est vide, voir backend/src/lib/storage.ts).
+#
+# ⚠️ private-uploads/ contient les justificatifs des clients : pièces d'identité,
+# bulletins de salaire, factures. Poussés une seule fois sur GitHub, ils restent
+# dans l'historique Git même après suppression du fichier.
+# ──────────────────────────────────────────────────────────────────────────────
+
+node_modules/
+dist/
+
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+
+# Base de données locale et journaux
+backend/.localdb/
+*.log
+
+# Stockage applicatif : médias du site (uploads/) et justificatifs clients
+# (private-uploads/).
+#
+# On exclut le CONTENU (`/dossier/*`) et non le dossier lui-même : Git ne descend
+# pas dans un répertoire exclu, un `!dossier/.gitkeep` y serait donc sans effet et
+# le dossier disparaîtrait du dépôt. Ici, le .gitkeep passe et le reste est exclu.
+/uploads/*
+!/uploads/.gitkeep
+/private-uploads/*
+!/private-uploads/.gitkeep
+
+# Système
+.DS_Store
+Thumbs.db

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Connexion — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body class="auth-page">
+  <main class="auth-split">
+
+    <aside class="auth-aside">
+      <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+      <p class="auth-tagline" data-ek="tagline">La banque en ligne à validation manuelle</p>
+      <h2>Votre banque, vérifiée par un conseiller.</h2>
+      <p>
+        Accédez à vos comptes, suivez vos opérations et pilotez vos virements
+        depuis un espace unique.
+      </p>
+      <ul class="auth-points">
+        <li>Chaque opération contrôlée puis validée par un conseiller</li>
+        <li>Virements internes et externes suivis en temps réel</li>
+        <li>Cartes virtuelles activées après vérification</li>
+      </ul>
+      <p class="auth-legal">
+        <span data-ek="brand-full">EKBANKING</span> — Espace client sécurisé.
+        Nous ne vous demanderons jamais votre mot de passe par téléphone ou
+        par email.
+      </p>
+    </aside>
+
+    <div class="auth-panel">
+      <div class="auth-container">
+        <h1>Connexion</h1>
+        <p class="auth-sub">Espace client</p>
+
+        <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+        <form id="login-form">
+          <label for="email">Email</label>
+          <input type="email" id="email" required autocomplete="email" />
+          <label for="password">Mot de passe</label>
+          <input type="password" id="password" required autocomplete="current-password" />
+          <button type="submit">Se connecter</button>
+        </form>
+
+        <p class="hint auth-alt">
+          Pas encore de compte ? <a href="/app/register.html">Ouvrir un compte</a>
+        </p>
+      </div>
+    </div>
+
+  </main>
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("msg");
+      showMsg(msg, "", "info");
+      try {
+        const data = await api("/api/auth/client/login", {
+          method: "POST",
+          body: { email: email.value.trim(), password: password.value },
+        });
+        setSession(data.token, data.user);
+        window.location.href = "/app/dashboard.html";
+      } catch (err) {
+        showMsg(msg, err.message, "error");
+      }
+    });
+  </script>
+</body>
+</html>

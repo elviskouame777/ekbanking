@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mon profil — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     Complément local de la page « Mon profil ».
+     Uniquement des tokens var(--ek-*) : aucune couleur en dur.
+     ------------------------------------------------------------------ */
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  .profile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: var(--ek-sp-5);
+    align-items: start;
+  }
+  .profile-grid > .card { margin-bottom: 0; }
+
+  /* Fiche d'identité : libellé à gauche, valeur à droite, une ligne par donnée. */
+  .info-list { margin: 0; }
+  .info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--ek-sp-4);
+    padding: var(--ek-sp-3) 0;
+    border-bottom: 1px solid var(--ek-line);
+  }
+  .info-row:last-child { border-bottom: 0; }
+  .info-key {
+    flex: none;
+    font-size: var(--ek-fs-xs);
+    font-weight: 500;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-gray);
+  }
+  .info-val { text-align: right; word-break: break-word; }
+
+  /* Un compte du client : numéro, IBAN et documents à éditer. */
+  .account-block {
+    padding: var(--ek-sp-4) 0;
+    border-bottom: 1px solid var(--ek-line);
+  }
+  .account-block:last-of-type { border-bottom: 0; padding-bottom: 0; }
+  .account-block .account-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ek-sp-2);
+    font-weight: 600;
+  }
+  .account-block .account-sub {
+    margin: var(--ek-sp-1) 0 0;
+    font-size: var(--ek-fs-sm);
+    color: var(--ek-gray);
+  }
+  .account-block .iban-line {
+    margin-top: var(--ek-sp-2);
+    font-size: var(--ek-fs-sm);
+    font-variant-numeric: tabular-nums;
+    word-break: break-all;
+  }
+  .account-block .iban-line .k {
+    margin-right: var(--ek-sp-2);
+    font-size: var(--ek-fs-xs);
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-gray);
+  }
+  .doc-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ek-sp-2);
+    margin-top: var(--ek-sp-3);
+  }
+  .doc-actions .btn { font-size: var(--ek-fs-sm); padding: 8px 18px; }
+
+  /* Encadré « changement d'adresse » : information, pas formulaire. */
+  .notice {
+    display: flex;
+    gap: var(--ek-sp-3);
+    padding: var(--ek-sp-4);
+    border: 1px solid var(--ek-line);
+    border-left: 3px solid var(--ek-green);
+    border-radius: var(--ek-r-field);
+    background: var(--ek-green-soft);
+  }
+  .notice p { margin: 0 0 var(--ek-sp-2); }
+  .notice p:last-child { margin-bottom: 0; }
+  .contact-list { margin: var(--ek-sp-3) 0 0; padding: 0; list-style: none; }
+  .contact-list li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ek-sp-2);
+    padding: 2px 0;
+  }
+  /* display:flex l'emporterait sur l'attribut hidden : on le rétablit. */
+  .contact-list li[hidden] { display: none; }
+  .contact-list .k {
+    flex: none;
+    min-width: 7.5em;
+    font-size: var(--ek-fs-xs);
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-gray);
+  }
+
+  form .hint { margin-top: calc(-1 * var(--ek-sp-2)); }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <h1>Mon profil</h1>
+      <p>Vos informations personnelles, vos comptes et les réglages de sécurité de votre espace client.</p>
+    </div>
+
+    <div class="profile-grid">
+
+      <!-- ============ Mes informations ============ -->
+      <div class="card">
+        <div class="section-title"><h2>Mes informations</h2></div>
+        <div id="identity" class="info-list">
+          <p class="empty">Chargement de vos informations…</p>
+        </div>
+
+        <div class="section-title" style="margin-top: var(--ek-sp-5)"><h2>Mes comptes</h2></div>
+        <div id="accounts">
+          <p class="empty">Chargement de vos comptes…</p>
+        </div>
+        <div id="doc-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+      </div>
+
+      <!-- ============ Sécurité ============ -->
+      <div>
+        <div class="card">
+          <div class="section-title"><h2>Changer mon mot de passe</h2></div>
+          <div id="password-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+          <form id="password-form">
+            <label for="current-password">Mot de passe actuel</label>
+            <input type="password" id="current-password" required autocomplete="current-password" />
+            <label for="new-password">Nouveau mot de passe (8 caractères min.)</label>
+            <input type="password" id="new-password" required minlength="8" autocomplete="new-password" />
+            <label for="confirm-password">Confirmer le nouveau mot de passe</label>
+            <input type="password" id="confirm-password" required minlength="8" autocomplete="new-password" />
+            <button type="submit">Modifier mon mot de passe</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="section-title"><h2>Changer mon email</h2></div>
+          <div id="email-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+          <form id="email-form">
+            <label for="new-email">Nouvelle adresse email</label>
+            <input type="email" id="new-email" required autocomplete="email" />
+            <label for="email-password">Mot de passe actuel</label>
+            <input type="password" id="email-password" required autocomplete="current-password" />
+            <p class="hint">
+              Par sécurité, votre mot de passe est demandé pour toute modification
+              de votre adresse email. Vous serez notifié du changement.
+            </p>
+            <button type="submit">Modifier mon email</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="section-title"><h2>Changer mon adresse</h2></div>
+          <div class="notice">
+            <span data-icon="info" aria-hidden="true"></span>
+            <div>
+              <p>
+                Votre adresse postale est une donnée d'identification bancaire :
+                elle ne se modifie pas en ligne. Contactez votre conseiller, qui
+                procédera au changement après vérification de votre justificatif
+                de domicile.
+              </p>
+              <ul class="contact-list" id="contact-list">
+                <li id="contact-email-row">
+                  <span class="k">Email</span>
+                  <a data-ek="contact-email" href="#">&nbsp;</a>
+                </li>
+                <li id="contact-phone-row">
+                  <span class="k">Téléphone</span>
+                  <a data-ek="contact-phone" href="#">&nbsp;</a>
+                </li>
+                <li id="contact-address-row">
+                  <span class="k">Adresse</span>
+                  <span data-ek="contact-address">&nbsp;</span>
+                </li>
+              </ul>
+              <p class="hint" id="contact-fallback" hidden>
+                Adressez votre demande depuis la messagerie de votre espace
+                client ou présentez-vous en agence : un conseiller enregistrera
+                votre nouvelle adresse.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+    requireAuth();
+    renderNav("profile.html");
+
+    /* Toutes les données d'API sont posées en textContent : ce fichier ne
+       construit jamais de markup par concaténation de chaînes. */
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = text;
+      return node;
+    }
+
+    function row(key, value) {
+      const line = el("div", "info-row");
+      line.appendChild(el("span", "info-key", key));
+      line.appendChild(el("span", "info-val", value));
+      return line;
+    }
+
+    function statusLabel(s) {
+      if (s === "ACTIVE") return "Actif";
+      if (s === "PENDING") return "En attente de validation";
+      if (s === "SUSPENDED") return "Suspendu";
+      if (s === "BLOCKED") return "Bloqué";
+      if (s === "CLOSED") return "Clôturé";
+      return s || "—";
+    }
+
+    function typeLabel(t) {
+      return t === "CHECKING" ? "Compte courant" : t === "SAVINGS" ? "Épargne" : (t || "—");
+    }
+
+    function formatDay(iso) {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("fr-FR", { dateStyle: "long" });
+    }
+
+    /* Repli si l'API n'a pas renvoyé ibanFormate : blocs de 4. */
+    function groupIban(iban) {
+      return String(iban).replace(/\s+/g, "").toUpperCase().replace(/(.{4})/g, "$1 ").trim();
+    }
+
+    // ---------------------------------------------------------------
+    // Documents PDF (relevé, attestation d'IBAN)
+    // ---------------------------------------------------------------
+    const docMsg = document.getElementById("doc-msg");
+
+    /** Nom de fichier proposé par le serveur, s'il en propose un de sûr. */
+    function filenameFromHeaders(res) {
+      const cd = res.headers.get("Content-Disposition") || "";
+      const m = /filename="?([^";]+)"?/i.exec(cd);
+      if (!m) return null;
+      const name = m[1].trim();
+      return /^[A-Za-z0-9._-]+$/.test(name) ? name : null;
+    }
+
+    async function telechargerPdf(url, nomParDefaut, btn) {
+      const libelle = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Édition…";
+      showMsg(docMsg, "", "info");
+      try {
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${getToken()}` },
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(
+            (data && typeof data.error === "string" && data.error) ||
+            `Document indisponible (erreur ${res.status}).`
+          );
+        }
+        const blob = await res.blob();
+        const href = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = href;
+        a.download = filenameFromHeaders(res) || nomParDefaut;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 20000);
+        showMsg(docMsg, "Document édité : consultez vos téléchargements.", "success");
+        // L'édition d'un document dépose une notification : la pastille suit.
+        refreshNotificationBadge();
+      } catch (err) {
+        showMsg(docMsg, err && err.message ? err.message : "Document indisponible.", "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = libelle;
+      }
+    }
+
+    function docButton(label, icon, url, nomFichier) {
+      const btn = el("button", "btn secondary", label);
+      btn.type = "button";
+      btn.setAttribute("data-icon", icon);
+      btn.addEventListener("click", () => telechargerPdf(url, nomFichier, btn));
+      return btn;
+    }
+
+    // ---------------------------------------------------------------
+    // Rendu
+    // ---------------------------------------------------------------
+    function renderIdentity(p) {
+      const box = document.getElementById("identity");
+      box.replaceChildren(
+        row("Prénom", p.firstName || "—"),
+        row("Nom", p.lastName || "—"),
+        row("Email", p.email || "—"),
+        row("Téléphone", p.phone || "Non renseigné"),
+        row("Statut", statusLabel(p.status)),
+        row("Compte ouvert le", formatDay(p.ouvertLe || p.createdAt))
+      );
+    }
+
+    function renderAccounts(comptes) {
+      const box = document.getElementById("accounts");
+      if (!comptes || !comptes.length) {
+        box.replaceChildren(el("p", "empty", "Aucun compte ouvert pour le moment."));
+        return;
+      }
+
+      const blocks = comptes.map((a) => {
+        const block = el("div", "account-block");
+
+        const head = el("div", "account-head");
+        head.appendChild(el("span", "num", a.accountNumber || "—"));
+        if (a.status && a.status !== "ACTIVE") {
+          const classe = a.status === "PENDING" ? "badge pending" : "badge blocked";
+          head.appendChild(el("span", classe, statusLabel(a.status)));
+        }
+        block.appendChild(head);
+
+        block.appendChild(el("p", "account-sub", `${typeLabel(a.type)} · ${a.currency || ""}`.trim()));
+
+        const iban = el("div", "iban-line");
+        if (a.iban) {
+          iban.appendChild(el("span", "k", "IBAN"));
+          iban.appendChild(el("span", null, a.ibanFormate || groupIban(a.iban)));
+        } else {
+          iban.appendChild(el("span", "hint", "IBAN en cours d'attribution"));
+        }
+        block.appendChild(iban);
+
+        const actions = el("div", "doc-actions");
+        const id = encodeURIComponent(a.id);
+        actions.appendChild(
+          docButton(
+            "Relevé de compte (PDF)",
+            "document",
+            `/api/client/accounts/${id}/statement`,
+            `releve-${a.accountNumber || "compte"}.pdf`
+          )
+        );
+        if (a.iban) {
+          actions.appendChild(
+            docButton(
+              "Attestation d'IBAN (PDF)",
+              "download",
+              `/api/client/accounts/${id}/iban-certificate`,
+              `attestation-iban-${a.accountNumber || "compte"}.pdf`
+            )
+          );
+        }
+        block.appendChild(actions);
+        return block;
+      });
+
+      box.replaceChildren(...blocks);
+      applyIcons(box);
+    }
+
+    /* Coordonnées de la banque : site-config.js masque les lignes vides.
+       Si AUCUNE coordonnée n'est publiée, on remplace le bloc par une
+       consigne générique plutôt que de laisser un encadré vide. */
+    function adjustContacts() {
+      const rows = ["contact-email-row", "contact-phone-row", "contact-address-row"];
+      let visibles = 0;
+      rows.forEach((id) => {
+        const li = document.getElementById(id);
+        if (!li) return;
+        const value = li.querySelector("[data-ek]");
+        const rempli = value && value.style.display !== "none" && value.textContent.trim() !== "";
+        li.hidden = !rempli;
+        if (rempli) visibles += 1;
+      });
+      const fallback = document.getElementById("contact-fallback");
+      if (fallback) fallback.hidden = visibles > 0;
+    }
+
+    if (window.EKSite && window.EKSite.ready && typeof window.EKSite.ready.then === "function") {
+      window.EKSite.ready.then(adjustContacts).catch(adjustContacts);
+    } else {
+      adjustContacts();
+    }
+
+    // ---------------------------------------------------------------
+    // Chargement du profil
+    // ---------------------------------------------------------------
+    async function load() {
+      const identity = document.getElementById("identity");
+      const accounts = document.getElementById("accounts");
+      try {
+        const p = await api("/api/client/profile");
+        renderIdentity(p);
+        renderAccounts(p.comptes);
+        const emailField = document.getElementById("new-email");
+        if (emailField && !emailField.value) emailField.placeholder = p.email || "";
+      } catch (err) {
+        const texte = err && err.message ? err.message : "Profil indisponible.";
+        identity.replaceChildren(el("div", "msg error", texte));
+        accounts.replaceChildren(el("p", "empty", "Comptes indisponibles."));
+      }
+    }
+
+    // ---------------------------------------------------------------
+    // Changement de mot de passe
+    // ---------------------------------------------------------------
+    document.getElementById("password-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("password-msg");
+      const current = document.getElementById("current-password");
+      const next = document.getElementById("new-password");
+      const confirm = document.getElementById("confirm-password");
+      showMsg(msg, "", "info");
+
+      if (next.value.length < 8) {
+        showMsg(msg, "Le nouveau mot de passe doit faire au moins 8 caractères.", "error");
+        next.focus();
+        return;
+      }
+      if (next.value !== confirm.value) {
+        showMsg(msg, "Les deux nouveaux mots de passe ne correspondent pas.", "error");
+        confirm.focus();
+        return;
+      }
+
+      const btn = e.target.querySelector("button[type=submit]");
+      btn.disabled = true;
+      try {
+        const data = await api("/api/client/profile/password", {
+          method: "PUT",
+          body: { currentPassword: current.value, newPassword: next.value },
+        });
+        // Le changement a invalidé tous les jetons émis avant, celui de cet onglet
+        // compris : on adopte immédiatement le jeton frais renvoyé par le serveur.
+        if (data && data.token) setToken(data.token);
+        showMsg(msg, (data && data.message) || "Mot de passe modifié.", "success");
+        e.target.reset();
+        refreshNotificationBadge();
+      } catch (err) {
+        showMsg(msg, err && err.message ? err.message : "Modification impossible.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // ---------------------------------------------------------------
+    // Changement d'email
+    // ---------------------------------------------------------------
+    document.getElementById("email-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("email-msg");
+      const newEmail = document.getElementById("new-email");
+      const password = document.getElementById("email-password");
+      showMsg(msg, "", "info");
+
+      const btn = e.target.querySelector("button[type=submit]");
+      btn.disabled = true;
+      try {
+        const data = await api("/api/client/profile/email", {
+          method: "PUT",
+          body: { newEmail: newEmail.value.trim(), currentPassword: password.value },
+        });
+        showMsg(msg, (data && data.message) || "Adresse email modifiée.", "success");
+        e.target.reset();
+        // La session locale garde l'email affiché ailleurs : on la remet à jour.
+        const user = getUser();
+        if (user && data && data.email) {
+          user.email = data.email;
+          setSession(getToken(), user);
+        }
+        load();
+        refreshNotificationBadge();
+      } catch (err) {
+        showMsg(msg, err && err.message ? err.message : "Modification impossible.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    load();
+  </script>
+</body>
+</html>

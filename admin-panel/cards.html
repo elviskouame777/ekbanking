@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cartes — Admin EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="section-title" style="margin-top:0;align-items:center;">
+      <div>
+        <h1>Cartes</h1>
+        <p class="hint" style="margin-bottom:0;">Demandes de cartes bancaires. L'approbation génère le numéro et active immédiatement la carte du client.</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:var(--ek-sp-3);flex-wrap:wrap;">
+        <label for="status-filter" style="margin:0;white-space:nowrap;">Statut</label>
+        <select id="status-filter" style="width:auto;min-width:210px;">
+          <option value="">Tous les statuts</option>
+          <option value="PENDING" selected>En attente</option>
+          <option value="ACTIVE">Actives</option>
+          <option value="BLOCKED">Bloquées</option>
+          <option value="REJECTED">Rejetées</option>
+        </select>
+      </div>
+    </div>
+
+    <p class="zone-note soft">
+      Le numéro complet et le CVV ne sont jamais chargés avec la liste : ils ne sortent que par
+      « Révéler », carte par carte, et chaque consultation est inscrite au journal d'audit.
+      L'affichage se masque tout seul au bout de 60 secondes.
+    </p>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+    <div id="cards" class="card" tabindex="0" role="region" aria-label="Demandes de cartes"></div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+  /* ======================================================================
+     CARTES — back-office
+     · Rien venant de l'API n'est inséré avec innerHTML.
+     · Les secrets (PAN, CVV) vivent dans une ligne dépliée qui s'auto-détruit :
+       ils ne sont ni stockés dans une variable de module, ni réaffichés.
+     ====================================================================== */
+  (function () {
+    "use strict";
+
+    requireAuth();
+    renderNav("cards.html");
+
+    var REVEAL_SECONDS = 60;
+
+    var msgEl = document.getElementById("msg");
+    var listEl = document.getElementById("cards");
+    var filterEl = document.getElementById("status-filter");
+
+    /* ---------------- utilitaires DOM ---------------- */
+
+    function el(tag, attrs, kids) {
+      var node = document.createElement(tag);
+      if (attrs) {
+        for (var k in attrs) {
+          if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
+          var v = attrs[k];
+          if (v === null || v === undefined || v === false) continue;
+          if (k === "class") node.className = v;
+          else if (k === "text") node.textContent = v;
+          else if (k.indexOf("on") === 0 && typeof v === "function") node.addEventListener(k.slice(2), v);
+          else node.setAttribute(k, v === true ? "" : String(v));
+        }
+      }
+      if (kids) {
+        var list = Array.isArray(kids) ? kids : [kids];
+        for (var i = 0; i < list.length; i++) {
+          var c = list[i];
+          if (c === null || c === undefined || c === false) continue;
+          node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+        }
+      }
+      return node;
+    }
+
+    function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); }
+    function txt(s) { return document.createTextNode(s); }
+
+    function errText(err) {
+      var m = err && err.message ? String(err.message) : "";
+      if (!m || m === "[object Object]" || m === "undefined") {
+        return "Données refusées par le serveur. Vérifiez les valeurs saisies.";
+      }
+      return m;
+    }
+
+    function flash(text, type) {
+      showMsg(msgEl, text, type || "info");
+      try { msgEl.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* ignoré */ }
+    }
+    function clearFlash() { showMsg(msgEl, "", "info"); msgEl.style.display = "none"; }
+
+    function withBusy(btn, label, run) {
+      var previous = btn ? btn.textContent : null;
+      if (btn) { btn.disabled = true; btn.textContent = label; }
+      var restore = function () { if (btn) { btn.disabled = false; btn.textContent = previous; } };
+      return Promise.resolve().then(run).then(
+        function (v) { restore(); return v; },
+        function (e) { restore(); throw e; }
+      );
+    }
+
+    function statusLabel(s) {
+      return { PENDING: "En attente", ACTIVE: "Active", BLOCKED: "Bloquée", REJECTED: "Rejetée" }[s] || s;
+    }
+    function pad2(n) { return (Number(n) < 10 ? "0" : "") + Number(n); }
+    function expiryText(c) {
+      return c.expiryMonth ? pad2(c.expiryMonth) + "/" + c.expiryYear : "—";
+    }
+
+    /* ---------------- ligne dépliée sous une carte ----------------
+       Une seule à la fois : ouvrir un panneau ferme le précédent, ce qui
+       efface aussi tout secret encore affiché. */
+
+    var openPanel = null;
+
+    /** skipAfter : ferme sans rejouer l'action de suite (évite toute récursion
+        quand la fermeture est déclenchée par le rechargement lui-même). */
+    function closePanel(skipAfter) {
+      if (!openPanel) return;
+      var after = openPanel.afterClose;
+      if (openPanel.timer) clearInterval(openPanel.timer);
+      if (openPanel.row && openPanel.row.parentNode) openPanel.row.parentNode.removeChild(openPanel.row);
+      openPanel = null;
+      if (after && !skipAfter) after();
+    }
+
+    function openPanelUnder(tr, colspan, content, timer, afterClose) {
+      closePanel(true);
+      var row = el("tr", { class: "row-editor" }, [el("td", { colspan: colspan }, [content])]);
+      if (tr.parentNode) tr.parentNode.insertBefore(row, tr.nextSibling);
+      openPanel = { row: row, timer: timer || null, afterClose: afterClose || null };
+      return row;
+    }
+
+    /* ---------------- révélation ---------------- */
+
+    function revealPanel(card, data, tr, colspan, afterClose) {
+      var countdown = el("span", { class: "countdown" });
+      var hideBtn = el("button", { type: "button", class: "secondary", text: "Masquer maintenant" });
+
+      var box = el("div", { class: "secret-box" }, [
+        el("div", { class: "secret-grid" }, [
+          el("div", {}, [
+            el("span", { class: "secret-label", text: "Numéro de carte" }),
+            el("span", { class: "secret-value", text: data.cardNumber || "—" })
+          ]),
+          el("div", {}, [
+            el("span", { class: "secret-label", text: "CVV" }),
+            el("span", { class: "secret-value", text: data.cvv || "—" })
+          ]),
+          el("div", {}, [
+            el("span", { class: "secret-label", text: "Expiration" }),
+            el("span", { class: "secret-value", text: data.expiryMonth ? pad2(data.expiryMonth) + "/" + data.expiryYear : "—" })
+          ]),
+          el("div", {}, [
+            el("span", { class: "secret-label", text: "Titulaire gravé" }),
+            el("span", { class: "secret-value", text: data.holderName || "—" })
+          ])
+        ]),
+        el("div", { class: "secret-foot" }, [countdown, hideBtn])
+      ]);
+
+      var left = REVEAL_SECONDS;
+      countdown.textContent = "Masquage automatique dans " + left + " s.";
+      var timer = setInterval(function () {
+        left -= 1;
+        if (left <= 0) { closePanel(); return; }
+        countdown.textContent = "Masquage automatique dans " + left + " s.";
+      }, 1000);
+
+      openPanelUnder(tr, colspan, box, timer, afterClose);
+      hideBtn.addEventListener("click", function () { closePanel(); });
+      try { hideBtn.focus(); } catch (e) { /* ignoré */ }
+    }
+
+    /* ---------------- formulaire d'édition ---------------- */
+
+    function editPanel(card, tr, colspan) {
+      var holder = el("input", { type: "text", maxlength: 60, autocomplete: "off", placeholder: "AWA DIOP" });
+      holder.value = card.holderName || "";
+
+      var month = el("select", { "aria-label": "Mois d'expiration" });
+      for (var m = 1; m <= 12; m++) month.appendChild(el("option", { value: String(m), text: pad2(m) }));
+      if (card.expiryMonth) month.value = String(card.expiryMonth);
+
+      var thisYear = new Date().getFullYear();
+      var year = el("select", { "aria-label": "Année d'expiration" });
+      for (var y = thisYear; y <= thisYear + 20; y++) year.appendChild(el("option", { value: String(y), text: String(y) }));
+      if (card.expiryYear && Number(card.expiryYear) >= thisYear) year.value = String(card.expiryYear);
+
+      var pan = el("input", {
+        type: "text", maxlength: 25, autocomplete: "off", spellcheck: "false",
+        placeholder: "laisser vide pour ne pas changer", "aria-label": "Nouveau numéro de carte"
+      });
+      var cvv = el("input", {
+        type: "text", maxlength: 4, autocomplete: "off", spellcheck: "false",
+        placeholder: "laisser vide", "aria-label": "Nouveau CVV"
+      });
+
+      var localErr = el("p", { class: "msg error", style: "display:none;", role: "alert" });
+      var save = el("button", { type: "submit", text: "Enregistrer" });
+      var cancel = el("button", { type: "button", class: "secondary", text: "Fermer" });
+
+      function showLocal(text) {
+        clear(localErr);
+        if (!text) { localErr.style.display = "none"; return; }
+        localErr.appendChild(txt(text));
+        localErr.style.display = "block";
+      }
+
+      var form = el("form", {}, [
+        el("div", { class: "row" }, [
+          el("div", {}, [el("label", {}, [txt("Titulaire gravé"), holder])]),
+          el("div", {}, [el("label", {}, [txt("Mois d'expiration"), month])]),
+          el("div", {}, [el("label", {}, [txt("Année d'expiration"), year])])
+        ]),
+        el("fieldset", { class: "zone-warn", style: "margin-top:var(--ek-sp-4);" }, [
+          el("legend", { text: "Coordonnées émises par un partenaire (facultatif)" }),
+          el("p", {
+            class: "hint", style: "margin-top:0;",
+            text: "À remplir uniquement si vous disposez de vraies coordonnées à inscrire sur cette carte. Les champs laissés vides ne modifient rien : le numéro et le CVV actuels sont conservés."
+          }),
+          el("div", { class: "row" }, [
+            el("div", {}, [el("label", {}, [txt("Numéro de carte (12 à 19 chiffres)"), pan])]),
+            el("div", {}, [el("label", {}, [txt("CVV (3 ou 4 chiffres)"), cvv])])
+          ])
+        ]),
+        localErr,
+        el("div", { class: "actions", style: "justify-content:flex-end;" }, [cancel, save])
+      ]);
+
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        showLocal(null);
+        clearFlash();
+
+        var body = {};
+        var name = holder.value.trim();
+        if (name && name !== (card.holderName || "")) {
+          if (name.length < 2) { showLocal("Le titulaire doit comporter au moins 2 caractères."); return; }
+          body.holderName = name;
+        }
+        if (Number(month.value) !== Number(card.expiryMonth)) body.expiryMonth = Number(month.value);
+        if (Number(year.value) !== Number(card.expiryYear)) body.expiryYear = Number(year.value);
+
+        var panValue = pan.value.replace(/[\s-]/g, "");
+        if (panValue) {
+          if (!/^[0-9]{12,19}$/.test(panValue)) { showLocal("Numéro de carte invalide : 12 à 19 chiffres."); return; }
+          body.cardNumber = panValue;
+        }
+        var cvvValue = cvv.value.trim();
+        if (cvvValue) {
+          if (!/^[0-9]{3,4}$/.test(cvvValue)) { showLocal("CVV invalide : 3 ou 4 chiffres."); return; }
+          body.cvv = cvvValue;
+        }
+
+        if (!Object.keys(body).length) { showLocal("Aucune modification à enregistrer."); return; }
+
+        withBusy(save, "Enregistrement…", function () {
+          return api("/api/admin/cards/" + card.id, { method: "PUT", body: body });
+        }).then(function (res) {
+          closePanel();
+          flash(res.message || "Carte mise à jour.", "success");
+          load();
+        }).catch(function (err) { showLocal(errText(err)); });
+      });
+
+      cancel.addEventListener("click", function () { closePanel(); });
+      openPanelUnder(tr, colspan, form, null, null);
+      try { holder.focus(); } catch (e) { /* ignoré */ }
+    }
+
+    /* ---------------- rendu de la liste ---------------- */
+
+    var COLSPAN = 6;
+
+    function cardRow(c) {
+      var tr = el("tr");
+      var user = (c.account && c.account.user) || {};
+      var actions = el("td", { class: "actions" });
+
+      tr.appendChild(el("td", {}, [
+        el("strong", { text: (user.firstName || "?") + " " + (user.lastName || "") }),
+        el("div", { class: "hint", style: "margin:0;", text: user.email || "" })
+      ]));
+      tr.appendChild(el("td", {}, [el("code", { text: (c.account && c.account.accountNumber) || "—" })]));
+      tr.appendChild(el("td", { text: c.last4 ? "•••• " + c.last4 : "—" }));
+      tr.appendChild(el("td", { text: expiryText(c) }));
+
+      var statusCell = el("td", {}, [
+        el("span", { class: "badge " + String(c.status).toLowerCase(), text: statusLabel(c.status) })
+      ]);
+      if (c.decisionNote) statusCell.appendChild(el("div", { class: "hint", text: c.decisionNote }));
+      tr.appendChild(statusCell);
+
+      if (c.status === "PENDING") {
+        var approve = el("button", { class: "success", text: "Approuver" });
+        approve.setAttribute("data-approve", c.id);
+        approve.addEventListener("click", function () {
+          clearFlash();
+          withBusy(approve, "Activation…", function () {
+            return api("/api/admin/cards/" + c.id + "/approve", { method: "POST" });
+          }).then(function (data) {
+            flash(data.message || "Carte activée.", "success");
+            /* Le numéro généré n'est renvoyé qu'une fois : on l'affiche dans le
+               même panneau auto-masqué que « Révéler », jamais dans la liste.
+               La liste n'est rafraîchie qu'À LA FERMETURE du panneau, sinon le
+               rechargement effacerait les coordonnées avant qu'on les lise. */
+            revealPanel(c, data, tr, COLSPAN, function () { load(true); });
+          }).catch(function (e) { flash(errText(e), "error"); });
+        });
+        actions.appendChild(approve);
+
+        var reject = el("button", { class: "danger", text: "Rejeter" });
+        reject.setAttribute("data-reject", c.id);
+        reject.addEventListener("click", function () {
+          promptReason("Rejeter la demande de carte").then(function (reason) {
+            if (!reason) return;
+            clearFlash();
+            withBusy(reject, "…", function () {
+              return api("/api/admin/cards/" + c.id + "/reject", { method: "POST", body: { reason: reason } });
+            }).then(function () { flash("Demande de carte rejetée.", "success"); load(); })
+              .catch(function (e) { flash(errText(e), "error"); });
+          });
+        });
+        actions.appendChild(reject);
+      }
+
+      if (c.status === "ACTIVE" || c.status === "BLOCKED") {
+        var toggle = el("button", {
+          class: "secondary",
+          text: c.status === "ACTIVE" ? "Bloquer" : "Débloquer"
+        });
+        toggle.setAttribute("data-toggle", c.id);
+        toggle.addEventListener("click", function () {
+          clearFlash();
+          withBusy(toggle, "…", function () {
+            return api("/api/admin/cards/" + c.id + "/toggle-block", { method: "POST" });
+          }).then(function () { load(); })
+            .catch(function (e) { flash(errText(e), "error"); });
+        });
+        actions.appendChild(toggle);
+      }
+
+      if (c.status === "ACTIVE") {
+        var reveal = el("button", { class: "secondary", text: "Révéler" });
+        reveal.setAttribute("data-reveal", c.id);
+        reveal.addEventListener("click", function () {
+          clearFlash();
+          withBusy(reveal, "…", function () {
+            return api("/api/admin/cards/" + c.id + "/reveal");
+          }).then(function (data) {
+            revealPanel(c, data, tr, COLSPAN);
+          }).catch(function (e) { flash(errText(e), "error"); });
+        });
+        actions.appendChild(reveal);
+
+        var edit = el("button", { class: "secondary", text: "Modifier" });
+        edit.setAttribute("data-edit", c.id);
+        edit.addEventListener("click", function () { clearFlash(); editPanel(c, tr, COLSPAN); });
+        actions.appendChild(edit);
+      }
+
+      tr.appendChild(actions);
+      return tr;
+    }
+
+    function load(silent) {
+      closePanel(true);
+      var status = filterEl.value;
+      return api("/api/admin/cards" + (status ? "?status=" + encodeURIComponent(status) : "")).then(function (cards) {
+        clear(listEl);
+        if (!Array.isArray(cards) || !cards.length) {
+          listEl.appendChild(el("div", { class: "empty", text: "Aucune carte ne correspond à ce filtre." }));
+          return;
+        }
+        var tbody = el("tbody");
+        cards.forEach(function (c) { tbody.appendChild(cardRow(c)); });
+        listEl.appendChild(el("table", {}, [
+          el("thead", {}, [el("tr", {}, [
+            el("th", { text: "Client" }),
+            el("th", { text: "Compte" }),
+            el("th", { text: "Numéro" }),
+            el("th", { text: "Expiration" }),
+            el("th", { text: "Statut" }),
+            el("th", { class: "col-actions" }, [el("span", { class: "visually-hidden", text: "Actions" })])
+          ])]),
+          tbody
+        ]));
+      }).catch(function (e) {
+        clear(listEl);
+        listEl.appendChild(el("div", { class: "empty", text: "Liste des cartes indisponible : " + errText(e) }));
+        if (!silent) flash(errText(e), "error");
+      });
+    }
+
+    filterEl.addEventListener("change", function () { clearFlash(); load(); });
+    load();
+  })();
+  </script>
+</body>
+</html>

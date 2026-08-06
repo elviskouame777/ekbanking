@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mes cartes — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     Complément local de la page « Mes cartes ».
+     La carte bancaire est dessinée EN CSS PUR : aucune image externe.
+     Uniquement des tokens var(--ek-*) ; les rgba() ne servent que de
+     voiles (blanc / encre) posés par-dessus les aplats du système.
+     ------------------------------------------------------------------ */
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  #card-form .row { margin-top: var(--ek-sp-2); align-items: flex-end; }
+
+  .form-note {
+    margin: var(--ek-sp-5) 0 0;
+    padding: 12px 16px;
+    background: var(--ek-cream);
+    border: 1px solid var(--ek-cream-line);
+    border-left: 3px solid var(--ek-gold-warm);
+    border-radius: var(--ek-r-field);
+    color: var(--ek-ink-soft);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.55;
+  }
+  .form-note strong { color: var(--ek-green); font-weight: 600; }
+
+  /* --- Grille de cartes ------------------------------------------------ */
+  /* Pistes bornées : une carte bancaire doit garder ses proportions
+     (~1,6:1). Une piste 1fr l'étirerait en bandeau. */
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 360px));
+    gap: var(--ek-sp-5);
+  }
+  .bank-card-item { display: flex; flex-direction: column; gap: var(--ek-sp-3); }
+
+  /* --- La carte bancaire ----------------------------------------------- */
+  .bank-card {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ek-sp-3);
+    min-height: 220px;
+    padding: var(--ek-sp-5);
+    border-radius: 14px;
+    color: var(--ek-white);
+    background:
+      radial-gradient(120% 150% at 88% 6%, rgba(92, 167, 133, 0.45) 0%, rgba(92, 167, 133, 0) 58%),
+      linear-gradient(135deg, var(--ek-green-hover) 0%, var(--ek-green) 48%, var(--ek-green-press) 100%);
+    box-shadow: var(--ek-shadow-lift);
+  }
+  /* Arc de lumière discret, façon guillochage — décoratif. */
+  .bank-card::after {
+    content: "";
+    position: absolute;
+    right: -22%;
+    bottom: -60%;
+    width: 82%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    background: rgba(255, 255, 255, 0.04);
+    pointer-events: none;
+  }
+  .bank-card > * { position: relative; z-index: 1; }
+
+  .bank-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--ek-sp-3);
+  }
+  /* Marque de la carte : soit le logo téléversé par l'admin
+     (brand.cardLogoUrl via data-ek="card-logo"), soit — par défaut — le
+     logotype texte. Les deux vivent dans la même bande ; un seul est visible. */
+  .bank-card-mark {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .bank-card-logo {
+    display: block;
+    /* Hauteur contenue + width:auto : jamais de déformation, quel que soit
+       le rapport d'aspect du fichier téléversé. */
+    height: 28px;
+    width: auto;
+    max-width: 168px;
+    object-fit: contain;
+    object-position: left center;
+  }
+  /* Logo réellement affiché : le rendu texte s'efface (jamais les deux). */
+  .bank-card-mark.has-logo .bank-card-brand { display: none; }
+
+  .bank-card-brand {
+    font-size: 0.9375rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    line-height: 1.2;
+    color: var(--ek-white);
+  }
+  .bank-card-brand span { font-weight: 400; color: var(--ek-on-green-accent); }
+
+  /* Puce dorée : dégradé + contacts tracés au pseudo-élément. */
+  .bank-card-chip {
+    position: relative;
+    display: block;
+    width: 44px;
+    height: 31px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, var(--ek-gold) 0%, var(--ek-gold-warm) 100%);
+    box-shadow: inset 0 0 0 1px rgba(12, 20, 20, 0.20);
+  }
+  .bank-card-chip::before {
+    content: "";
+    position: absolute;
+    inset: 5px 9px;
+    border-left: 1px solid rgba(12, 20, 20, 0.28);
+    border-right: 1px solid rgba(12, 20, 20, 0.28);
+  }
+  .bank-card-chip::after {
+    content: "";
+    position: absolute;
+    left: 3px;
+    right: 3px;
+    top: 50%;
+    border-top: 1px solid rgba(12, 20, 20, 0.28);
+  }
+
+  .bank-card-number {
+    margin-top: auto;
+    font-family: var(--ek-font-mono);
+    font-size: clamp(1.0625rem, 0.85rem + 0.7vw, 1.25rem);
+    letter-spacing: 0.13em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  /* Le numéro révélé est plus long que « •••• •••• •••• 1234 » : on relâche
+     la chasse pour qu'il tienne sur une ligne, même sur petit écran. */
+  .bank-card.is-revealed .bank-card-number {
+    letter-spacing: 0.08em;
+    font-size: clamp(1rem, 0.8rem + 0.65vw, 1.1875rem);
+  }
+
+  .bank-card-foot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--ek-sp-4);
+  }
+  .bank-card-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .bank-card-field:last-child { text-align: right; }
+  /* Le CVV s'intercale entre le titulaire et l'expiration une fois révélé.
+     Masqué, il ne prend aucune place et n'est pas lu par les technologies
+     d'assistance (attribut hidden). */
+  .bank-card-field[hidden] { display: none; }
+  .bank-card-key {
+    font-size: var(--ek-fs-xs);
+    font-weight: 500;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-on-green-muted);
+  }
+  .bank-card-val {
+    font-size: var(--ek-fs-sm);
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bank-card-val.num { font-family: var(--ek-font-mono); font-variant-numeric: tabular-nums; }
+
+  /* --- Variantes d'état ------------------------------------------------ */
+  .bank-card.is-pending {
+    background:
+      radial-gradient(120% 150% at 88% 6%, rgba(251, 190, 10, 0.26) 0%, rgba(251, 190, 10, 0) 58%),
+      linear-gradient(135deg, var(--ek-green-hover) 0%, var(--ek-green) 52%, var(--ek-green-press) 100%);
+  }
+  .bank-card.is-blocked,
+  .bank-card.is-rejected {
+    background:
+      linear-gradient(0deg, rgba(12, 20, 20, 0.38), rgba(12, 20, 20, 0.38)),
+      linear-gradient(135deg, var(--ek-green) 0%, var(--ek-green-press) 100%);
+    box-shadow: var(--ek-shadow-soft);
+  }
+  .bank-card.is-blocked .bank-card-chip,
+  .bank-card.is-rejected .bank-card-chip {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.26) 100%);
+  }
+  .bank-card.is-blocked .bank-card-number,
+  .bank-card.is-rejected .bank-card-number { color: rgba(255, 255, 255, 0.72); }
+  /* Le logo suit l'assourdissement des cartes inactives. */
+  .bank-card.is-blocked .bank-card-logo,
+  .bank-card.is-rejected .bank-card-logo { opacity: 0.72; }
+
+  .bank-card-note { margin: 0; }
+
+  @media (max-width: 420px) {
+    .bank-card { padding: var(--ek-sp-4); min-height: 196px; }
+    .bank-card-number { letter-spacing: 0.1em; }
+    .bank-card-logo { height: 24px; max-width: 132px; }
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <h1>Mes cartes</h1>
+      <p>Vos cartes virtuelles <span data-ek="brand-full">EKBANKING</span>, émises et activées après vérification.</p>
+    </div>
+
+    <div class="card">
+      <h3>Demander une carte virtuelle</h3>
+
+      <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+      <form id="card-form">
+        <div class="row">
+          <div>
+            <label for="accountId">Compte associé</label>
+            <select id="accountId" required></select>
+          </div>
+          <div>
+            <!-- Icône décorative : le libellé porte déjà le sens. -->
+            <button type="submit" data-icon="plus">Demander une carte</button>
+          </div>
+        </div>
+
+        <p class="form-note">
+          <strong>Carte interne <span data-ek="brand-full">EKBANKING</span>.</strong>
+          Activée après validation par un administrateur. Une fois la carte active,
+          vous pouvez consulter à tout moment son numéro complet, son CVV et sa date
+          d'expiration depuis cette page. Pour votre sécurité, ces informations sont
+          masquées automatiquement au bout de 60 secondes.
+        </p>
+      </form>
+    </div>
+
+    <div class="section-title">
+      <h2>Mes cartes virtuelles</h2>
+    </div>
+    <div id="cards"></div>
+  </div>
+
+  <!-- Gabarit d'une carte. Il ne contient QUE du markup statique : toutes les
+       données de l'API sont ensuite posées en textContent, jamais en innerHTML. -->
+  <template id="bank-card-template">
+    <div class="bank-card-item">
+      <article class="bank-card">
+        <div class="bank-card-head">
+          <span class="bank-card-mark">
+            <img class="bank-card-logo" data-ek="card-logo" alt="" style="display:none" />
+            <span class="bank-card-brand" data-ek="brand">EK<span>BANKING</span></span>
+          </span>
+          <span class="badge" data-slot="status"></span>
+        </div>
+        <span class="bank-card-chip" aria-hidden="true"></span>
+        <div class="bank-card-number" data-slot="number"></div>
+        <div class="bank-card-foot">
+          <div class="bank-card-field">
+            <span class="bank-card-key">Titulaire</span>
+            <span class="bank-card-val" data-slot="holder"></span>
+          </div>
+          <div class="bank-card-field" data-slot="cvv-field" hidden>
+            <span class="bank-card-key">CVV</span>
+            <span class="bank-card-val num" data-slot="cvv"></span>
+          </div>
+          <div class="bank-card-field">
+            <span class="bank-card-key">Expire fin</span>
+            <span class="bank-card-val num" data-slot="expiry"></span>
+          </div>
+        </div>
+      </article>
+
+      <div class="card-reveal" data-slot="reveal" hidden>
+        <!-- Chaque libellé est isolé dans un <span> : le script écrit
+             « Chargement… » sans effacer le SVG posé en premier enfant.
+             Les icônes accompagnent un texte : elles restent décoratives. -->
+        <div class="actions card-reveal-actions">
+          <button type="button" class="btn secondary" data-icon="eye" data-slot="reveal-btn"><span data-slot="reveal-label">Afficher mes informations</span></button>
+          <button type="button" class="btn secondary" data-icon="copy" data-slot="copy-btn" hidden>Copier le numéro</button>
+          <button type="button" class="btn secondary" data-icon="eye-off" data-slot="hide-btn" hidden>Masquer</button>
+        </div>
+        <p class="hint card-reveal-timer" data-slot="timer" hidden></p>
+        <div class="msg" data-slot="reveal-msg" role="status" aria-live="polite" style="display:none;"></div>
+      </div>
+
+      <p class="hint bank-card-note" data-slot="note"></p>
+    </div>
+  </template>
+
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+    requireAuth();
+    renderNav("cards.html");
+
+    /* Les cartes sont clonées d'un <template> : la passe automatique
+       d'icons.js ne les a jamais vues (le contenu d'un template ne fait pas
+       partie du document). On la rejoue sur le sous-arbre inséré. Sans
+       EKIcons, chaque bouton garde son libellé écrit : rien ne casse. */
+    function paintIcons(root) {
+      if (window.EKIcons && typeof EKIcons.apply === "function") {
+        try { EKIcons.apply(root); } catch (err) { /* une icône n'emporte pas la page */ }
+      }
+    }
+
+    /* ================================================================
+       CONSULTATION DES DONNÉES SENSIBLES
+       Le numéro complet et le CVV ne sortent de l'API que sur appel
+       explicite de POST /api/client/cards/:id/reveal. Ils ne vivent
+       ensuite QUE dans la variable `revealed` ci-dessous et dans le
+       texte affiché à l'écran : jamais dans localStorage, jamais dans
+       sessionStorage, jamais dans un attribut du DOM.
+       Une seule carte peut être révélée à la fois ; l'affichage est
+       repris automatiquement au bout de REVEAL_SECONDS secondes.
+       ================================================================ */
+    const REVEAL_SECONDS = 60;
+    let revealed = null;     // { cardId, pan, cvv, item } — vidé au masquage
+    let revealTimer = null;  // setInterval du compte à rebours
+
+    function statusLabel(s) {
+      return { PENDING: "En attente", ACTIVE: "Active", BLOCKED: "Bloquée", REJECTED: "Rejetée" }[s] || s;
+    }
+
+    function cardHolder() {
+      const u = getUser();
+      if (!u) return "Titulaire";
+      const name = [u.firstName, u.lastName].filter(Boolean).join(" ").trim();
+      return name || "Titulaire";
+    }
+
+    function slot(root, name) { return root.querySelector(`[data-slot="${name}"]`); }
+
+    /* Marque imprimée sur la carte bancaire.
+       Les cartes sont injectées après coup : on ré-applique le contrat data-ek
+       au sous-arbre #cards, puis on bascule .has-logo sur les marques dont
+       l'<img data-ek="card-logo"> a réellement reçu une source (cardLogoUrl
+       renseigné). Sinon — API muette ou cardLogoUrl nul — l'image reste
+       masquée et le logotype texte, écrit en dur, reste affiché. */
+    function applyCardBrand() {
+      const root = document.getElementById("cards");
+      if (!root) return;
+      if (window.EKSite && typeof EKSite.apply === "function") EKSite.apply(root);
+      root.querySelectorAll(".bank-card-mark").forEach((mark) => {
+        const img = mark.querySelector(".bank-card-logo");
+        const shown = !!(img && img.getAttribute("src") && img.style.display !== "none");
+        mark.classList.toggle("has-logo", shown);
+      });
+    }
+
+    /* Cas « les cartes sont peintes avant l'arrivée de la configuration ». */
+    if (window.EKSite && typeof EKSite.onReady === "function") {
+      EKSite.onReady(applyCardBrand);
+    }
+
+    // ---------------------------------------------------------------
+    // Masquage
+    // ---------------------------------------------------------------
+    function maskedNumber(last4) {
+      return last4 ? `•••• •••• •••• ${last4}` : "•••• •••• •••• ••••";
+    }
+
+    /** Remet une carte à l'affichage masqué et efface la donnée sensible. */
+    function hideReveal() {
+      if (revealTimer) { clearInterval(revealTimer); revealTimer = null; }
+      if (!revealed) return;
+      const { item } = revealed;
+      // On efface d'abord l'écran, ensuite la variable.
+      if (item && item.isConnected) {
+        const card = item.querySelector(".bank-card");
+        if (card) card.classList.remove("is-revealed");
+        slot(item, "number").textContent = maskedNumber(item.dataset.last4 || "");
+        slot(item, "cvv").textContent = "";
+        slot(item, "cvv-field").hidden = true;
+        slot(item, "reveal-btn").hidden = false;
+        slot(item, "reveal-btn").disabled = false;
+        slot(item, "copy-btn").hidden = true;
+        slot(item, "hide-btn").hidden = true;
+        const timer = slot(item, "timer");
+        timer.hidden = true;
+        timer.textContent = "";
+        showMsg(slot(item, "reveal-msg"), "", "info");
+      }
+      revealed = null;
+    }
+
+    // ---------------------------------------------------------------
+    // Révélation
+    // ---------------------------------------------------------------
+    async function doReveal(item, cardId) {
+      const msgEl = slot(item, "reveal-msg");
+      const btn = slot(item, "reveal-btn");
+      showMsg(msgEl, "", "info");
+
+      // Une seule carte visible à la fois.
+      if (revealed && revealed.cardId !== cardId) hideReveal();
+
+      btn.disabled = true;
+      /* On écrit dans le <span> du libellé, jamais dans le bouton : son
+         premier enfant est le SVG de l'icône, que textContent effacerait. */
+      const labelEl = slot(item, "reveal-label") || btn;
+      const previousLabel = labelEl.textContent;
+      labelEl.textContent = "Chargement…";
+      let data;
+      try {
+        data = await api(`/api/client/cards/${encodeURIComponent(cardId)}/reveal`, { method: "POST" });
+      } catch (err) {
+        // Carte émise avant le chiffrement, carte non active, réseau coupé… :
+        // l'API renvoie déjà une phrase compréhensible, on l'affiche telle quelle.
+        showMsg(msgEl, err && err.message ? err.message : "Impossible d'afficher ces informations pour le moment. Réessayez ou contactez votre conseiller.", "error");
+        btn.disabled = false;
+        labelEl.textContent = previousLabel;
+        return;
+      }
+      labelEl.textContent = previousLabel;
+
+      revealed = {
+        cardId,
+        pan: String(data.cardNumber || ""),
+        cvv: String(data.cvv || ""),
+        item,
+      };
+
+      const card = item.querySelector(".bank-card");
+      if (card) card.classList.add("is-revealed");
+      slot(item, "number").textContent = revealed.pan || maskedNumber(item.dataset.last4 || "");
+      if (revealed.cvv) {
+        slot(item, "cvv").textContent = revealed.cvv;
+        slot(item, "cvv-field").hidden = false;
+      }
+      if (data.holderName) slot(item, "holder").textContent = data.holderName;
+      if (data.expiryMonth) {
+        slot(item, "expiry").textContent =
+          `${String(data.expiryMonth).padStart(2, "0")}/${String(data.expiryYear).slice(-2)}`;
+      }
+
+      btn.hidden = true;
+      btn.disabled = false;
+      slot(item, "copy-btn").hidden = false;
+      slot(item, "hide-btn").hidden = false;
+
+      startCountdown(item);
+    }
+
+    /** Compte à rebours visible, puis masquage automatique. */
+    function startCountdown(item) {
+      const timer = slot(item, "timer");
+      let left = REVEAL_SECONDS;
+      const paint = () => {
+        timer.textContent = `Masquage automatique dans ${left} seconde${left > 1 ? "s" : ""}.`;
+      };
+      timer.hidden = false;
+      paint();
+      if (revealTimer) clearInterval(revealTimer);
+      revealTimer = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          hideReveal();
+          return;
+        }
+        paint();
+      }, 1000);
+    }
+
+    // ---------------------------------------------------------------
+    // Copie du numéro
+    // ---------------------------------------------------------------
+    async function copyNumber(item) {
+      const msgEl = slot(item, "reveal-msg");
+      if (!revealed || !revealed.pan) {
+        showMsg(msgEl, "Affichez d'abord vos informations pour pouvoir les copier.", "info");
+        return;
+      }
+      // Le presse-papiers attend le numéro brut, sans les espaces de lecture.
+      const plain = revealed.pan.replace(/\s+/g, "");
+      let ok = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(plain);
+          ok = true;
+        }
+      } catch { ok = false; }
+      if (!ok) ok = legacyCopy(plain);
+      showMsg(
+        msgEl,
+        ok ? "Numéro copié dans le presse-papiers." : "La copie automatique est indisponible : sélectionnez le numéro à l'écran.",
+        ok ? "success" : "info"
+      );
+    }
+
+    /** Repli pour les navigateurs sans API presse-papiers (ou permission refusée). */
+    function legacyCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "readonly");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      let ok = false;
+      try {
+        ta.select();
+        ok = document.execCommand("copy");
+      } catch { ok = false; }
+      ta.value = "";           // on ne laisse pas traîner le numéro dans le DOM
+      ta.remove();
+      return ok;
+    }
+
+    // ---------------------------------------------------------------
+    // Rendu
+    // ---------------------------------------------------------------
+    async function loadAccounts() {
+      const select = document.getElementById("accountId");
+      let accounts;
+      try {
+        accounts = await api("/api/client/accounts");
+      } catch (err) {
+        select.replaceChildren();
+        const opt = document.createElement("option");
+        opt.textContent = "Comptes indisponibles";
+        opt.value = "";
+        select.appendChild(opt);
+        select.disabled = true;
+        return;
+      }
+      select.replaceChildren();
+      if (!accounts.length) {
+        const opt = document.createElement("option");
+        opt.textContent = "Aucun compte disponible";
+        opt.value = "";
+        select.appendChild(opt);
+        select.disabled = true;
+        return;
+      }
+      select.disabled = false;
+      accounts.forEach((a) => {
+        const opt = document.createElement("option");
+        opt.value = a.id;
+        // Devise réelle du compte : jamais de devise écrite en dur.
+        opt.textContent = `${a.accountNumber} — ${a.currency}`;
+        select.appendChild(opt);
+      });
+    }
+
+    function renderCard(c, holder) {
+      const tpl = document.getElementById("bank-card-template");
+      const item = tpl.content.firstElementChild.cloneNode(true);
+      const state = String(c.status || "").toLowerCase();
+
+      item.dataset.last4 = c.last4 || "";
+      const cardEl = item.querySelector(".bank-card");
+      if (state) cardEl.classList.add(`is-${state}`);
+
+      const badge = slot(item, "status");
+      if (state) badge.classList.add(state);
+      badge.textContent = statusLabel(c.status);
+
+      slot(item, "number").textContent = maskedNumber(c.last4);
+      slot(item, "holder").textContent = c.holderName || holder;
+      slot(item, "expiry").textContent = c.expiryMonth
+        ? `${String(c.expiryMonth).padStart(2, "0")}/${String(c.expiryYear).slice(-2)}`
+        : "••/••";
+
+      const notes = [];
+      if (!c.last4) notes.push("Numéro communiqué à l'activation");
+      notes.push("Demandée le " + formatDate(c.requestedAt));
+      if (c.decisionNote) notes.push(c.decisionNote);
+      slot(item, "note").textContent = notes.join(" · ");
+
+      // La consultation n'a de sens que sur une carte active : l'API la refuse
+      // pour les autres états, on n'affiche donc pas le bouton.
+      if (c.status === "ACTIVE") {
+        const reveal = slot(item, "reveal");
+        reveal.hidden = false;
+        slot(item, "reveal-btn").addEventListener("click", () => doReveal(item, c.id));
+        slot(item, "copy-btn").addEventListener("click", () => copyNumber(item));
+        slot(item, "hide-btn").addEventListener("click", () => hideReveal());
+      }
+      return item;
+    }
+
+    async function loadCards() {
+      const el = document.getElementById("cards");
+      hideReveal();  // un rechargement de liste ne doit jamais laisser un numéro orphelin
+      let cards;
+      try {
+        cards = await api("/api/client/cards");
+      } catch (err) {
+        const box = document.createElement("div");
+        box.className = "msg error";
+        box.textContent = err && err.message ? err.message : "Impossible de charger vos cartes.";
+        el.replaceChildren(box);
+        return;
+      }
+      if (!cards.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "Aucune carte pour le moment.";
+        el.replaceChildren(empty);
+        return;
+      }
+      const holder = cardHolder();
+      const grid = document.createElement("div");
+      grid.className = "cards-grid";
+      cards.forEach((c) => grid.appendChild(renderCard(c, holder)));
+      el.replaceChildren(grid);
+      applyCardBrand();
+      paintIcons(el);
+    }
+
+    document.getElementById("card-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("msg");
+      const select = document.getElementById("accountId");
+      showMsg(msg, "", "info");
+      if (!select.value) {
+        showMsg(msg, "Aucun compte disponible pour rattacher une carte.", "error");
+        return;
+      }
+      try {
+        const data = await api("/api/client/cards", { method: "POST", body: { accountId: select.value } });
+        showMsg(msg, data.message, "success");
+        await loadCards();
+      } catch (err) {
+        showMsg(msg, err.message, "error");
+      }
+    });
+
+    // Un onglet quitté ne doit pas garder un numéro de carte affiché derrière.
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) hideReveal();
+    });
+
+    // Chaque chargeur gère déjà son erreur : aucune promesse ne peut échouer ici.
+    Promise.all([loadAccounts(), loadCards()]);
+  </script>
+</body>
+</html>

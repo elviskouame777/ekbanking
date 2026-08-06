@@ -1,0 +1,1343 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Virements — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     Complément local de la page « Virements ».
+     Uniquement des tokens var(--ek-*) : aucune couleur en dur.
+     ------------------------------------------------------------------ */
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  #transfer-form { margin-top: var(--ek-sp-2); }
+  #transfer-form .row { margin-top: var(--ek-sp-4); }
+
+  /* Rappel du principe produit : la validation humaine. Repris du modèle
+     « notice » de la vitrine (bande crème, filet or). */
+  .form-note {
+    margin: var(--ek-sp-5) 0 0;
+    padding: 12px 16px;
+    background: var(--ek-cream);
+    border: 1px solid var(--ek-cream-line);
+    border-left: 3px solid var(--ek-gold-warm);
+    border-radius: var(--ek-r-field);
+    color: var(--ek-ink-soft);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.55;
+  }
+  .form-note strong { color: var(--ek-green); font-weight: 600; }
+
+  /* Pilule pleine largeur : l'action principale de la page. */
+  #transfer-form button[type="submit"] {
+    width: 100%;
+    margin-top: var(--ek-sp-5);
+    padding: 13px 38px;
+    font-size: 0.9375rem;
+  }
+
+  /* Solde du compte sélectionné, sous le sélecteur. */
+  .balance-hint { margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .balance-hint strong { color: var(--ek-green); font-weight: 600; }
+
+  /* ==================================================================
+     SUIVI EN DIRECT — cartes de virement en cours
+     ================================================================== */
+  #active-transfers { display: grid; gap: var(--ek-sp-4); }
+
+  .tr-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ek-sp-4);
+    padding: var(--ek-sp-5);
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-left: 3px solid var(--ek-green);
+    border-radius: var(--ek-r-card);
+  }
+  .tr-card.is-blocked { border-left-color: var(--ek-gold-warm); }
+  .tr-card.is-rejected, .tr-card.is-cancelled { border-left-color: var(--ek-red); }
+  .tr-card.is-completed { border-left-color: var(--ek-ok-solid); }
+
+  .tr-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--ek-sp-3);
+    flex-wrap: wrap;
+  }
+  .tr-title { margin: 0; font-size: 1.0625rem; font-weight: 600; color: var(--ek-green); overflow-wrap: anywhere; }
+  .tr-amount {
+    font-size: 1.25rem;
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+    color: var(--ek-ink);
+    white-space: nowrap;
+  }
+
+  .tr-meta {
+    display: flex;
+    gap: var(--ek-sp-2) var(--ek-sp-5);
+    flex-wrap: wrap;
+    margin: 0;
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-sm);
+  }
+  .tr-meta span { overflow-wrap: anywhere; }
+
+  /* --- Barre de progression ---------------------------------------- */
+  .tr-progress { display: flex; flex-direction: column; gap: var(--ek-sp-2); }
+  .tr-progress-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--ek-sp-3);
+    flex-wrap: wrap;
+  }
+  .tr-step {
+    font-size: var(--ek-fs-sm);
+    font-weight: 600;
+    color: var(--ek-ink-soft);
+  }
+  .tr-step small {
+    display: block;
+    font-size: var(--ek-fs-xs);
+    font-weight: 500;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-gray-strong);
+  }
+  .tr-percent {
+    font-size: 1.125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--ek-green);
+  }
+  .tr-track {
+    height: 10px;
+    background: var(--ek-green-soft);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-pill);
+    overflow: hidden;
+  }
+  .tr-fill {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--ek-ok-solid);
+    border-radius: var(--ek-r-pill);
+    transition: width var(--ek-t);
+  }
+  .tr-card.is-blocked .tr-fill { background: var(--ek-gold-warm); }
+  .tr-card.is-rejected .tr-fill, .tr-card.is-cancelled .tr-fill { background: var(--ek-red); }
+
+  /* Jalons 10 / 25 / 50 / 75 / 100 sous la barre. */
+  .tr-steps {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--ek-sp-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tr-steps li {
+    flex: 1 1 0;
+    text-align: center;
+    font-size: var(--ek-fs-xs);
+    line-height: 1.35;
+    color: var(--ek-gray-strong);
+    overflow-wrap: anywhere;
+  }
+  .tr-steps li::before {
+    content: "";
+    display: block;
+    width: 9px;
+    height: 9px;
+    margin: 0 auto 5px;
+    border: 1px solid var(--ek-line-strong);
+    border-radius: 50%;
+    background: var(--ek-white);
+  }
+  .tr-steps li.done { color: var(--ek-green); font-weight: 600; }
+  .tr-steps li.done::before { background: var(--ek-ok-solid); border-color: var(--ek-ok-solid); }
+
+  /* --- Bloc « une pièce vous est demandée » ------------------------- */
+  .tr-ask {
+    padding: var(--ek-sp-4);
+    background: var(--ek-warn-bg);
+    border: 1px solid var(--ek-warn-line);
+    border-left: 3px solid var(--ek-gold-warm);
+    border-radius: var(--ek-r-field);
+    color: var(--ek-warn-ink);
+  }
+  .tr-ask h4 { margin: 0 0 var(--ek-sp-2); color: var(--ek-warn-ink); font-size: 1rem; }
+  .tr-ask p { margin: 0 0 var(--ek-sp-3); font-size: var(--ek-fs-sm); line-height: 1.55; }
+  .tr-ask p:last-child { margin-bottom: 0; }
+  .tr-ask .msg { margin: var(--ek-sp-3) 0 0; }
+
+  .tr-ask-form {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--ek-sp-3);
+    flex-wrap: wrap;
+  }
+  .tr-ask-form > div { flex: 1 1 200px; min-width: 160px; }
+  .tr-ask-form label { margin-top: 0; color: var(--ek-warn-ink); }
+  .tr-ask-form input[type="text"] {
+    font-family: var(--ek-font-mono);
+    font-size: 1.125rem;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+  }
+  .tr-ask-form button { flex: 0 0 auto; }
+
+  /* --- Message de l'administrateur --------------------------------- */
+  .tr-note { margin: 0; }
+
+  .tr-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ek-sp-3);
+    flex-wrap: wrap;
+    padding-top: var(--ek-sp-3);
+    border-top: 1px solid var(--ek-line-soft);
+  }
+  .tr-foot .hint { margin-top: 0; }
+
+  .live-flag {
+    display: inline-block;
+    margin-left: var(--ek-sp-2);
+    font-size: var(--ek-fs-xs);
+    font-weight: 500;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-mint-ink);
+  }
+
+  @media (max-width: 720px) {
+    /* Sous 720px, le thème bascule .row en colonne mais laisse le
+       `flex: 1 1 220px` posé sur ses enfants : en axe vertical, ce 220px
+       devient une HAUTEUR imposée et creuse un vide sous chaque champ.
+       On rend la hauteur au contenu, sans toucher au fichier du thème. */
+    #transfer-form .row > * { flex: 0 0 auto; }
+  }
+
+  @media (max-width: 700px) {
+    .tr-steps li { font-size: 0.625rem; }
+  }
+
+  @media (max-width: 560px) {
+    /* Cinq libellés sur 375px se coupent en plein mot. On ne garde que les
+       pastilles : l'étape courante est déjà écrite en toutes lettres
+       au-dessus de la barre, et le progressbar porte son aria-valuetext. */
+    .tr-steps li { font-size: 0; }
+    .tr-ask-form { align-items: stretch; }
+    .tr-ask-form button { width: 100%; }
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <h1>Faire un virement</h1>
+      <p>Le destinataire est choisi dans votre carnet de bénéficiaires. Chaque virement est ensuite validé étape par étape par un administrateur.</p>
+    </div>
+
+    <div class="card">
+      <h3>Nouveau virement</h3>
+
+      <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+      <form id="transfer-form" novalidate>
+        <div class="row">
+          <div>
+            <label for="fromAccountId">Compte à débiter</label>
+            <select id="fromAccountId" required></select>
+            <p class="hint balance-hint" id="balance-hint">Solde disponible : —</p>
+          </div>
+          <div>
+            <label for="beneficiaryId">Bénéficiaire</label>
+            <select id="beneficiaryId" required></select>
+            <p class="hint" id="beneficiary-hint">
+              <a href="beneficiaries.html">Gérer mon carnet de bénéficiaires</a>
+            </p>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="amount">Montant</label>
+            <input type="number" id="amount" min="0.01" step="0.01" required />
+          </div>
+          <div>
+            <label for="note">Motif (optionnel)</label>
+            <input type="text" id="note" maxlength="280" />
+          </div>
+        </div>
+
+        <p class="form-note">
+          <strong>Validation manuelle.</strong>
+          Le virement sera exécuté après validation par un administrateur. L'argent
+          n'est débité qu'à la toute dernière étape, une fois le dossier complet.
+        </p>
+
+        <!-- L'icône accompagne un libellé écrit : elle reste décorative
+             (icons.js lui pose aria-hidden). -->
+        <button type="submit" data-icon="transfer">Envoyer la demande de virement</button>
+      </form>
+    </div>
+
+    <div class="section-title">
+      <h2>Virements en cours<span class="live-flag" id="live-flag" style="display:none;">Suivi en direct</span></h2>
+    </div>
+    <div id="active-transfers"></div>
+
+    <!-- Un virement rejeté ou annulé quitte la liste « en cours » : le message
+         de l'administrateur resterait invisible. Il est repris ici. -->
+    <div class="section-title" id="notices-title" style="display:none;">
+      <h2>Décisions de la banque</h2>
+    </div>
+    <div id="transfer-notices"></div>
+
+    <div class="section-title">
+      <h2>Historique des virements</h2>
+    </div>
+    <div id="transfers" class="card" tabindex="0" role="region" aria-label="Historique des virements"></div>
+  </div>
+
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+    "use strict";
+    requireAuth();
+    renderNav("transfer.html");
+
+    /* Icône posée sur un bouton CONSTRUIT PAR LE SCRIPT : la passe
+       automatique d'icons.js est déjà passée quand ces boutons naissent.
+       On insère le SVG en premier enfant, puis on marque l'élément (data-icon
+       pour la gouttière du thème, data-icon-done pour l'idempotence si une
+       passe repassait dessus). Sans EKIcons, le bouton garde son libellé. */
+    function withIcon(button, name) {
+      if (!button) return button;
+      if (button.getAttribute("data-icon-done") === "1") return button; // jamais deux SVG
+      if (window.EKIcons && typeof EKIcons.node === "function") {
+        try {
+          var svg = EKIcons.node(name);
+          if (svg) {
+            button.insertBefore(svg, button.firstChild);
+            button.setAttribute("data-icon", name);
+            button.setAttribute("data-icon-done", "1");
+          }
+        } catch (err) { /* une icône ne doit jamais casser une action */ }
+      }
+      return button;
+    }
+
+    /* ==================================================================
+       Constantes et état de la page
+       ================================================================== */
+
+    var POLL_MS = 3000;                       // interrogation périodique
+    var MAX_DOC_BYTES = 5 * 1024 * 1024;      // 5 Mo, comme le serveur
+    var DOC_TYPES = ["application/pdf", "image/jpeg", "image/png"];
+    var DOC_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png"];
+
+    var STEPS = [
+      { at: 10,  label: "Demande enregistrée" },
+      { at: 25,  label: "Vérification des informations" },
+      { at: 50,  label: "Contrôle de conformité" },
+      { at: 75,  label: "Autorisation finale" },
+      { at: 100, label: "Virement exécuté" }
+    ];
+
+    var msgEl = document.getElementById("msg");
+    var formEl = document.getElementById("transfer-form");
+    var accountSelect = document.getElementById("fromAccountId");
+    var beneficiarySelect = document.getElementById("beneficiaryId");
+    var amountInput = document.getElementById("amount");
+    var activeEl = document.getElementById("active-transfers");
+    var noticesEl = document.getElementById("transfer-notices");
+    var noticesTitle = document.getElementById("notices-title");
+    var historyEl = document.getElementById("transfers");
+    var liveFlag = document.getElementById("live-flag");
+    var balanceHint = document.getElementById("balance-hint");
+    var beneficiaryHint = document.getElementById("beneficiary-hint");
+    var submitBtn = formEl.querySelector('button[type="submit"]');
+
+    var state = {
+      accounts: [],
+      accountIds: {},        // identifiants de MES comptes (sens du virement)
+      beneficiaries: [],
+      hasUsableBeneficiary: false,
+      signature: null,       // empreinte du dernier rendu « en cours »
+      historySignature: null,// empreinte du dernier rendu de l'historique
+      busy: false,           // une action est en cours : on ne repeint pas
+      codeDrafts: {},        // saisies de code en cours, par virement
+      hasActive: false,      // reste-t-il un virement à surveiller ?
+      activeCount: 0,        // nombre de virements en cours au dernier tour
+      loadedOnce: false,     // un chargement a-t-il déjà abouti ?
+      failures: 0            // échecs consécutifs de l'interrogation
+    };
+
+    /* Au-delà, on cesse de solliciter un serveur qui ne répond pas. La page NE DOIT
+       PAS continuer d'affirmer qu'elle est à jour : on éteint le témoin « Suivi en
+       direct » et on propose une relance explicite (voir signalPollLost). */
+    var MAX_FAILURES = 5;
+
+    var pollTimer = null;
+
+    /* ==================================================================
+       Utilitaires
+       ================================================================== */
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    }
+
+    /** Message lisible même quand l'API renvoie un objet zod. */
+    function cleanError(err) {
+      var text = err && err.message ? String(err.message) : "";
+      if (!text || text === "[object Object]" || text === "undefined") {
+        return "Données invalides. Vérifiez les informations saisies.";
+      }
+      return text;
+    }
+
+    function statusLabel(s) {
+      return {
+        PENDING: "En cours de traitement",
+        COMPLETED: "Exécuté",
+        REJECTED: "Rejeté",
+        BLOCKED: "Mis en attente",
+        CANCELLED: "Annulé"
+      }[s] || s;
+    }
+
+    /* Le thème ne connaît que .pending / .completed / .active / .blocked /
+       .rejected / .suspended : on y ramène les statuts métier. */
+    function statusBadgeClass(s) {
+      if (s === "COMPLETED") return "badge completed";
+      if (s === "BLOCKED") return "badge blocked";
+      if (s === "REJECTED" || s === "CANCELLED") return "badge rejected";
+      return "badge pending";
+    }
+
+    function progressOf(t) {
+      var p = Number(t && t.progress);
+      if (!isFinite(p) || p < 0) return 0;
+      return Math.min(100, Math.round(p));
+    }
+
+    function stepIndex(progress) {
+      var index = 0;
+      for (var i = 0; i < STEPS.length; i++) {
+        if (progress >= STEPS[i].at) index = i;
+      }
+      return index;
+    }
+
+    function isActiveStatus(s) {
+      return s === "PENDING" || s === "BLOCKED";
+    }
+
+    /** Suis-je l'émetteur ? On part de MES comptes, jamais d'un champ reçu. */
+    function isSender(t) {
+      return !!(t && t.fromAccountId && state.accountIds[t.fromAccountId]);
+    }
+
+    /** Nom de la banque tel que configuré, avec repli sur le nom écrit en dur. */
+    function brandName() {
+      var cfg = window.EKSite && EKSite.config;
+      var full = cfg && cfg.brand && cfg.brand.full;
+      return (typeof full === "string" && full.trim()) ? full.trim() : "EKBANKING";
+    }
+
+    function destinationOf(t) {
+      if (t.beneficiaryName) return t.beneficiaryName;
+      if (t.beneficiaryIban) return t.beneficiaryIban;
+      if (t.kind === "INTERNAL") return "Compte " + brandName();
+      return "—";
+    }
+
+    /* ==================================================================
+       Chargement des listes du formulaire
+       ================================================================== */
+
+    function selectedAccount() {
+      var id = accountSelect.value;
+      for (var i = 0; i < state.accounts.length; i++) {
+        if (state.accounts[i].id === id) return state.accounts[i];
+      }
+      return null;
+    }
+
+    function refreshBalanceHint() {
+      var account = selectedAccount();
+      balanceHint.textContent = "";
+      if (!account) {
+        balanceHint.appendChild(document.createTextNode("Solde disponible : —"));
+        return;
+      }
+      balanceHint.appendChild(document.createTextNode("Solde disponible : "));
+      balanceHint.appendChild(el("strong", null, money(account.balance, account.currency)));
+      if (account.status !== "ACTIVE") {
+        balanceHint.appendChild(document.createTextNode(" — compte bloqué, virement impossible."));
+      }
+    }
+
+    async function loadAccounts() {
+      var accounts;
+      try {
+        accounts = await api("/api/client/accounts");
+      } catch (err) {
+        showMsg(msgEl, "Impossible de charger vos comptes : " + cleanError(err), "error");
+        return;
+      }
+      /* Le solde est rechargé en cours de saisie (fin d'un virement) : on
+         restitue le compte que le client avait choisi. */
+      var previous = accountSelect.value;
+      state.accounts = Array.isArray(accounts) ? accounts : [];
+      state.accountIds = {};
+      accountSelect.textContent = "";
+      for (var i = 0; i < state.accounts.length; i++) {
+        var a = state.accounts[i];
+        state.accountIds[a.id] = true;
+        var opt = el("option", null, a.accountNumber + " — " + money(a.balance, a.currency));
+        opt.value = a.id;
+        accountSelect.appendChild(opt);
+      }
+      if (!state.accounts.length) {
+        var none = el("option", null, "Aucun compte disponible");
+        none.value = "";
+        accountSelect.appendChild(none);
+      }
+      if (previous && state.accountIds[previous]) accountSelect.value = previous;
+      refreshBalanceHint();
+    }
+
+    /** Délai restant en toutes lettres : « 23 h 12 min ». */
+    function humanDelay(ms) {
+      var total = Math.max(0, Math.ceil(Number(ms) / 60000));
+      if (total <= 0) return "moins d'une minute";
+      if (total < 60) return total + " min";
+      var hours = Math.floor(total / 60);
+      var minutes = total % 60;
+      return minutes ? hours + " h " + minutes + " min" : hours + " h";
+    }
+
+    function beneficiaryOptionLabel(b) {
+      var suffix = b.kind === "INTERNAL"
+        ? (b.accountNumber ? " · " + b.accountNumber : "")
+        : (b.iban ? " · " + b.iban : (b.bankName ? " · " + b.bankName : ""));
+      if (b.status === "BLOCKED") return b.label + suffix + " — bloqué par la banque";
+      if (!b.utilisable) return b.label + suffix + " — disponible dans " + humanDelay(b.disponibleDans);
+      return b.label + suffix;
+    }
+
+    function renderBeneficiaryHint() {
+      beneficiaryHint.textContent = "";
+      if (!state.beneficiaries.length) {
+        beneficiaryHint.appendChild(document.createTextNode("Votre carnet est vide. "));
+        var link = el("a", null, "Ajoutez d'abord un bénéficiaire");
+        link.href = "beneficiaries.html";
+        beneficiaryHint.appendChild(link);
+        beneficiaryHint.appendChild(document.createTextNode(" pour pouvoir faire un virement."));
+        return;
+      }
+      if (!state.hasUsableBeneficiary) {
+        beneficiaryHint.appendChild(document.createTextNode(
+          "Aucun bénéficiaire n'est encore utilisable : un bénéficiaire ajouté est gelé 24 h par sécurité. "
+        ));
+      }
+      var manage = el("a", null, "Gérer mon carnet de bénéficiaires");
+      manage.href = "beneficiaries.html";
+      beneficiaryHint.appendChild(manage);
+    }
+
+    async function loadBeneficiaries() {
+      var items;
+      try {
+        items = await api("/api/client/beneficiaries");
+      } catch (err) {
+        beneficiarySelect.textContent = "";
+        var failed = el("option", null, "Carnet indisponible");
+        failed.value = "";
+        beneficiarySelect.appendChild(failed);
+        beneficiaryHint.textContent = "Carnet momentanément indisponible : " + cleanError(err);
+        return;
+      }
+
+      state.beneficiaries = Array.isArray(items) ? items : [];
+      state.hasUsableBeneficiary = false;
+      beneficiarySelect.textContent = "";
+
+      if (!state.beneficiaries.length) {
+        var empty = el("option", null, "Aucun bénéficiaire enregistré");
+        empty.value = "";
+        beneficiarySelect.appendChild(empty);
+        renderBeneficiaryHint();
+        refreshSubmitState();
+        return;
+      }
+
+      for (var i = 0; i < state.beneficiaries.length; i++) {
+        var b = state.beneficiaries[i];
+        var usable = !!b.utilisable && b.status !== "BLOCKED";
+        if (usable) state.hasUsableBeneficiary = true;
+        var opt = el("option", null, beneficiaryOptionLabel(b));
+        opt.value = b.id;
+        /* Les bénéficiaires encore gelés restent VISIBLES, mais désactivés,
+           avec le délai qu'il reste à attendre. */
+        opt.disabled = !usable;
+        beneficiarySelect.appendChild(opt);
+      }
+
+      /* Le premier bénéficiaire utilisable est présélectionné : un <select>
+         se positionne sinon sur une option désactivée. */
+      for (var j = 0; j < beneficiarySelect.options.length; j++) {
+        if (!beneficiarySelect.options[j].disabled) {
+          beneficiarySelect.selectedIndex = j;
+          break;
+        }
+      }
+
+      renderBeneficiaryHint();
+      refreshSubmitState();
+    }
+
+    function refreshSubmitState() {
+      var ok = state.accounts.length > 0 && state.hasUsableBeneficiary;
+      submitBtn.disabled = !ok;
+      submitBtn.title = ok ? "" : "Ajoutez un bénéficiaire utilisable pour faire un virement.";
+    }
+
+    /* ==================================================================
+       Rendu d'une carte de virement en cours
+       ================================================================== */
+
+    function renderProgress(t) {
+      var progress = progressOf(t);
+      var index = stepIndex(progress);
+
+      var box = el("div", "tr-progress");
+
+      var top = el("div", "tr-progress-top");
+      var step = el("div", "tr-step");
+      step.appendChild(el("small", null, "Étape " + (index + 1) + " sur " + STEPS.length));
+      step.appendChild(document.createTextNode(STEPS[index].label));
+      top.appendChild(step);
+      top.appendChild(el("div", "tr-percent", progress + " %"));
+      box.appendChild(top);
+
+      var track = el("div", "tr-track");
+      track.setAttribute("role", "progressbar");
+      track.setAttribute("aria-valuemin", "0");
+      track.setAttribute("aria-valuemax", "100");
+      track.setAttribute("aria-valuenow", String(progress));
+      track.setAttribute("aria-valuetext", progress + " % — " + STEPS[index].label);
+      var fill = el("span", "tr-fill");
+      fill.style.width = progress + "%";
+      track.appendChild(fill);
+      box.appendChild(track);
+
+      var steps = el("ul", "tr-steps");
+      for (var i = 0; i < STEPS.length; i++) {
+        var li = el("li", progress >= STEPS[i].at ? "done" : null, STEPS[i].label);
+        steps.appendChild(li);
+      }
+      box.appendChild(steps);
+
+      return box;
+    }
+
+    function renderAdminNote(t) {
+      if (!t.decisionNote) return null;
+      var kind = (t.status === "REJECTED" || t.status === "CANCELLED") ? "error"
+        : t.status === "BLOCKED" ? "info" : "info";
+      var note = el("div", "msg " + kind + " tr-note");
+      note.setAttribute("role", "status");
+      var head = t.status === "REJECTED" ? "Motif du refus : "
+        : t.status === "CANCELLED" ? "Motif de l'annulation : "
+        : t.status === "BLOCKED" ? "Virement mis en attente : "
+        : "Message de votre conseiller : ";
+      note.appendChild(el("strong", null, head));
+      note.appendChild(document.createTextNode(t.decisionNote));
+      return note;
+    }
+
+    /* --- Demande de code --------------------------------------------- */
+    function renderCodeAsk(t) {
+      var box = el("div", "tr-ask");
+      box.appendChild(el("h4", null, "Code de validation demandé"));
+      box.appendChild(el("p", null,
+        "Un conseiller vous a communiqué un code de 6 caractères pour confirmer ce virement. Saisissez-le ci-dessous."));
+
+      if (t.codeSubmittedAt && !t.codeVerifiedAt) {
+        box.appendChild(el("p", null,
+          "Code transmis le " + formatDate(t.codeSubmittedAt) +
+          ". Il est en cours de vérification par un administrateur. En cas d'erreur de saisie, vous pouvez le renvoyer."));
+      }
+
+      var form = el("div", "tr-ask-form");
+      var field = el("div");
+      var label = el("label", null, "Code à 6 caractères");
+      var inputId = "code-" + t.id;
+      label.setAttribute("for", inputId);
+      var input = document.createElement("input");
+      input.type = "text";
+      input.id = inputId;
+      input.maxLength = 6;
+      input.autocomplete = "one-time-code";
+      input.spellcheck = false;
+      input.placeholder = "ABC234";
+      input.value = state.codeDrafts[t.id] || "";
+      input.addEventListener("input", function () {
+        input.value = input.value.toUpperCase();
+        state.codeDrafts[t.id] = input.value;
+      });
+      field.appendChild(label);
+      field.appendChild(input);
+      form.appendChild(field);
+
+      var button = el("button", null, "Envoyer le code");
+      button.type = "button";
+      withIcon(button, "lock");
+      form.appendChild(button);
+      box.appendChild(form);
+
+      var feedback = el("div", "msg");
+      feedback.setAttribute("role", "status");
+      feedback.style.display = "none";
+      box.appendChild(feedback);
+
+      button.addEventListener("click", async function () {
+        var code = (input.value || "").trim().toUpperCase();
+        if (code.length !== 6) {
+          showMsg(feedback, "Le code compte exactement 6 caractères.", "error");
+          input.focus();
+          return;
+        }
+        button.disabled = true;
+        input.disabled = true;
+        state.busy = true;
+        showMsg(feedback, "Envoi du code…", "info");
+        try {
+          var data = await api("/api/client/transfers/" + encodeURIComponent(t.id) + "/code", {
+            method: "POST",
+            body: { code: code }
+          });
+          delete state.codeDrafts[t.id];
+          showMsg(feedback, (data && data.message) || "Code transmis. Il sera vérifié par un conseiller.", "success");
+          state.busy = false;
+          await loadTransfers();
+        } catch (err) {
+          showMsg(feedback, cleanError(err), "error");
+          state.busy = false;
+        } finally {
+          button.disabled = false;
+          input.disabled = false;
+        }
+      });
+
+      return box;
+    }
+
+    /* --- Demande de justificatif ------------------------------------- */
+    function fileIsAllowed(file) {
+      if (!file) return false;
+      if (DOC_TYPES.indexOf(file.type) !== -1) return true;
+      /* Certains systèmes ne renseignent pas le type MIME : on retombe
+         sur l'extension, le serveur restant seul juge. */
+      var name = (file.name || "").toLowerCase();
+      for (var i = 0; i < DOC_EXTENSIONS.length; i++) {
+        if (name.slice(-DOC_EXTENSIONS[i].length) === DOC_EXTENSIONS[i]) return true;
+      }
+      return false;
+    }
+
+    /** Téléversement multipart : api() sérialise en JSON, on passe donc en direct. */
+    async function uploadDocument(transferId, file) {
+      var body = new FormData();
+      body.append("file", file, file.name);
+      var headers = {};
+      var token = getToken();
+      if (token) headers.Authorization = "Bearer " + token;
+      /* Pas de Content-Type posé à la main : le navigateur doit écrire la
+         frontière multipart lui-même. */
+      var res = await fetch("/api/client/transfers/" + encodeURIComponent(transferId) + "/document", {
+        method: "POST",
+        headers: headers,
+        body: body
+      });
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok) {
+        var text = data && data.error;
+        if (text && typeof text === "object") text = (text.formErrors && text.formErrors[0]) || "";
+        throw new Error(text || "Erreur " + res.status);
+      }
+      return data;
+    }
+
+    function renderDocumentAsk(t) {
+      var box = el("div", "tr-ask");
+      box.appendChild(el("h4", null, "Justificatif demandé"));
+      box.appendChild(el("p", null,
+        "Un conseiller demande une pièce justificative pour ce virement. Formats acceptés : PDF, JPG ou PNG. Taille maximale : 5 Mo."));
+
+      if (t.documentUploadedAt && !t.documentVerifiedAt) {
+        box.appendChild(el("p", null,
+          "Justificatif « " + (t.documentOriginalName || "document") + " » transmis le " +
+          formatDate(t.documentUploadedAt) +
+          ". Il est en cours d'examen. Vous pouvez le remplacer tant qu'il n'est pas validé."));
+      }
+
+      var form = el("div", "tr-ask-form");
+      var field = el("div");
+      var inputId = "doc-" + t.id;
+      var label = el("label", null, t.documentUploadedAt ? "Remplacer le fichier" : "Choisir un fichier");
+      label.setAttribute("for", inputId);
+      var input = document.createElement("input");
+      input.type = "file";
+      input.id = inputId;
+      input.accept = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+      field.appendChild(label);
+      field.appendChild(input);
+      form.appendChild(field);
+
+      var button = el("button", null, "Envoyer le justificatif");
+      button.type = "button";
+      withIcon(button, "document");
+      form.appendChild(button);
+      box.appendChild(form);
+
+      var feedback = el("div", "msg");
+      feedback.setAttribute("role", "status");
+      feedback.style.display = "none";
+      box.appendChild(feedback);
+
+      /* Vérification du type ET de la taille AVANT le moindre envoi. */
+      input.addEventListener("change", function () {
+        var file = input.files && input.files[0];
+        if (!file) { showMsg(feedback, "", "info"); return; }
+        if (!fileIsAllowed(file)) {
+          showMsg(feedback, "Format refusé : seuls les fichiers PDF, JPG et PNG sont acceptés.", "error");
+          return;
+        }
+        if (file.size > MAX_DOC_BYTES) {
+          showMsg(feedback, "Fichier trop volumineux (" + (file.size / 1024 / 1024).toFixed(1) + " Mo) : la limite est de 5 Mo.", "error");
+          return;
+        }
+        showMsg(feedback, "Fichier prêt : " + file.name, "info");
+      });
+
+      button.addEventListener("click", async function () {
+        var file = input.files && input.files[0];
+        if (!file) {
+          showMsg(feedback, "Choisissez d'abord un fichier.", "error");
+          return;
+        }
+        if (!fileIsAllowed(file)) {
+          showMsg(feedback, "Format refusé : seuls les fichiers PDF, JPG et PNG sont acceptés.", "error");
+          return;
+        }
+        if (file.size > MAX_DOC_BYTES) {
+          showMsg(feedback, "Fichier trop volumineux (" + (file.size / 1024 / 1024).toFixed(1) + " Mo) : la limite est de 5 Mo.", "error");
+          return;
+        }
+        button.disabled = true;
+        input.disabled = true;
+        state.busy = true;
+        showMsg(feedback, "Envoi du justificatif en cours…", "info");
+        try {
+          var data = await uploadDocument(t.id, file);
+          showMsg(feedback, (data && data.message) || "Justificatif transmis. Il sera examiné par un conseiller.", "success");
+          state.busy = false;
+          await loadTransfers();
+        } catch (err) {
+          showMsg(feedback, cleanError(err), "error");
+          state.busy = false;
+        } finally {
+          button.disabled = false;
+          input.disabled = false;
+        }
+      });
+
+      return box;
+    }
+
+    /* --- Annulation --------------------------------------------------- */
+    function renderCancel(t, card) {
+      var button = el("button", "secondary", "Annuler ce virement");
+      button.type = "button";
+      withIcon(button, "close");
+      button.addEventListener("click", async function () {
+        if (!window.confirm(
+          "Annuler définitivement ce virement de " + money(t.amount, t.currency) + " ?"
+        )) return;
+        button.disabled = true;
+        state.busy = true;
+        showMsg(msgEl, "Annulation en cours…", "info");
+        try {
+          var data = await api("/api/client/transfers/" + encodeURIComponent(t.id) + "/cancel", { method: "POST" });
+          showMsg(msgEl, (data && data.message) || "Virement annulé.", "success");
+          state.busy = false;
+          await Promise.all([loadAccounts(), loadTransfers()]);
+        } catch (err) {
+          showMsg(msgEl, cleanError(err), "error");
+          state.busy = false;
+          button.disabled = false;
+        }
+      });
+      return button;
+    }
+
+    function renderTransferCard(t) {
+      var card = el("article", "tr-card is-" + String(t.status || "").toLowerCase());
+      card.setAttribute("data-transfer-id", t.id);
+
+      var head = el("div", "tr-head");
+      var left = el("div");
+      left.appendChild(el("h3", "tr-title", destinationOf(t)));
+      left.appendChild(el("span", statusBadgeClass(t.status), statusLabel(t.status)));
+      head.appendChild(left);
+      head.appendChild(el("div", "tr-amount", money(t.amount, t.currency)));
+      card.appendChild(head);
+
+      var meta = el("p", "tr-meta");
+      meta.appendChild(el("span", null, "Demandé le " + formatDate(t.requestedAt)));
+      meta.appendChild(el("span", null, t.kind === "INTERNAL" ? "Virement interne" : "Virement externe"));
+      if (t.note) meta.appendChild(el("span", null, "Motif : " + t.note));
+      card.appendChild(meta);
+
+      card.appendChild(renderProgress(t));
+
+      var note = renderAdminNote(t);
+      if (note) card.appendChild(note);
+
+      if (t.requirement === "CODE") card.appendChild(renderCodeAsk(t));
+      else if (t.requirement === "DOCUMENT") card.appendChild(renderDocumentAsk(t));
+
+      var foot = el("div", "tr-foot");
+      var footHint = el("span", "hint", footerLabel(t));
+      /* Marqué pour que repaintFooters() ne remplace pas ce message-là. */
+      if (t.status === "BLOCKED") footHint.setAttribute("data-hold", "1");
+      foot.appendChild(footHint);
+      foot.appendChild(renderCancel(t, card));
+      card.appendChild(foot);
+
+      return card;
+    }
+
+    /* ------------------------------------------------------------------
+       Décisions défavorables : le message de l'administrateur doit rester
+       lisible même après la sortie du virement de la liste « en cours ».
+       ------------------------------------------------------------------ */
+    function renderNotices(transfers) {
+      var notices = [];
+      for (var i = 0; i < transfers.length && notices.length < 5; i++) {
+        var t = transfers[i];
+        if (!isSender(t) || !t.decisionNote) continue;
+        if (t.status === "REJECTED" || t.status === "CANCELLED") notices.push(t);
+      }
+
+      noticesEl.textContent = "";
+      noticesTitle.style.display = notices.length ? "" : "none";
+      if (!notices.length) return;
+
+      for (var j = 0; j < notices.length; j++) {
+        var n = notices[j];
+        var card = el("article", "tr-card is-" + String(n.status).toLowerCase());
+
+        var head = el("div", "tr-head");
+        var left = el("div");
+        left.appendChild(el("h3", "tr-title", destinationOf(n)));
+        left.appendChild(el("span", statusBadgeClass(n.status), statusLabel(n.status)));
+        head.appendChild(left);
+        head.appendChild(el("div", "tr-amount", money(n.amount, n.currency)));
+        card.appendChild(head);
+
+        var meta = el("p", "tr-meta");
+        meta.appendChild(el("span", null, "Demandé le " + formatDate(n.requestedAt)));
+        if (n.decidedAt) meta.appendChild(el("span", null, "Décision du " + formatDate(n.decidedAt)));
+        card.appendChild(meta);
+
+        var note = renderAdminNote(n);
+        if (note) card.appendChild(note);
+
+        noticesEl.appendChild(card);
+      }
+    }
+
+    /* ==================================================================
+       Historique
+       ================================================================== */
+
+    function renderHistory(transfers) {
+      historyEl.textContent = "";
+      if (!transfers.length) {
+        historyEl.appendChild(el("div", "empty", "Aucun virement pour le moment."));
+        return;
+      }
+
+      var table = document.createElement("table");
+      var thead = document.createElement("thead");
+      var headRow = document.createElement("tr");
+      var columns = ["Date", "Sens", "Type", "Destination", "Montant", "Avancement", "Statut"];
+      for (var c = 0; c < columns.length; c++) headRow.appendChild(el("th", null, columns[c]));
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+
+      var tbody = document.createElement("tbody");
+      for (var i = 0; i < transfers.length; i++) {
+        var t = transfers[i];
+        var sender = isSender(t);
+        var row = document.createElement("tr");
+        row.appendChild(el("td", null, formatDate(t.requestedAt)));
+        row.appendChild(el("td", null, sender ? "Émis" : "Reçu"));
+        row.appendChild(el("td", null, t.kind === "INTERNAL" ? "Interne" : "Externe"));
+        row.appendChild(el("td", null, sender ? destinationOf(t) : "Vers mon compte"));
+        row.appendChild(el("td", "num", money(t.amount, t.currency)));
+        row.appendChild(el("td", "num", progressOf(t) + " %"));
+        var statusCell = document.createElement("td");
+        statusCell.appendChild(el("span", statusBadgeClass(t.status), statusLabel(t.status)));
+        row.appendChild(statusCell);
+        tbody.appendChild(row);
+      }
+      table.appendChild(tbody);
+      historyEl.appendChild(table);
+    }
+
+    /* ==================================================================
+       Chargement + interrogation périodique
+       ================================================================== */
+
+    /* Empreinte de l'état serveur : tant qu'elle ne bouge pas, on ne repeint
+       pas les cartes — ce qui préserve la saisie en cours et le fichier choisi. */
+    function signatureOf(list) {
+      var parts = [];
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i];
+        parts.push([
+          t.id, t.status, t.progress, t.requirement,
+          t.codeSubmittedAt || "", t.codeVerifiedAt || "",
+          t.documentUploadedAt || "", t.documentVerifiedAt || "",
+          t.documentOriginalName || "", t.decisionNote || ""
+        ].join("~"));
+      }
+      return parts.join("|");
+    }
+
+    function renderActive(list) {
+      activeEl.textContent = "";
+      if (!list.length) {
+        activeEl.appendChild(el("div", "empty", "Aucun virement en cours. Les virements terminés figurent dans l'historique ci-dessous."));
+        return;
+      }
+      for (var i = 0; i < list.length; i++) {
+        try {
+          activeEl.appendChild(renderTransferCard(list[i]));
+        } catch (err) {
+          /* Une carte fautive ne doit pas emporter la page. */
+        }
+      }
+    }
+
+    /* ------------------------------------------------------------------
+       Panne du suivi : ne JAMAIS mentir sur l'état de la page.
+       Tant que le suivi vit, le témoin « Suivi en direct » reste allumé. Dès
+       qu'on abandonne, on l'éteint, on le dit, et on offre une relance — sans
+       quoi le client reste devant une barre figée en croyant qu'elle bouge.
+       ------------------------------------------------------------------ */
+
+    function clearPollLost() {
+      if (msgEl.getAttribute("data-poll-lost") !== "1") return;
+      msgEl.removeAttribute("data-poll-lost");
+      showMsg(msgEl, "", "info");
+    }
+
+    function signalPollLost() {
+      liveFlag.style.display = "none";
+      showMsg(
+        msgEl,
+        "Le suivi en direct est interrompu : la connexion au serveur a échoué. " +
+        "L'avancement affiché ci-dessous peut être dépassé. ",
+        "error"
+      );
+      msgEl.setAttribute("data-poll-lost", "1");
+
+      var retry = el("button", "btn secondary", "Réessayer maintenant");
+      retry.type = "button";
+      retry.style.marginLeft = "8px";
+      retry.addEventListener("click", function () {
+        state.failures = 0;
+        clearPollLost();
+        loadTransfers().catch(function () {});
+      });
+      msgEl.appendChild(retry);
+
+      /* Les cartes ne doivent plus promettre un rafraîchissement automatique. */
+      repaintFooters();
+    }
+
+    /** Comptabilise un échec, espace les tentatives, abandonne en le disant. */
+    function onPollFailure() {
+      state.failures++;
+      if (state.failures > MAX_FAILURES) {
+        stopPoll();
+        signalPollLost();
+        return false;
+      }
+      if (state.hasActive || !state.loadedOnce) schedulePoll();
+      return false;
+    }
+
+    /** Libellé de pied de carte : neutre dès que le suivi est en difficulté. */
+    function footerLabel(t) {
+      if (t.status === "BLOCKED") {
+        return "Traitement suspendu par la banque en attendant votre réponse.";
+      }
+      if (state.failures > MAX_FAILURES) {
+        return "Suivi automatique interrompu : utilisez « Réessayer maintenant » ci-dessus.";
+      }
+      if (state.failures > 0) {
+        return "Le serveur ne répond pas : nouvelle tentative en cours.";
+      }
+      return "Suivi actualisé automatiquement toutes les 3 secondes.";
+    }
+
+    /** Remet à jour les pieds de carte déjà rendus, sans tout reconstruire. */
+    function repaintFooters() {
+      var foots = activeEl.querySelectorAll(".tr-foot .hint");
+      for (var i = 0; i < foots.length; i++) {
+        if (foots[i].getAttribute("data-hold") === "1") continue;
+        foots[i].textContent = footerLabel({ status: "PENDING" });
+      }
+    }
+
+    /**
+     * Recharge la liste des virements.
+     * Ne lève jamais : un appel raté laisse la page en l'état, le tour suivant
+     * réessaiera.
+     */
+    async function loadTransfers() {
+      var transfers;
+      try {
+        transfers = await api("/api/client/transfers");
+      } catch (err) {
+        /* Appel raté : on garde l'affichage précédent ET on réessaie au tour
+           suivant, de plus en plus espacé. Sans ce rappel, un incident réseau
+           isolé tuerait le suivi pour de bon. */
+        return onPollFailure();
+      }
+      if (!Array.isArray(transfers)) {
+        return onPollFailure();
+      }
+      if (state.failures > 0) clearPollLost();
+      state.failures = 0;
+      state.loadedOnce = true;
+
+      /* « En cours » = les virements QUE J'ÉMETS et qui attendent encore une
+         décision. Les virements reçus n'ont pas de dialogue à tenir. */
+      var active = [];
+      for (var i = 0; i < transfers.length; i++) {
+        if (isSender(transfers[i]) && isActiveStatus(transfers[i].status)) active.push(transfers[i]);
+      }
+
+      var signature = signatureOf(active);
+      if (signature !== state.signature || state.signature === null) {
+        if (!state.busy) {
+          renderActive(active);
+          state.signature = signature;
+        }
+      }
+      /* L'historique n'est repeint que s'il a réellement changé : sinon on
+         détruirait le focus clavier de la région défilante toutes les 3 s. */
+      var historySignature = signatureOf(transfers);
+      if (historySignature !== state.historySignature) {
+        renderHistory(transfers);
+        renderNotices(transfers);
+        state.historySignature = historySignature;
+      }
+
+      /* Un virement qui quitte la liste « en cours » a été exécuté, rejeté ou
+         annulé : le solde affiché n'est plus à jour, on le rafraîchit. */
+      if (state.hasActive && active.length < state.activeCount) {
+        loadAccounts().catch(function () {});
+      }
+      state.activeCount = active.length;
+      state.hasActive = active.length > 0;
+      liveFlag.style.display = state.hasActive ? "inline-block" : "none";
+      /* L'interrogation ne vit que tant qu'un virement est en cours. */
+      if (state.hasActive) schedulePoll(); else stopPoll();
+      return state.hasActive;
+    }
+
+    /* --- Boucle d'interrogation --------------------------------------
+       Une SEULE boucle à la fois (pollTimer fait office de verrou), arrêtée
+       quand plus rien n'est en cours, quand l'onglet est masqué, et au
+       déchargement de la page. */
+
+    /* Après un échec, on espace : 3 s → 6 s → 12 s → 24 s. Marteler un serveur
+       en difficulté ne le fait pas répondre plus vite. */
+    function pollDelay() {
+      if (state.failures <= 0) return POLL_MS;
+      return POLL_MS * Math.pow(2, Math.min(state.failures, 3));
+    }
+
+    function schedulePoll() {
+      if (pollTimer !== null) return;
+      if (document.hidden) return;
+      pollTimer = window.setTimeout(pollTick, pollDelay());
+    }
+
+    function stopPoll() {
+      if (pollTimer !== null) {
+        window.clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    async function pollTick() {
+      pollTimer = null;
+      if (document.hidden) return;
+      /* loadTransfers replanifie elle-même s'il reste des virements en cours. */
+      try {
+        await loadTransfers();
+      } catch (err) {
+        schedulePoll(); // un incident isolé ne doit pas tuer le suivi
+      }
+    }
+
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        stopPoll();
+      } else {
+        loadTransfers().catch(function () {});
+      }
+    });
+    window.addEventListener("pagehide", stopPoll);
+    window.addEventListener("beforeunload", stopPoll);
+
+    /* ==================================================================
+       Création d'un virement
+       ================================================================== */
+
+    amountInput.addEventListener("input", function () {
+      var account = selectedAccount();
+      if (!account) return;
+      var value = Number(amountInput.value);
+      if (isFinite(value) && value > 0 && value > Number(account.balance)) {
+        showMsg(msgEl, "Solde insuffisant : ce compte dispose de " + money(account.balance, account.currency) + ".", "error");
+      } else if (msgEl.className.indexOf("error") !== -1) {
+        showMsg(msgEl, "", "info");
+      }
+    });
+
+    accountSelect.addEventListener("change", function () {
+      refreshBalanceHint();
+      showMsg(msgEl, "", "info");
+    });
+
+    formEl.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      showMsg(msgEl, "", "info");
+
+      var account = selectedAccount();
+      if (!account) {
+        showMsg(msgEl, "Aucun compte à débiter.", "error");
+        return;
+      }
+      if (account.status !== "ACTIVE") {
+        showMsg(msgEl, "Ce compte est bloqué : aucun virement ne peut en partir.", "error");
+        return;
+      }
+
+      var beneficiaryId = beneficiarySelect.value;
+      var option = beneficiarySelect.options[beneficiarySelect.selectedIndex];
+      if (!beneficiaryId || (option && option.disabled)) {
+        showMsg(msgEl, "Choisissez un bénéficiaire utilisable. Un bénéficiaire ajouté récemment est gelé 24 h par sécurité.", "error");
+        return;
+      }
+
+      var amount = Number(amountInput.value);
+      if (!isFinite(amount) || amount <= 0) {
+        showMsg(msgEl, "Indiquez un montant strictement positif.", "error");
+        amountInput.focus();
+        return;
+      }
+      /* Le serveur refuse au-delà de 2 décimales : on le dit tout de suite. */
+      var raw = String(amountInput.value).trim().replace(",", ".");
+      var dot = raw.indexOf(".");
+      if (dot !== -1 && raw.length - dot - 1 > 2) {
+        showMsg(msgEl, "Le montant ne peut pas avoir plus de 2 décimales.", "error");
+        amountInput.focus();
+        return;
+      }
+      /* Vérification du solde AVANT l'envoi : message immédiat, sans aller-retour. */
+      if (amount > Number(account.balance)) {
+        showMsg(msgEl, "Solde insuffisant : ce compte dispose de " + money(account.balance, account.currency) + ".", "error");
+        amountInput.focus();
+        return;
+      }
+
+      var noteValue = document.getElementById("note").value.trim();
+      var body = {
+        beneficiaryId: beneficiaryId,
+        fromAccountId: account.id,
+        amount: Math.round(amount * 100) / 100
+      };
+      if (noteValue) body.note = noteValue;
+
+      submitBtn.disabled = true;
+      state.busy = true;
+      try {
+        await api("/api/client/transfers", { method: "POST", body: body });
+        showMsg(msgEl, "Demande de virement envoyée. Suivez son avancement ci-dessous.", "success");
+        amountInput.value = "";
+        document.getElementById("note").value = "";
+        state.busy = false;
+        state.signature = null; // force le repeint : une carte apparaît
+        await Promise.all([loadAccounts(), loadTransfers()]);
+      } catch (err) {
+        showMsg(msgEl, cleanError(err), "error");
+        state.busy = false;
+      } finally {
+        refreshSubmitState();
+      }
+    });
+
+    /* ==================================================================
+       Démarrage
+       ================================================================== */
+
+    (async function start() {
+      try {
+        await loadAccounts();
+      } catch (err) { /* déjà signalé */ }
+      try {
+        await loadBeneficiaries();
+      } catch (err) { /* déjà signalé */ }
+      try {
+        await loadTransfers();
+      } catch (err) { /* la page reste utilisable */ }
+    })();
+  </script>
+</body>
+</html>

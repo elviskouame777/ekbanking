@@ -1,0 +1,380 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  REJECTED
+  SUSPENDED
+}
+
+enum AdminRole {
+  SUPERADMIN
+  ADMIN
+}
+
+enum AccountType {
+  CHECKING
+  SAVINGS
+}
+
+enum AccountStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum LedgerEntryType {
+  DEBIT
+  CREDIT
+}
+
+enum TransferKind {
+  INTERNAL
+  EXTERNAL
+}
+
+enum TransferStatus {
+  PENDING
+  COMPLETED
+  REJECTED
+  BLOCKED // « mis en attente » par l'admin, avec message explicatif
+  CANCELLED
+}
+
+/// Pièce que l'admin réclame au client avant de continuer à valider les étapes.
+enum TransferRequirement {
+  NONE
+  CODE
+  DOCUMENT
+}
+
+/// Un nouveau bénéficiaire est gelé 24 h, sauf déblocage anticipé par l'admin.
+enum BeneficiaryStatus {
+  COOLDOWN
+  ACTIVE
+  BLOCKED
+}
+
+enum CardStatus {
+  PENDING
+  ACTIVE
+  BLOCKED
+  REJECTED
+}
+
+enum ActorType {
+  ADMIN
+  SYSTEM
+}
+
+model User {
+  id String @id @default(uuid())
+  /// Toujours stocké en minuscules. La contrainte @unique de Postgres est sensible
+  /// à la casse : un index unique supplémentaire sur lower(email) est posé en SQL
+  /// brut par la migration 20260806160000 (Prisma ne sait pas déclarer un index
+  /// d'expression). Les deux se complètent, ne retirer ni l'un ni l'autre.
+  email        String     @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  phone        String?
+  status       UserStatus @default(PENDING)
+  /// Génération de session. Incrémentée à chaque changement de mot de passe :
+  /// tout jeton émis avant porte une valeur périmée et est refusé (lib/auth.ts).
+  /// Sans cela, changer son mot de passe ne chassait pas un intrus déjà connecté.
+  tokenVersion Int        @default(0)
+  createdAt    DateTime   @default(now())
+  decidedAt    DateTime?
+  decidedById  String?
+  decidedBy    AdminUser? @relation(fields: [decidedById], references: [id])
+
+  accounts      Account[]
+  beneficiaries Beneficiary[]
+  notifications Notification[]
+
+  @@index([status])
+}
+
+/// Message de la banque au client, consultable dans son espace.
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Repère technique : ACCOUNT_CREATED, DOCUMENT_DOWNLOADED, TRANSFER_STATUS, CARD_STATUS…
+  type      String
+  title     String
+  body      String
+  /// Lien interne éventuel vers la page concernée (ex. /app/cards.html).
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+}
+
+/// Carnet de bénéficiaires du client. Un bénéficiaire fraîchement ajouté est
+/// inutilisable pendant 24 h (usableAt), sauf déblocage anticipé par l'admin.
+model Beneficiary {
+  id            String            @id @default(uuid())
+  userId        String
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label         String
+  kind          TransferKind
+  /// Virement interne : numéro de compte EKBANKING du destinataire.
+  accountNumber String?
+  /// Virement externe : coordonnées libres du bénéficiaire.
+  iban          String?
+  bankName      String?
+  status        BeneficiaryStatus @default(COOLDOWN)
+  createdAt     DateTime          @default(now())
+  /// Instant à partir duquel le bénéficiaire devient utilisable (création + 24 h).
+  usableAt      DateTime
+  approvedAt    DateTime?
+  approvedById  String?
+  approvedBy    AdminUser?        @relation(fields: [approvedById], references: [id])
+
+  transfers Transfer[]
+
+  @@index([userId, status])
+}
+
+model AdminUser {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  role         AdminRole @default(ADMIN)
+  createdAt    DateTime  @default(now())
+
+  decidedUsers     User[]
+  decidedTransfers Transfer[]
+  decidedCards     Card[]
+  auditLogs        AuditLog[]
+  siteSettings     SiteSetting[]
+  mediaAssets      MediaAsset[]
+  approvedBeneficiaries Beneficiary[]
+}
+
+model Account {
+  id            String        @id @default(uuid())
+  accountNumber String        @unique
+  /// IBAN attribué par l'admin (généré avec une clé mod-97 valide, ou saisi à la main).
+  iban          String?       @unique
+  userId        String
+  user          User          @relation(fields: [userId], references: [id])
+  type          AccountType   @default(CHECKING)
+  currency      String        @default("XOF")
+  balance       Decimal       @default(0) @db.Decimal(18, 2)
+  status        AccountStatus @default(ACTIVE)
+  createdAt     DateTime      @default(now())
+
+  ledgerEntries    LedgerEntry[]
+  outgoingTransfers Transfer[]  @relation("FromAccount")
+  incomingTransfers Transfer[]  @relation("ToAccount")
+  cards            Card[]
+
+  @@index([userId])
+  @@index([iban])
+}
+
+model LedgerEntry {
+  id          String          @id @default(uuid())
+  accountId   String
+  account     Account         @relation(fields: [accountId], references: [id])
+  transferId  String?
+  transfer    Transfer?       @relation(fields: [transferId], references: [id])
+  type        LedgerEntryType
+  amount      Decimal         @db.Decimal(18, 2)
+  balanceAfter Decimal        @db.Decimal(18, 2)
+  note        String?
+  createdAt   DateTime        @default(now())
+
+  @@index([accountId])
+  @@index([transferId])
+}
+
+model Transfer {
+  id                String         @id @default(uuid())
+  kind              TransferKind
+  fromAccountId     String?
+  fromAccount       Account?       @relation("FromAccount", fields: [fromAccountId], references: [id])
+  toAccountId       String?
+  toAccount         Account?       @relation("ToAccount", fields: [toAccountId], references: [id])
+  beneficiaryName   String?
+  beneficiaryIban   String?
+  amount            Decimal        @db.Decimal(18, 2)
+  currency          String         @default("XOF")
+  note              String?
+  status            TransferStatus @default(PENDING)
+  requestedAt       DateTime       @default(now())
+  decidedAt         DateTime?
+  decidedById       String?
+  decidedBy         AdminUser?     @relation(fields: [decidedById], references: [id])
+  decisionNote      String?
+
+  /// Bénéficiaire choisi dans le carnet du client (null pour les virements historiques).
+  beneficiaryId String?
+  beneficiary   Beneficiary? @relation(fields: [beneficiaryId], references: [id])
+
+  /// Avancement de la validation : 10 à la création, puis 25 / 50 / 75 / 100.
+  /// À 100 le virement est exécuté et passe en COMPLETED.
+  progress Int @default(10)
+
+  /// Pièce réclamée par l'admin avant de pouvoir continuer à valider.
+  requirement TransferRequirement @default(NONE)
+
+  /// Code de validation à 6 caractères généré par l'admin, puis saisi par le client.
+  validationCode   String?
+  codeRequestedAt  DateTime?
+  codeSubmitted    String?
+  codeSubmittedAt  DateTime?
+  codeVerifiedAt   DateTime?
+
+  /// Justificatif : stocké HORS du dossier public, servi par route authentifiée.
+  documentRequestedAt  DateTime?
+  documentPath         String?
+  documentOriginalName String?
+  documentMimeType     String?
+  documentUploadedAt   DateTime?
+  documentVerifiedAt   DateTime?
+
+  cancelledAt DateTime?
+  completedAt DateTime?
+
+  ledgerEntries LedgerEntry[]
+
+  @@index([status])
+  @@index([fromAccountId])
+  @@index([toAccountId])
+  @@index([beneficiaryId])
+}
+
+model Card {
+  id             String     @id @default(uuid())
+  accountId      String
+  account        Account    @relation(fields: [accountId], references: [id])
+  last4          String?
+  /// Numéro complet et CVV, chiffrés au repos (AES-256-GCM).
+  /// Réversibles — contrairement aux empreintes d'origine — parce que le
+  /// titulaire doit pouvoir consulter sa carte depuis son espace client.
+  panEncrypted   String?
+  cvvEncrypted   String?
+  /// Nom gravé sur la carte (par défaut « PRÉNOM NOM » du titulaire).
+  holderName     String?
+  expiryMonth    Int?
+  expiryYear     Int?
+  status         CardStatus @default(PENDING)
+  requestedAt    DateTime   @default(now())
+  decidedAt      DateTime?
+  decidedById    String?
+  decidedBy      AdminUser? @relation(fields: [decidedById], references: [id])
+  decisionNote   String?
+
+  @@index([accountId])
+}
+
+model AuditLog {
+  id         String    @id @default(uuid())
+  actorType  ActorType
+  actorId    String?
+  actor      AdminUser? @relation(fields: [actorId], references: [id])
+  action     String
+  entityType String
+  entityId   String
+  meta       Json?
+  createdAt  DateTime  @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Configuration du site (éditable depuis l'admin → « Site web »)
+// ─────────────────────────────────────────────────────────────
+
+/// Ligne unique (id = "singleton") portant l'identité de la banque.
+/// Le nom affiché est brandPrefix + brandSuffix : la 1re partie est rendue
+/// en vert foncé, la 2e en vert clair (rendu « EK|BANKING »).
+model SiteSetting {
+  id          String @id @default("singleton")
+  brandPrefix String @default("EK")
+  brandSuffix String @default("BANKING")
+  tagline     String @default("La banque en ligne à validation manuelle")
+
+  logoUrl     String?
+  cardLogoUrl String?
+  faviconUrl  String?
+
+  /// Devise appliquée aux comptes créés ensuite. Ne convertit JAMAIS
+  /// rétroactivement les comptes existants (ce serait falsifier des soldes).
+  defaultCurrency String @default("EUR")
+  /// Code pays ISO utilisé pour fabriquer les IBAN (clé mod-97 valide).
+  ibanCountry     String @default("FR")
+  /// Préfixe des numéros de compte (« EK » → EK1234567890). Modifiable par l'admin,
+  /// mais appliqué aux comptes créés ENSUITE : renuméroter l'existant casserait les
+  /// bénéficiaires enregistrés et les notes du registre qui citent ces numéros.
+  accountPrefix   String @default("EK")
+
+  heroTitle    String @default("Une banque simple, où chaque opération est vérifiée par une personne réelle.")
+  heroSubtitle String @default("Comptes, virements et cartes virtuelles avec une validation manuelle systématique — rien ne bouge sans un contrôle humain.")
+
+  footerText  String @default("Plateforme de gestion de comptes à validation manuelle.")
+  legalNotice String @default("Cette plateforme n'est pas connectée aux réseaux bancaires réels (pas de SWIFT, pas d'émission de carte Visa/Mastercard). Toute demande d'inscription, de virement ou de carte est examinée et validée par un administrateur.")
+
+  contactEmail   String?
+  contactPhone   String?
+  contactAddress String?
+
+  updatedAt   DateTime   @updatedAt
+  updatedById String?
+  updatedBy   AdminUser? @relation(fields: [updatedById], references: [id])
+}
+
+/// Diapositives du carrousel d'accueil.
+model HeroSlide {
+  id       String  @id @default(uuid())
+  imageUrl String?
+  eyebrow  String?
+  title    String
+  subtitle String?
+  ctaLabel String?
+  ctaHref  String?
+  position Int     @default(0)
+  active   Boolean @default(true)
+
+  @@index([active, position])
+}
+
+/// Images des bandes défilantes de la vitrine (section = bloc de destination).
+model SiteImage {
+  id       String  @id @default(uuid())
+  section  String  @default("gallery")
+  imageUrl String
+  alt      String  @default("")
+  caption  String?
+  position Int     @default(0)
+  active   Boolean @default(true)
+
+  @@index([section, active, position])
+}
+
+/// Fichiers téléversés depuis l'admin (médiathèque).
+model MediaAsset {
+  id           String     @id @default(uuid())
+  filename     String
+  url          String     @unique
+  mimeType     String
+  sizeBytes    Int
+  uploadedAt   DateTime   @default(now())
+  uploadedById String?
+  uploadedBy   AdminUser? @relation(fields: [uploadedById], references: [id])
+
+  @@index([uploadedAt])
+}

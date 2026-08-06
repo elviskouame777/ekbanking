@@ -1,0 +1,107 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# EKBANKING — Blueprint Render
+#
+# Un SEUL service web : le backend Fastify sert l'API *et* les trois frontends
+# statiques (public-site/ → /, client-app/ → /app/, admin-panel/ → /admin/).
+# Il n'y a donc rien à déployer séparément — pas de "static site" Render.
+#
+# Guide pas à pas : voir DEPLOIEMENT-RENDER.md à la racine du dépôt.
+#
+# ⚠️ POINTS À NE PAS OUBLIER
+#   1. Le disque de Render est ÉPHÉMÈRE. Sans le disque persistant déclaré plus
+#      bas ET sans STORAGE_DIR=/var/data, les logos du site et TOUS les
+#      justificatifs des clients disparaissent à chaque déploiement.
+#   2. Un service qui porte un disque persistant ne peut PAS être répliqué :
+#      numInstances reste à 1, la mise à l'échelle horizontale est impossible.
+#   3. Un disque persistant n'existe PAS sur le plan gratuit : le service web est
+#      donc en "starter" (payant). Sur le plan gratuit, le service s'endort après
+#      ~15 min sans trafic et la requête suivante met 30 s à 1 min à répondre —
+#      en plus d'y perdre le disque. Voir DEPLOIEMENT-RENDER.md § « Coût ».
+# ──────────────────────────────────────────────────────────────────────────────
+
+databases:
+  - name: ekbanking-db
+    databaseName: ekbanking
+    user: ekbanking
+    # Passer à "basic-256mb" (ou plus) pour une base qui n'expire pas.
+    # ⚠️ Une base "free" est SUPPRIMÉE par Render au bout de 30 jours.
+    plan: free
+    postgresMajorVersion: "16"
+    # ⚠️ OBLIGATOIRE, et IDENTIQUE à la région du service web ci-dessous.
+    # Sans cette clé, Render crée la base à "oregon" (valeur par défaut) alors que
+    # le service est à Francfort : l'URL de connexion INTERNE injectée par
+    # fromDatabase n'est alors pas résolvable, `prisma migrate deploy` échoue en
+    # P1001 au démarrage et le service ne se lance jamais.
+    region: frankfurt
+
+services:
+  - type: web
+    name: ekbanking
+    runtime: node
+    # "starter" et non "free" : le plan gratuit n'accepte AUCUN disque persistant.
+    # Avec "free", Render refuse le Blueprint (ou ignore le disque) et les
+    # justificatifs des clients repartent à zéro à chaque déploiement.
+    plan: starter
+    region: frankfurt
+    # Le disque interdit toute réplication : une seule instance, c'est voulu.
+    numInstances: 1
+
+    # Installation (devDependencies incluses : le build a besoin de typescript
+    # et de la CLI prisma, que NODE_ENV=production ferait sauter), génération du
+    # client Prisma, puis compilation TypeScript vers backend/dist/.
+    buildCommand: cd backend && npm ci --include=dev && npm run build
+
+    # Migrations d'abord (migrate deploy : non interactif, seul mode utilisable
+    # en CI — JAMAIS migrate dev), puis création idempotente de l'admin initial
+    # et des contenus par défaut, puis lancement du serveur compilé.
+    startCommand: cd backend && npm run start:prod
+
+    healthCheckPath: /health
+
+    envVars:
+      # Fournie automatiquement par Render depuis la base déclarée ci-dessus.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ekbanking-db
+          property: connectionString
+
+      # Point de montage du disque persistant. Sans cette variable, le code
+      # retomberait sur les dossiers du dépôt — donc sur du stockage éphémère.
+      - key: STORAGE_DIR
+        value: /var/data
+
+      - key: NODE_ENV
+        value: production
+
+      # Render impose le port par sa propre variable PORT ; on le fixe
+      # explicitement pour que le serveur écoute bien là où le routeur attend.
+      - key: PORT
+        value: 10000
+
+      # Secrets générés par Render à la création du Blueprint, puis figés.
+      # Ne jamais les régénérer sur un service en production :
+      #   - changer JWT_SECRET déconnecte tout le monde ;
+      #   - changer CARD_ENCRYPTION_KEY rend ILLISIBLES les numéros de carte
+      #     déjà chiffrés en base.
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CARD_ENCRYPTION_KEY
+        generateValue: true
+
+      # Administrateur initial, créé au premier démarrage par le seed.
+      # sync: false ⇒ Render demande la valeur dans l'interface au déploiement.
+      # ⚠️ Choisir un mot de passe fort et le changer après la première connexion.
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
+      - key: SEED_ADMIN_NAME
+        value: Administrateur EKBANKING
+
+    # Disque persistant : survit aux déploiements et aux redémarrages.
+    # L'application y crée elle-même /var/data/uploads (médias publics du site)
+    # et /var/data/private-uploads (justificatifs clients, jamais servis en statique).
+    disk:
+      name: ekbanking-data
+      mountPath: /var/data
+      sizeGB: 1

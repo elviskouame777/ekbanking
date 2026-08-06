@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bénéficiaires — Admin EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+<style>
+  /* Colonnes bavardes : elles se replient au lieu d'étirer le tableau. */
+  #beneficiaries td.coord-cell { max-width: 210px; white-space: normal; word-break: break-all; }
+  #beneficiaries td.client-cell { max-width: 190px; white-space: normal; }
+</style>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="section-title" style="margin-top:0;align-items:center;">
+      <div>
+        <h1>Bénéficiaires</h1>
+        <p class="hint" style="margin-bottom:0;">Tout bénéficiaire ajouté par un client est gelé 24 h. Vous pouvez le rendre utilisable immédiatement, ou le bloquer définitivement.</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:var(--ek-sp-3);flex-wrap:wrap;">
+        <label for="status-filter" style="margin:0;white-space:nowrap;">Statut</label>
+        <select id="status-filter" style="width:auto;min-width:210px;">
+          <option value="COOLDOWN" selected>Gelés (24 h)</option>
+          <option value="ACTIVE">Débloqués</option>
+          <option value="BLOCKED">Bloqués</option>
+          <option value="">Tous les statuts</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+    <div id="beneficiaries" class="card" tabindex="0" role="region" aria-label="Carnets de bénéficiaires des clients"></div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    requireAuth();
+    renderNav("beneficiaries.html");
+
+    const msgEl = document.getElementById("msg");
+    const listEl = document.getElementById("beneficiaries");
+    const filterEl = document.getElementById("status-filter");
+
+    const STATUS_LABEL = {
+      COOLDOWN: "Gelé 24 h",
+      ACTIVE: "Débloqué",
+      BLOCKED: "Bloqué",
+    };
+
+    function statusLabel(s) { return STATUS_LABEL[s] || s; }
+
+    /* Le socle ne connaît pas « cooldown » : on réutilise ses états existants. */
+    const STATUS_CLASS = { COOLDOWN: "pending", ACTIVE: "active", BLOCKED: "blocked" };
+    function statusClass(s) { return STATUS_CLASS[s] || ""; }
+
+    /** Fabrique un élément : tout texte passe par textContent, jamais par innerHTML. */
+    function make(tag, options) {
+      const node = document.createElement(tag);
+      const o = options || {};
+      if (o.class) node.className = o.class;
+      if (o.text !== undefined && o.text !== null) node.textContent = String(o.text);
+      if (o.style) node.setAttribute("style", o.style);
+      if (o.attrs) for (const key in o.attrs) node.setAttribute(key, o.attrs[key]);
+      if (o.children) o.children.forEach((c) => { if (c) node.appendChild(c); });
+      return node;
+    }
+
+    /** Délai restant avant utilisation, en clair. */
+    function delayLabel(b) {
+      if (b.status === "BLOCKED") return "Jamais : bénéficiaire bloqué.";
+      if (b.status === "ACTIVE") return "Utilisable immédiatement.";
+      const ms = Number(b.disponibleDans) || 0;
+      if (ms <= 0) return "Le gel est écoulé : utilisable.";
+      const heures = Math.floor(ms / 3600000);
+      const minutes = Math.ceil((ms % 3600000) / 60000);
+      return "Utilisable dans " + heures + " h " + minutes + " min (le " + formatDate(b.usableAt) + ").";
+    }
+
+    function clientCell(b) {
+      const td = make("td", { class: "client-cell" });
+      const u = b.user;
+      td.appendChild(make("strong", { text: u ? u.firstName + " " + u.lastName : "—" }));
+      if (u) {
+        td.appendChild(make("div", { class: "hint", style: "margin-top:2px;", text: u.email }));
+        td.appendChild(make("a", {
+          class: "hint",
+          text: "Voir la fiche",
+          attrs: { href: "client.html?id=" + encodeURIComponent(b.userId) },
+        }));
+      }
+      return td;
+    }
+
+    function coordCell(b) {
+      const td = make("td", { class: "coord-cell" });
+      if (b.kind === "INTERNAL") {
+        td.appendChild(make("code", { text: b.accountNumber || "—" }));
+        td.appendChild(make("div", { class: "hint", style: "margin-top:2px;", text: "Compte EKBANKING" }));
+      } else {
+        td.appendChild(make("code", { text: b.iban || "—" }));
+        td.appendChild(make("div", {
+          class: "hint",
+          style: "margin-top:2px;",
+          text: b.bankName ? "Banque externe · " + b.bankName : "Banque externe",
+        }));
+      }
+      return td;
+    }
+
+    function buildRow(b) {
+      const tr = make("tr");
+
+      tr.appendChild(clientCell(b));
+
+      const labelTd = make("td");
+      labelTd.appendChild(make("strong", { text: b.label }));
+      labelTd.appendChild(make("div", {
+        class: "hint",
+        style: "margin-top:2px;",
+        text: b.kind === "INTERNAL" ? "Interne" : "Externe",
+      }));
+      tr.appendChild(labelTd);
+
+      tr.appendChild(coordCell(b));
+      tr.appendChild(make("td", { text: formatDate(b.createdAt) }));
+
+      const statusTd = make("td");
+      statusTd.appendChild(make("span", {
+        class: "badge " + statusClass(b.status),
+        text: statusLabel(b.status),
+      }));
+      statusTd.appendChild(make("div", { class: "hint", text: delayLabel(b) }));
+      tr.appendChild(statusTd);
+
+      const actionsTd = make("td", { class: "actions" });
+      if (b.status !== "ACTIVE") {
+        actionsTd.appendChild(make("button", {
+          class: "success",
+          text: "Débloquer immédiatement",
+          attrs: { "data-approve": b.id },
+        }));
+      }
+      if (b.status !== "BLOCKED") {
+        actionsTd.appendChild(make("button", {
+          class: "danger",
+          text: "Bloquer",
+          attrs: { "data-block": b.id },
+        }));
+      }
+      tr.appendChild(actionsTd);
+
+      return tr;
+    }
+
+    function buildTable(list) {
+      const table = make("table");
+      const headRow = make("tr");
+      ["Client", "Libellé", "Coordonnées", "Ajouté le", "Statut"].forEach((label) =>
+        headRow.appendChild(make("th", { text: label })));
+
+      const actionsTh = make("th", { class: "col-actions" });
+      actionsTh.appendChild(make("span", { class: "visually-hidden", text: "Actions" }));
+      headRow.appendChild(actionsTh);
+
+      table.appendChild(make("thead", { children: [headRow] }));
+      const tbody = make("tbody");
+      list.forEach((b) => tbody.appendChild(buildRow(b)));
+      table.appendChild(tbody);
+      return table;
+    }
+
+    /** Câble une action : POST, puis rechargement de la liste. */
+    function wireAction(attribute, request) {
+      listEl.querySelectorAll("[" + attribute + "]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.getAttribute(attribute);
+          btn.disabled = true;
+          try {
+            await api("/api/admin/beneficiaries/" + encodeURIComponent(id) + request.path, { method: "POST" });
+            showMsg(msgEl, request.done, "success");
+            load();
+          } catch (e) {
+            btn.disabled = false;
+            showMsg(msgEl, e.message || "Action impossible.", "error");
+          }
+        });
+      });
+    }
+
+    async function load() {
+      const status = filterEl.value;
+      let list;
+      try {
+        list = await api("/api/admin/beneficiaries" + (status ? "?status=" + encodeURIComponent(status) : ""));
+      } catch (e) {
+        listEl.replaceChildren(make("div", {
+          class: "empty",
+          text: "Carnets de bénéficiaires indisponibles pour le moment.",
+        }));
+        showMsg(msgEl, e.message || "Chargement impossible.", "error");
+        return;
+      }
+
+      if (!Array.isArray(list) || !list.length) {
+        listEl.replaceChildren(make("div", { class: "empty", text: "Aucun bénéficiaire ne correspond à ce filtre." }));
+        return;
+      }
+
+      listEl.replaceChildren(buildTable(list));
+
+      wireAction("data-approve", { path: "/approve", done: "Bénéficiaire débloqué : il est utilisable immédiatement." });
+      wireAction("data-block", { path: "/block", done: "Bénéficiaire bloqué : plus aucun virement ne peut le viser." });
+    }
+
+    filterEl.addEventListener("change", () => { showMsg(msgEl, "", "info"); load(); });
+    load();
+  </script>
+</body>
+</html>

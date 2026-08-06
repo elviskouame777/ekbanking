@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Composition abstraite : voûte concentrique crème et menthe sur fond vert forêt">
+  <defs>
+    <linearGradient id="ek-h3-bg" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#1B302E"/>
+      <stop offset="0.6" stop-color="#213A38"/>
+      <stop offset="1" stop-color="#162928"/>
+    </linearGradient>
+    <linearGradient id="ek-h3-dome" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#F0EDDE" stop-opacity="0.30"/>
+      <stop offset="0.65" stop-color="#5CA785" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#5CA785" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="ek-h3-core" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#F0EDDE"/>
+      <stop offset="0.55" stop-color="#9CCCB2"/>
+      <stop offset="1" stop-color="#5CA785"/>
+    </linearGradient>
+    <linearGradient id="ek-h3-veil" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#08110F" stop-opacity="0.94"/>
+      <stop offset="0.32" stop-color="#08110F" stop-opacity="0.70"/>
+      <stop offset="0.60" stop-color="#08110F" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#08110F" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="ek-h3-frame">
+      <rect x="0" y="0" width="1600" height="900"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#ek-h3-frame)">
+    <rect width="1600" height="900" fill="url(#ek-h3-bg)"/>
+
+    <!-- obliques fines, structure de fond -->
+    <g stroke="#5CA785" stroke-opacity="0.13" stroke-width="1">
+      <line x1="240"  y1="900" x2="1000" y2="0"/>
+      <line x1="420"  y1="900" x2="1180" y2="0"/>
+      <line x1="600"  y1="900" x2="1360" y2="0"/>
+      <line x1="780"  y1="900" x2="1540" y2="0"/>
+      <line x1="960"  y1="900" x2="1720" y2="0"/>
+      <line x1="1140" y1="900" x2="1900" y2="0"/>
+    </g>
+
+    <!-- voûte : demi-disques concentriques -->
+    <g transform="translate(1140 862)">
+      <circle r="620" fill="url(#ek-h3-dome)"/>
+      <circle r="620" fill="none" stroke="#F0EDDE" stroke-opacity="0.22" stroke-width="1"/>
+      <circle r="500" fill="none" stroke="#5CA785" stroke-opacity="0.55" stroke-width="2"/>
+      <circle r="410" fill="none" stroke="#F0EDDE" stroke-opacity="0.18" stroke-width="1" stroke-dasharray="2 12"/>
+      <circle r="330" fill="#5CA785" fill-opacity="0.16"/>
+      <circle r="330" fill="none" stroke="#F0EDDE" stroke-opacity="0.30" stroke-width="1"/>
+      <circle r="240" fill="none" stroke="#F1D600" stroke-opacity="0.55" stroke-width="1.5"/>
+      <circle r="150" fill="url(#ek-h3-core)" fill-opacity="0.92"/>
+    </g>
+
+    <!-- coin crème en haut à droite -->
+    <path d="M 1600 0 L 1600 210 L 1330 0 Z" fill="#F0EDDE" opacity="0.12"/>
+    <path d="M 1600 0 L 1600 108 L 1462 0 Z" fill="#5CA785" opacity="0.30"/>
+
+    <!-- ligne d'horizon -->
+    <rect x="0" y="862" width="1600" height="1.5" fill="#F0EDDE" opacity="0.20"/>
+
+    <!-- voile de lisibilité côté gauche -->
+    <rect width="1600" height="900" fill="url(#ek-h3-veil)"/>
+
+    <!-- accent or, repère du titre -->
+    <rect x="150" y="378" width="4" height="144" fill="#F1D600" opacity="0.9"/>
+  </g>
+</svg>

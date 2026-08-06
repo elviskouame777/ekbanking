@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Composition abstraite : jalons alignés sur un axe et barres croissantes, évoquant l'historique">
+  <defs>
+    <linearGradient id="ek-s5-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#213A38"/>
+      <stop offset="1" stop-color="#172A29"/>
+    </linearGradient>
+    <linearGradient id="ek-s5-bar" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#5CA785" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#F0EDDE" stop-opacity="0.85"/>
+    </linearGradient>
+    <clipPath id="ek-s5-frame"><rect x="0" y="0" width="800" height="600"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#ek-s5-frame)">
+    <rect width="800" height="600" fill="url(#ek-s5-bg)"/>
+
+    <!-- graduations -->
+    <g stroke="#5CA785" stroke-opacity="0.14" stroke-width="1">
+      <line x1="80" y1="140" x2="720" y2="140"/>
+      <line x1="80" y1="230" x2="720" y2="230"/>
+      <line x1="80" y1="320" x2="720" y2="320"/>
+      <line x1="80" y1="410" x2="720" y2="410"/>
+    </g>
+
+    <!-- barres croissantes -->
+    <g fill="url(#ek-s5-bar)">
+      <rect x="112" y="392" width="34" height="108" rx="17"/>
+      <rect x="188" y="330" width="34" height="170" rx="17"/>
+      <rect x="264" y="358" width="34" height="142" rx="17"/>
+      <rect x="340" y="256" width="34" height="244" rx="17"/>
+      <rect x="416" y="292" width="34" height="208" rx="17"/>
+      <rect x="492" y="188" width="34" height="312" rx="17"/>
+      <rect x="568" y="228" width="34" height="272" rx="17"/>
+      <rect x="644" y="146" width="34" height="354" rx="17"/>
+    </g>
+
+    <!-- ligne de jalons -->
+    <path d="M 129 392 L 205 330 L 281 358 L 357 256 L 433 292 L 509 188 L 585 228 L 661 146"
+          fill="none" stroke="#F1D600" stroke-opacity="0.75" stroke-width="1.5" stroke-dasharray="4 8"/>
+    <g fill="#F1D600">
+      <circle cx="129" cy="392" r="5"/>
+      <circle cx="281" cy="358" r="5"/>
+      <circle cx="433" cy="292" r="5"/>
+      <circle cx="585" cy="228" r="5"/>
+    </g>
+    <g fill="#F0EDDE">
+      <circle cx="205" cy="330" r="5"/>
+      <circle cx="357" cy="256" r="5"/>
+      <circle cx="509" cy="188" r="5"/>
+      <circle cx="661" cy="146" r="7"/>
+    </g>
+
+    <!-- axe -->
+    <rect x="80" y="500" width="640" height="1.5" fill="#F0EDDE" opacity="0.35"/>
+    <rect x="80" y="500" width="160" height="3" fill="#5CA785" opacity="0.9"/>
+
+    <!-- coin crème -->
+    <path d="M 800 0 L 800 130 L 630 0 Z" fill="#F0EDDE" opacity="0.10"/>
+  </g>
+</svg>

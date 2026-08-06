@@ -1,0 +1,1400 @@
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap');
+
+/* ==========================================================================
+   EKBANKING — DESIGN SYSTEM DÉFINITIF
+   --------------------------------------------------------------------------
+   Langage visuel Saham Bank : thème CLAIR, vert forêt + crème, Montserrat,
+   titres légers, boutons pilule, cartes à plat, sections alternées blanc/crème.
+
+   Fichier AUTONOME : seule dépendance externe = la police Google Fonts.
+   Sert les 3 frontends : /  (vitrine)  ·  /app/  (client)  ·  /admin/ (admin).
+
+   DISTINCTION CLIENT / ADMIN
+   La seule différence est la topbar : blanche côté client, vert forêt plein
+   côté admin. Elle est déclenchée par `<body class="admin">` — et, en filet de
+   sécurité, par la présence du `<small>ADMIN</small>` dans la marque
+   (`.topbar:has(.brand small)`), présent uniquement dans admin-panel/.
+
+   CÂBLAGE HTML ATTENDU (à faire par les agents de conversion)
+   1. Les 11 pages d'app remplacent leur <link href="style.css"> par
+      <link rel="stylesheet" href="/shared/theme.css">
+   2. public-site/index.html SUPPRIME son bloc <style> (l.7-47, thème sombre)
+      et charge <link rel="stylesheet" href="/shared/theme.css">
+   3. Les 6 pages de admin-panel/ portent <body class="admin">
+      (login.html compris : `body.admin .auth-container`).
+
+   SECTIONS
+    1. Tokens              8. Tableaux
+    2. Base / Typographie  9. Badges, messages, états vides
+    3. Layout             10. KPI (back-office)
+    4. Topbar & nav       11. Modale
+    5. Boutons            12. Vitrine
+    6. Formulaires        13. Variante admin
+    7. Cartes             14. Accessibilité & préférences système
+                          15. Responsive
+                          16. Impression
+                          17. Utilitaires optionnels
+   ========================================================================== */
+
+
+/* ==========================================================================
+   1. TOKENS
+   ========================================================================== */
+
+:root {
+  /* --- Couleurs de marque (valeurs mesurées sur sahambank.com) ----------- */
+  --ek-green:        #213A38;  /* vert forêt profond — couleur signature     */
+  --ek-green-hover:  #2C504D;  /* survol des aplats verts                    */
+  --ek-green-press:  #172A29;  /* état pressé                                */
+  --ek-green-soft:   #E8EDEC;  /* voile vert très pâle                       */
+  --ek-green-050:    #F2F5F4;
+  --ek-mint:         #5CA785;  /* vert menthe — 2e CTA                       */
+  --ek-mint-hover:   #4E9273;
+  --ek-mint-ink:     #2E7D57;  /* menthe assombri : lisible en TEXTE (5,0:1) */
+  --ek-cream:        #F0EDDE;  /* crème chaud — bandes de sections           */
+  --ek-cream-soft:   #FAF8F1;  /* crème dilué — survol de ligne              */
+  --ek-cream-line:   #E4DFCA;  /* filet de la bande crème                    */
+  --ek-gold:         #F1D600;  /* or — accent ponctuel, focus sur vert       */
+  --ek-gold-warm:    #FBBE0A;
+  --ek-red:          #BC2F1E;  /* alertes (5,9:1 sur blanc)                  */
+  --ek-red-hover:    #A02718;
+
+  /* --- Neutres ----------------------------------------------------------- */
+  --ek-ink:          #0C1414;  /* encre quasi-noire — titres, corps          */
+  --ek-ink-soft:     #33403F;  /* encre adoucie — labels                     */
+  --ek-gray:         #666666;  /* gris texte de référence (5,7:1 sur blanc)  */
+  --ek-gray-strong:  #5A5A52;  /* gris des très petits textes (7,0:1)        */
+  --ek-placeholder:  #6E6A60;  /* placeholders — 5,4:1 sur blanc (AA)        */
+  --ek-white:        #FFFFFF;
+  --ek-line:         #E4E1D6;  /* filet fin, teinté crème                    */
+  --ek-line-soft:    #EEEBE0;
+  --ek-line-strong:  #CFCBBC;  /* séparateur marqué                          */
+  --ek-field:        #FFFFFF;
+  /* Bordure de champ : seul indice visuel du contrôle (fond du champ = fond
+     de page) → doit tenir WCAG 1.4.11. 3,99:1 sur blanc, 3,75:1 sur
+     --ek-cream-soft, 3,39:1 sur --ek-cream. Ne pas éclaircir au-delà. */
+  --ek-field-line:   #857F70;  /* bordure de champ                           */
+  --ek-field-line-hover: #6F6A5C;  /* survol : toujours plus foncé que ci-dessus */
+  --ek-field-disabled:   #F5F4EF;  /* fond du champ désactivé                */
+
+  /* --- Vert « validation » : aplat lisible en blanc (6,4:1) -------------- */
+  --ek-ok-solid:       #1B6B4C;
+  --ek-ok-solid-hover: #155A3E;
+
+  /* --- États (fond pâle + encre saturée, tous >= 6:1) -------------------- */
+  --ek-warn-bg:  #FDF3DA;  --ek-warn-ink:  #7A5205;  --ek-warn-line:  #E9D08A;
+  --ek-ok-bg:    #DCEEE4;  --ek-ok-ink:    #1B5E43;  --ek-ok-line:    #B7DCC6;
+  --ek-bad-bg:   #FBE4E0;  --ek-bad-ink:   #93251A;  --ek-bad-line:   #EFC0B7;
+  --ek-info-bg:  #E8EDEC;  --ek-info-ink:  #1D3634;  --ek-info-line:  #CBD8D6;
+
+  /* --- Désactivé : couple explicite, 5,3:1 (jamais d'opacity) ------------ */
+  --ek-disabled-bg:   #E9E7DD;
+  --ek-disabled-ink:  #5F5D55;
+
+  /* --- Sur aplat vert ---------------------------------------------------- */
+  --ek-on-green:        #FFFFFF;
+  --ek-on-green-muted:  #C6D6D1;  /* 8,1:1 sur #213A38                       */
+  --ek-on-green-accent: #9FD3B8;
+  --ek-on-green-link:   #BFE3D1;  /* liens posés sur aplat vert              */
+
+  /* --- Typographie ------------------------------------------------------- */
+  --ek-font: 'Montserrat', 'Segoe UI', system-ui, -apple-system,
+             BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+  --ek-font-mono: ui-monospace, SFMono-Regular, 'Cascadia Mono', Menlo,
+                  Consolas, monospace;
+
+  --ek-fs-xs:   0.6875rem;  /* 11px — sur-titres, labels de tableau, badges  */
+  --ek-fs-sm:   0.8125rem;  /* 13px — boutons, mentions, tableaux            */
+  --ek-fs-base: 0.9375rem;  /* 15px — corps                                  */
+  --ek-fs-md:   1.0625rem;  /* 17px — chapô                                  */
+  --ek-fs-h3:   1.375rem;   /* 22px                                          */
+  --ek-fs-h2:   1.875rem;   /* 30px — titre de section, poids 400            */
+  --ek-fs-h1:   2.25rem;    /* 36px                                          */
+
+  --ek-lh:        1.65;
+  --ek-lh-tight:  1.2;
+  --ek-track:      0.02em;
+  --ek-track-caps: 0.09em;
+
+  /* --- Rayons ------------------------------------------------------------ */
+  --ek-r-card:  10px;   /* signature Saham                                   */
+  --ek-r-field:  8px;
+  --ek-r-pill: 999px;   /* boutons pilule                                    */
+
+  /* --- Ombres (la banque est « à plat » : le filet porte la profondeur) --- */
+  --ek-shadow-none:  none;
+  --ek-shadow-soft:  0 1px 2px rgba(12, 20, 20, 0.04);
+  --ek-shadow-lift:  0 6px 20px rgba(12, 20, 20, 0.10);
+  --ek-shadow-modal: 0 24px 60px rgba(12, 20, 20, 0.22);
+
+  /* --- Espacements ------------------------------------------------------- */
+  --ek-sp-1:  4px;   --ek-sp-2:  8px;   --ek-sp-3: 12px;   --ek-sp-4: 16px;
+  --ek-sp-5: 24px;   --ek-sp-6: 32px;   --ek-sp-7: 48px;   --ek-sp-8: 72px;
+
+  /* --- Divers ------------------------------------------------------------ */
+  --ek-container: 1080px;
+  --ek-focus:     #2E7D57;  /* anneau de focus : 5,0:1 sur blanc             */
+  --ek-focus-ring: 0 0 0 3px rgba(92, 167, 133, 0.30);
+  --ek-t-fast: 130ms cubic-bezier(0.4, 0, 0.2, 1);
+  --ek-t:      180ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ======================================================================
+     ALIAS DE COMPATIBILITÉ — NE PAS RENOMMER
+     Le JS et les gabarits écrivent des styles EN LIGNE qui consomment ces
+     noms hérités du thème sombre :
+       app.js:66      <span style="color:var(--text-dim)">
+       dashboard.html <td style="color:var(--success)|var(--danger)">
+       login.html:11  <span style="color:var(--accent-2)">
+     Ils sont ici remappés sur la palette CLAIRE, tous >= 4,5:1 sur blanc.
+     ====================================================================== */
+  --bg:        var(--ek-white);
+  --surface:   var(--ek-white);
+  --surface-2: var(--ek-cream);
+  --border:    var(--ek-line);
+  --text:      var(--ek-ink);
+  --text-dim:  var(--ek-gray);        /* 5,7:1 sur blanc                     */
+  --accent:    var(--ek-green);
+  --accent-2:  var(--ek-mint-ink);    /* 5,0:1 sur blanc                     */
+  --success:   var(--ek-ok-solid);    /* 6,4:1 sur blanc                     */
+  --danger:    var(--ek-red);         /* 5,9:1 sur blanc                     */
+  --warning:   var(--ek-warn-ink);
+  --radius:    var(--ek-r-card);
+
+  font-family: var(--ek-font);
+  color-scheme: light;
+}
+
+
+/* ==========================================================================
+   2. BASE / TYPOGRAPHIE
+   ========================================================================== */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--ek-white);
+  color: var(--ek-ink);
+  font-family: var(--ek-font);
+  font-size: var(--ek-fs-base);
+  font-weight: 400;
+  line-height: var(--ek-lh);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection { background: var(--ek-mint); color: var(--ek-white); }
+
+img, svg, video { max-width: 100%; height: auto; }
+
+hr { border: 0; border-top: 1px solid var(--ek-line); margin: var(--ek-sp-5) 0; }
+
+/* --- Titres : LÉGERS. C'est la signature du modèle. --------------------- */
+h1, h2, h3, h4 {
+  color: var(--ek-ink);
+  margin: 0 0 var(--ek-sp-4);
+  line-height: var(--ek-lh-tight);
+  letter-spacing: -0.005em;
+}
+h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, var(--ek-fs-h1)); font-weight: 300; }
+h2 { font-size: clamp(1.5rem, 1.1rem + 1.4vw, var(--ek-fs-h2)); font-weight: 400; line-height: 1.2; }
+h3 { font-size: var(--ek-fs-h3); font-weight: 600; letter-spacing: 0; }
+h4 { font-size: 1rem; font-weight: 600; }
+
+p { margin: 0 0 var(--ek-sp-4); }
+p:last-child { margin-bottom: 0; }
+
+small { font-size: var(--ek-fs-sm); }
+strong, b { font-weight: 600; }
+
+/* Les liens restent SOULIGNÉS au repos : la couleur seule ne suffit pas
+   à les identifier (WCAG 1.4.1). Le soulignement est retiré uniquement sur
+   les éléments qui ont une autre affordance : .brand, .nav a, .btn, .badge. */
+a {
+  color: var(--ek-green);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--ek-green) 40%, transparent);
+  text-underline-offset: 3px;
+  transition: color var(--ek-t-fast), text-decoration-color var(--ek-t-fast);
+}
+a:hover { color: var(--ek-mint-ink); text-decoration-color: currentColor; }
+
+/* Numéros de compte, IBAN, identifiants techniques */
+code, kbd, samp {
+  font-family: var(--ek-font-mono);
+  font-size: 0.92em;
+  background: var(--ek-cream);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+/* --- Focus clavier global. On n'y met NI border-radius NI background :
+       ces propriétés écraseraient la pilule des boutons au focus. -------- */
+:focus-visible {
+  outline: 3px solid var(--ek-focus);
+  outline-offset: 2px;
+}
+:focus:not(:focus-visible) { outline: none; }
+
+
+/* ==========================================================================
+   3. LAYOUT — .container / .auth-container / .row / .section-title / .actions
+   ========================================================================== */
+
+.container {
+  max-width: var(--ek-container);
+  margin: 0 auto;
+  padding: var(--ek-sp-6) clamp(16px, 4vw, 24px) var(--ek-sp-8);
+}
+.container > h1:first-child { margin-top: 0; margin-bottom: var(--ek-sp-5); }
+
+/* --- Écran d'authentification (login client, register, login admin) ----- */
+.auth-container {
+  max-width: 430px;
+  margin: 7vh auto;
+  padding: clamp(24px, 5vw, 40px);
+  background: var(--ek-white);
+  border: 1px solid var(--ek-line);
+  border-top: 3px solid var(--ek-green);
+  border-radius: var(--ek-r-card);
+  box-shadow: var(--ek-shadow-soft);
+}
+/* Le <h1> de ces pages EST le logotype (soit du texte brut côté admin,
+   soit un <a class="brand"> côté client) : on le traite comme tel. */
+.auth-container h1 {
+  margin: 0 0 var(--ek-sp-1);
+  font-size: 1.625rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ek-green);
+  text-align: center;
+}
+.auth-container h1 span { color: var(--ek-mint-ink); font-weight: 400; }
+.auth-container h1 .brand { font-size: inherit; letter-spacing: inherit; }
+.auth-container > p { text-align: center; }
+.auth-container form { margin-top: var(--ek-sp-4); }
+.auth-container button[type="submit"],
+.auth-container .btn { width: 100%; margin-top: var(--ek-sp-5); }
+.auth-container .hint { text-align: center; }
+/* La carte d'authentification est étroite (430px) : sans cette réduction, la
+   paire Prénom / Nom passe à la ligne au lieu de rester côte à côte. */
+.auth-container .row { gap: var(--ek-sp-3); }
+.auth-container .row > * { flex: 1 1 130px; min-width: 130px; }
+
+/* --- Rangée souple : deux champs côte à côte, empilés en mobile -------- */
+.row {
+  display: flex;
+  gap: var(--ek-sp-5);
+  flex-wrap: wrap;
+}
+.row > * { flex: 1 1 220px; min-width: 200px; }
+/* Cas réel : <div style="flex:0;"><button>Appliquer</button></div> dans le
+   formulaire d'ajustement. Le flex:0 EN LIGNE + un min-width:0 ferait
+   déborder le bouton ; on rend cette cellule auto-dimensionnée. */
+.row > *:not(:only-child):has(> button:only-child) {
+  flex: 0 0 auto !important;
+  min-width: 0;
+}
+
+/* --- Titre de section : filet de séparation, actions alignées à droite -- */
+.section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ek-sp-4);
+  flex-wrap: wrap;
+  margin: var(--ek-sp-7) 0 var(--ek-sp-4);
+  padding-bottom: var(--ek-sp-3);
+  border-bottom: 1px solid var(--ek-line);
+}
+.section-title h1,
+.section-title h2,
+.section-title h3 { margin: 0; }
+
+/* --- Groupe de boutons -------------------------------------------------- */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ek-sp-2);
+  flex-wrap: wrap;
+}
+/* GARDE-FOU : <td class="actions"> existe réellement (dashboard, transfers,
+   cards). Un display:flex sortirait la cellule du modèle de table (perte du
+   vertical-align, filet de ligne brisé). On la remet en table-cell. */
+td.actions {
+  display: table-cell;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+td.actions > button,
+td.actions > .btn { margin: 2px 4px 2px 0; }
+
+
+/* ==========================================================================
+   4. TOPBAR & NAV
+   ========================================================================== */
+
+.topbar,
+body > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ek-sp-4);
+  flex-wrap: wrap;
+  padding: 16px clamp(16px, 4vw, 40px);
+  background: var(--ek-white);
+  border-bottom: 1px solid var(--ek-line);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
+/* --- Marque : « EKBANKING » sur UNE ligne, mention sur la suivante ------
+   Markup réel : EK<span>BANKING</span><small>ADMIN</small>. Un display:flex
+   ferait de « EK » un item séparé et empilerait le logotype sur 2 ou 3
+   lignes : inline-block + small en block donne exactement le rendu voulu. */
+.brand {
+  display: inline-block;
+  line-height: 1.1;
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ek-green);
+  text-decoration: none;
+}
+.brand:hover { color: var(--ek-green); text-decoration: none; }
+/* Logo téléversé par l'administrateur (data-ek="logo") : posé en premier
+   enfant de .brand, il précède le nom écrit sur la même ligne. */
+.brand img {
+  height: 28px;
+  width: auto;
+  margin-right: var(--ek-sp-2);
+  vertical-align: middle;
+}
+.brand span { color: var(--ek-mint-ink); font-weight: 400; }
+.brand small {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.5625rem;
+  font-weight: 600;
+  letter-spacing: 0.20em;
+  text-transform: uppercase;
+  color: var(--ek-gray);
+}
+
+/* --- Navigation : libellés en petites capitales (repère Saham) --------- */
+.nav,
+body > header nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2vw, 26px);
+  flex-wrap: wrap;
+}
+
+.nav a,
+body > header nav a {
+  position: relative;
+  padding: 8px 0;
+  color: var(--ek-ink-soft);
+  font-size: var(--ek-fs-xs);
+  font-weight: 500;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--ek-t-fast);
+}
+.nav a::after,
+body > header nav a::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 2px;
+  background: var(--ek-mint);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--ek-t);
+}
+.nav a:hover,
+body > header nav a:hover { color: var(--ek-green); text-decoration: none; }
+.nav a:hover::after,
+body > header nav a:hover::after { transform: scaleX(1); }
+.nav a.active { color: var(--ek-green); font-weight: 600; }
+.nav a.active::after { transform: scaleX(1); background: var(--ek-green); }
+
+/* Le nom de l'utilisateur est injecté par renderNav() AVEC un style EN LIGNE
+   (color:var(--text-dim);font-size:0.85rem). Deux protections cumulées :
+   1) la variable --text-dim est redéfinie dans body.admin .topbar (§13) ;
+   2) le !important ci-dessous garantit la taille et la résolution correcte. */
+.nav span {
+  color: var(--text-dim) !important;
+  font-size: var(--ek-fs-xs) !important;
+  letter-spacing: 0.04em;
+}
+
+/* Les CTA pilule logés dans un en-tête restent compacts et sans soulignement */
+.topbar .btn,
+body > header .btn { padding: 9px 22px; font-size: var(--ek-fs-sm); }
+.topbar .btn::after,
+body > header .btn::after { display: none; }
+
+
+/* ==========================================================================
+   5. BOUTONS — pilule, poids 500. Les <button> NUS sont primaires.
+   ========================================================================== */
+
+button,
+.btn,
+input[type="submit"],
+input[type="button"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ek-sp-2);
+  padding: 10px 26px;
+  border: 1px solid var(--ek-green);
+  border-radius: var(--ek-r-pill);
+  background: var(--ek-green);
+  color: var(--ek-white);
+  font-family: var(--ek-font);
+  font-size: var(--ek-fs-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: var(--ek-track);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--ek-t-fast), border-color var(--ek-t-fast),
+              color var(--ek-t-fast), transform var(--ek-t-fast);
+}
+
+button:hover,
+.btn:hover,
+input[type="submit"]:hover,
+input[type="button"]:hover {
+  background: var(--ek-green-hover);
+  border-color: var(--ek-green-hover);
+  color: var(--ek-white);
+  text-decoration: none;
+}
+button:active,
+.btn:active {
+  background: var(--ek-green-press);
+  border-color: var(--ek-green-press);
+  transform: translateY(1px);
+}
+button:focus-visible,
+.btn:focus-visible,
+input[type="submit"]:focus-visible,
+input[type="button"]:focus-visible {
+  outline: 3px solid var(--ek-focus);
+  outline-offset: 3px;
+}
+
+/* --- Secondaire : pilule ajourée. « Annuler », « Bloquer », « Voir la
+       fiche ». Neutre par défaut — surtout PAS un aplat menthe. ---------- */
+button.secondary,
+.btn.secondary {
+  background: transparent;
+  color: var(--ek-green);
+  border-color: var(--ek-line-strong);
+}
+button.secondary:hover,
+.btn.secondary:hover {
+  background: var(--ek-green-soft);
+  border-color: var(--ek-green);
+  color: var(--ek-green);
+}
+button.secondary:active,
+.btn.secondary:active { background: var(--ek-green-soft); }
+
+/* --- Menthe pleine : 2e CTA de la VITRINE uniquement (fidélité Saham).
+   Scope volontairement étroit : .btn.secondary sert AUSSI de bouton
+   « Annuler » dans la modale, qui doit rester ajouré.
+   ⚠ Ne pas ajouter d'action secondaire discrète dans .topbar : elle
+   basculerait en aplat menthe. Utiliser .btn.mint pour un menthe explicite. */
+.hero .btn.secondary,
+.topbar .btn.secondary,
+body > header .btn.secondary,
+.btn.mint {
+  background: var(--ek-mint);
+  border-color: var(--ek-mint);
+  color: var(--ek-ink);
+  font-weight: 600;
+}
+.hero .btn.secondary:hover,
+.topbar .btn.secondary:hover,
+body > header .btn.secondary:hover,
+.btn.mint:hover {
+  background: var(--ek-mint-hover);
+  border-color: var(--ek-mint-hover);
+  color: var(--ek-ink);
+}
+
+/* --- Validation / approbation ------------------------------------------ */
+button.success,
+.btn.success {
+  background: var(--ek-ok-solid);
+  border-color: var(--ek-ok-solid);
+  color: var(--ek-white);
+}
+button.success:hover,
+.btn.success:hover {
+  background: var(--ek-ok-solid-hover);
+  border-color: var(--ek-ok-solid-hover);
+  color: var(--ek-white);
+}
+
+/* --- Refus / action destructive ---------------------------------------- */
+button.danger,
+.btn.danger {
+  background: var(--ek-red);
+  border-color: var(--ek-red);
+  color: var(--ek-white);
+}
+button.danger:hover,
+.btn.danger:hover {
+  background: var(--ek-red-hover);
+  border-color: var(--ek-red-hover);
+  color: var(--ek-white);
+}
+
+/* --- DÉSACTIVÉ ----------------------------------------------------------
+   Couple explicite (5,3:1) plutôt qu'une opacity, qui délave les pilules.
+   PAS de pointer-events:none : il annulerait le cursor:not-allowed et tout
+   title/tooltip d'explication.
+   Ce bloc est placé APRÈS toutes les variantes ET répète chaque variante au
+   survol : sans cela, `button:disabled:hover` et `button.danger:hover` ont la
+   même spécificité (0,2,1) et un « Rejeter » désactivé virerait au vert. */
+button:disabled,
+.btn:disabled,
+.btn.disabled,
+button[aria-disabled="true"],
+.btn[aria-disabled="true"],
+button.secondary:disabled,
+button.success:disabled,
+button.danger:disabled,
+.btn.secondary:disabled,
+.btn.success:disabled,
+.btn.danger:disabled,
+.btn.mint:disabled,
+button:disabled:hover,
+.btn:disabled:hover,
+.btn.disabled:hover,
+button[aria-disabled="true"]:hover,
+.btn[aria-disabled="true"]:hover,
+button.secondary:disabled:hover,
+button.success:disabled:hover,
+button.danger:disabled:hover,
+.btn.secondary:disabled:hover,
+.btn.success:disabled:hover,
+.btn.danger:disabled:hover,
+.btn.mint:disabled:hover {
+  background: var(--ek-disabled-bg);
+  border-color: var(--ek-disabled-bg);
+  color: var(--ek-disabled-ink);
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* --- Densité : boutons en cellule de tableau et en barre d'actions ------ */
+td button, td .btn,
+.actions button, .actions .btn {
+  padding: 7px 16px;
+  font-size: var(--ek-fs-xs);
+  letter-spacing: 0.04em;
+}
+
+
+/* ==========================================================================
+   6. FORMULAIRES
+   ========================================================================== */
+
+label {
+  display: block;
+  margin: var(--ek-sp-4) 0 6px;
+  font-size: var(--ek-fs-sm);
+  font-weight: 500;
+  color: var(--ek-ink-soft);
+}
+
+/* Libellé ENVELOPPANT (le champ est imbriqué dans le <label>) : utilisé
+   là où un id fixe créerait des doublons — bloc répété pour chaque compte.
+   Le rythme vertical reste celui du couple label + champ séparés. */
+label > input,
+label > select,
+label > textarea { display: block; margin-top: 6px; }
+/* Règle isolée : le bas du libellé enveloppant est le bas du champ, sinon la
+   ligne .row (align-items:flex-end) désaligne le bouton de 6px. Sur un
+   navigateur sans :has(), le seul effet est ce décalage de 6px. */
+label:has(> input),
+label:has(> select),
+label:has(> textarea) { margin-bottom: 0; }
+
+input, select, textarea {
+  width: 100%;
+  padding: 11px 14px;
+  background: var(--ek-field);
+  border: 1px solid var(--ek-field-line);
+  border-radius: var(--ek-r-field);
+  color: var(--ek-ink);
+  font-family: var(--ek-font);
+  font-size: var(--ek-fs-base);
+  font-weight: 400;
+  line-height: 1.4;
+  transition: border-color var(--ek-t-fast), box-shadow var(--ek-t-fast);
+}
+
+input::placeholder,
+textarea::placeholder { color: var(--ek-placeholder); opacity: 1; }
+
+input:hover, select:hover, textarea:hover { border-color: var(--ek-field-line-hover); }
+
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--ek-green);
+  box-shadow: var(--ek-focus-ring);
+}
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid var(--ek-focus);
+  outline-offset: 1px;
+}
+
+input:disabled, select:disabled, textarea:disabled, input[readonly] {
+  background: var(--ek-field-disabled);
+  color: var(--ek-gray);
+  cursor: not-allowed;
+}
+
+textarea { min-height: 96px; line-height: 1.55; resize: vertical; }
+
+/* Chevron tracé en SVG : net à toutes les échelles, contrairement à un
+   biseau fabriqué avec deux linear-gradient (arêtes crénelées à 5px). */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23213A38' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+  cursor: pointer;
+}
+
+/* Cases et radios : ne doivent pas hériter du width:100% */
+input[type="checkbox"],
+input[type="radio"] {
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  vertical-align: -3px;
+  accent-color: var(--ek-green);
+  cursor: pointer;
+}
+input[type="file"]  { padding: 8px; }
+input[type="color"] { width: 48px; padding: 4px; }
+
+fieldset {
+  margin: 0 0 var(--ek-sp-5);
+  padding: var(--ek-sp-4) var(--ek-sp-5) var(--ek-sp-5);
+  border: 1px solid var(--ek-line);
+  border-radius: var(--ek-r-card);
+}
+legend {
+  padding: 0 var(--ek-sp-2);
+  font-size: var(--ek-fs-sm);
+  font-weight: 600;
+  color: var(--ek-green);
+}
+
+/* Premier label d'une colonne de .row : pas de marge haute parasite */
+.row > * > label:first-child { margin-top: 0; }
+
+
+/* ==========================================================================
+   7. CARTES — .card / .balance-card
+   ========================================================================== */
+
+.card {
+  background: var(--ek-white);
+  border: 1px solid var(--ek-line);
+  border-radius: var(--ek-r-card);
+  padding: var(--ek-sp-5);
+  margin-bottom: var(--ek-sp-4);
+  box-shadow: var(--ek-shadow-none);
+  /* Bloc conteneur pour les descendants en position:absolute
+     (.visually-hidden des <th> d'actions) : sans lui, ils échappent au
+     rognage du conteneur de défilement et élargissent la PAGE entière
+     au lieu de rester dans la carte. */
+  position: relative;
+  /* Les tableaux larges défilent DANS la carte, jamais dans la page.
+     La <table> conserve ainsi son modèle de mise en page natif. */
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+/* Carte porteuse d'un tableau large : elle défile horizontalement, donc elle
+   doit être atteignable au CLAVIER (WCAG 2.1.1). Le markup lui pose
+   tabindex="0" + role="region" ; ici on rend le focus visible. */
+.card[tabindex] { scroll-behavior: auto; }
+.card[tabindex]:focus-visible {
+  outline: 3px solid var(--ek-focus);
+  outline-offset: 2px;
+}
+
+.card > h2:first-child,
+.card > h3:first-child { margin-top: 0; }
+.card > *:last-child { margin-bottom: 0; }
+.card > h3 {
+  padding-bottom: var(--ek-sp-2);
+  border-bottom: 1px solid var(--ek-line);
+}
+
+/* --- Carte de solde : le seul aplat vert de l'espace client ------------- */
+.balance-card {
+  /* Alias redéfinis : un style en ligne color:var(--text-dim) posé dans
+     cette carte doit rester lisible sur le vert. */
+  --text: var(--ek-white);
+  --text-dim: rgba(255, 255, 255, 0.80);
+  background: var(--ek-green);
+  border: 1px solid var(--ek-green);
+  border-radius: var(--ek-r-card);
+  padding: var(--ek-sp-5);
+  margin-bottom: var(--ek-sp-4);
+  color: var(--ek-white);
+}
+.balance-card .account-number {
+  display: flex;
+  align-items: center;
+  gap: var(--ek-sp-2);
+  flex-wrap: wrap;
+  font-size: var(--ek-fs-xs);
+  font-weight: 500;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+  color: var(--ek-on-green-muted);
+}
+.balance-card .amount {
+  margin: var(--ek-sp-3) 0 0;
+  font-size: clamp(1.9rem, 1.2rem + 2.4vw, 2.5rem);
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ek-white);
+}
+.balance-card a { color: var(--ek-on-green-link); }
+.balance-card .badge { border-color: transparent; }
+
+
+/* ==========================================================================
+   8. TABLEAUX — aérés, filets fins, chiffres à chasse fixe
+   ========================================================================== */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ek-fs-sm);
+  color: var(--ek-ink);
+  /* Sans chasse fixe, les colonnes Montant / Solde après ne s'alignent pas */
+  font-variant-numeric: tabular-nums;
+}
+
+th {
+  padding: 10px 12px;
+  text-align: left;
+  font-weight: 600;
+}
+thead th {
+  padding: 10px 12px;
+  background: transparent;
+  border-bottom: 1px solid var(--ek-line-strong);
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+}
+
+td {
+  padding: 14px 12px;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--ek-line);
+  font-variant-numeric: tabular-nums;
+}
+
+tbody tr { transition: background-color var(--ek-t-fast); }
+tbody tr:hover { background: var(--ek-cream-soft); }
+tbody tr:last-child td { border-bottom: 0; }
+
+caption {
+  caption-side: top;
+  padding-bottom: var(--ek-sp-3);
+  text-align: left;
+  font-size: var(--ek-fs-sm);
+  color: var(--ek-gray);
+}
+
+
+/* ==========================================================================
+   9. BADGES, MESSAGES, ÉTATS VIDES, MENTIONS
+   ========================================================================== */
+
+.badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--ek-r-pill);
+  background: var(--ek-info-bg);
+  color: var(--ek-info-ink);
+  font-size: var(--ek-fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+/* Le badge de statut est inséré DANS un <h1> sur la fiche client :
+   il ne doit pas hériter des 36px du titre. */
+h1 .badge, h2 .badge, h3 .badge { font-size: var(--ek-fs-xs); }
+
+.badge.pending {
+  background: var(--ek-warn-bg);
+  color: var(--ek-warn-ink);
+  border-color: var(--ek-warn-line);
+}
+.badge.completed,
+.badge.active {
+  background: var(--ek-ok-bg);
+  color: var(--ek-ok-ink);
+  border-color: var(--ek-ok-line);
+}
+.badge.blocked,
+.badge.rejected,
+.badge.suspended {
+  background: var(--ek-bad-bg);
+  color: var(--ek-bad-ink);
+  border-color: var(--ek-bad-line);
+}
+
+/* --- Messages ----------------------------------------------------------
+   display:block explicite : showMsg() pilote l'élément via
+   el.style.display = "block". Aucun display:flex ici, jamais. */
+.msg {
+  display: block;
+  margin: var(--ek-sp-4) 0;
+  padding: 12px 16px;
+  border: 1px solid var(--ek-info-line);
+  border-left: 3px solid var(--ek-green);
+  border-radius: var(--ek-r-field);
+  background: var(--ek-info-bg);
+  color: var(--ek-info-ink);
+  font-size: var(--ek-fs-sm);
+  line-height: 1.55;
+}
+/* showMsg(msg, "", "info") rallume un conteneur vide : on l'escamote. */
+.msg:empty { display: none !important; }
+
+.msg.error {
+  background: var(--ek-bad-bg);
+  color: var(--ek-bad-ink);
+  border-color: var(--ek-bad-line);
+  border-left-color: var(--ek-red);
+}
+.msg.success {
+  background: var(--ek-ok-bg);
+  color: var(--ek-ok-ink);
+  border-color: var(--ek-ok-line);
+  border-left-color: var(--ek-ok-solid);
+}
+.msg.info {
+  background: var(--ek-info-bg);
+  color: var(--ek-info-ink);
+  border-color: var(--ek-info-line);
+  border-left-color: var(--ek-mint);
+}
+
+/* --- État vide ---------------------------------------------------------- */
+.empty {
+  padding: var(--ek-sp-6) var(--ek-sp-4);
+  background: var(--ek-cream-soft);
+  border: 1px dashed var(--ek-line-strong);
+  border-radius: var(--ek-r-card);
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-sm);
+  text-align: center;
+}
+
+/* --- Mention secondaire ------------------------------------------------- */
+.hint {
+  margin-top: 6px;
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-sm);
+  line-height: 1.5;
+}
+.hint a { color: var(--ek-green); }
+
+
+/* ==========================================================================
+   10. KPI (back-office) — .kpi-grid > .kpi > .value + .label
+   ========================================================================== */
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--ek-sp-4);
+  margin-bottom: var(--ek-sp-6);
+}
+
+.kpi {
+  background: var(--ek-white);
+  border: 1px solid var(--ek-line);
+  border-top: 3px solid var(--ek-green);
+  border-radius: var(--ek-r-card);
+  padding: var(--ek-sp-5);
+}
+.kpi .value {
+  display: block;
+  font-size: 2rem;
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ek-green);
+}
+.kpi .label {
+  display: block;
+  margin-top: var(--ek-sp-2);
+  font-size: var(--ek-fs-xs);
+  font-weight: 500;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+  color: var(--ek-gray);
+}
+
+
+/* ==========================================================================
+   11. MODALE
+   ========================================================================== */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ek-sp-4);
+  background: rgba(12, 20, 20, 0.48);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: ek-fade var(--ek-t) both;
+}
+
+.modal {
+  width: 100%;
+  max-width: 460px;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: clamp(20px, 4vw, 32px);
+  background: var(--ek-white);
+  border: 1px solid var(--ek-line);
+  border-radius: var(--ek-r-card);
+  box-shadow: var(--ek-shadow-modal);
+  animation: ek-rise var(--ek-t) both;
+}
+.modal h3 { margin-top: 0; font-size: 1.25rem; font-weight: 600; }
+.modal label:first-of-type { margin-top: 0; }
+
+@keyframes ek-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ek-rise {
+  from { opacity: 0; transform: translateY(10px) scale(0.99); }
+  to   { opacity: 1; transform: none; }
+}
+
+
+/* ==========================================================================
+   12. VITRINE — .hero / .notice / .features / .feature / footer
+   Alternance de bandes : hero BLANC → notice BLANC → features CRÈME → pied VERT
+   ========================================================================== */
+
+.hero {
+  max-width: 860px;
+  margin: clamp(48px, 9vh, 96px) auto clamp(32px, 6vh, 64px);
+  padding: 0 clamp(16px, 6vw, 48px);
+  text-align: center;
+}
+.hero h1 {
+  margin-bottom: var(--ek-sp-5);
+  font-size: clamp(1.9rem, 1.1rem + 3.2vw, 3rem);
+  font-weight: 300;               /* titre très léger : signature du modèle */
+  line-height: 1.14;
+  letter-spacing: -0.015em;
+  color: var(--ek-green);
+}
+.hero p {
+  max-width: 660px;
+  margin: 0 auto var(--ek-sp-6);
+  color: var(--ek-gray);
+  font-size: var(--ek-fs-md);
+}
+.hero .actions { justify-content: center; gap: var(--ek-sp-3); }
+.hero .btn { padding: 13px 38px; font-size: 0.9375rem; }
+
+.notice {
+  max-width: 900px;
+  margin: 0 auto clamp(40px, 8vh, 80px);
+  padding: var(--ek-sp-5) clamp(20px, 4vw, 32px);
+  background: var(--ek-cream);
+  border: 1px solid var(--ek-cream-line);
+  border-left: 3px solid var(--ek-gold-warm);
+  border-radius: var(--ek-r-card);
+  color: var(--ek-ink-soft);
+  font-size: var(--ek-fs-sm);
+  line-height: 1.65;
+  text-align: left;
+}
+
+/* BANDE CRÈME PLEINE LARGEUR, contenu centré — sans toucher au HTML.
+   max(6vw, calc(...)) donne le plein-bleed avec une gouttière minimale. */
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--ek-sp-5);
+  padding: clamp(40px, 7vh, 72px)
+           max(6vw, calc((100% - var(--ek-container)) / 2));
+  background: var(--ek-cream);
+  border-top: 1px solid var(--ek-cream-line);
+  border-bottom: 1px solid var(--ek-cream-line);
+}
+
+.feature {
+  padding: var(--ek-sp-5);
+  background: var(--ek-white);
+  border: 1px solid var(--ek-line);
+  border-radius: var(--ek-r-card);
+}
+.feature h3 {
+  margin: 0 0 var(--ek-sp-3);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ek-green);
+}
+.feature p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+.feature a {
+  display: inline-block;
+  margin-top: var(--ek-sp-3);
+  font-size: var(--ek-fs-sm);
+  font-weight: 500;
+  color: var(--ek-green);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+body > footer {
+  padding: var(--ek-sp-6) clamp(16px, 6vw, 48px);
+  background: var(--ek-green);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: var(--ek-fs-sm);
+  text-align: center;
+}
+body > footer a { color: var(--ek-on-green-link); }
+body > footer :focus-visible { outline-color: var(--ek-gold); }
+
+
+/* ==========================================================================
+   13. VARIANTE ADMIN — topbar vert forêt plein.
+   Tout le reste (boutons, cartes, tableaux, badges) est STRICTEMENT identique.
+   Déclencheur principal : <body class="admin">.
+   ========================================================================== */
+
+body.admin .topbar {
+  background: var(--ek-green);
+  border-bottom-color: var(--ek-green-press);
+  /* REDÉFINITION DES ALIAS : indispensable. renderNav() écrit
+     style="color:var(--text-dim)" EN LIGNE — aucune règle CSS ordinaire ne
+     peut le battre, seule la valeur de la variable peut être changée. */
+  --text: var(--ek-white);
+  --text-dim: var(--ek-on-green-muted);
+  --border: rgba(255, 255, 255, 0.22);
+}
+
+body.admin .topbar .brand { color: var(--ek-white); }
+body.admin .topbar .brand span { color: var(--ek-on-green-accent); }
+body.admin .topbar .brand small { color: rgba(255, 255, 255, 0.78); }
+
+body.admin .topbar .nav a { color: rgba(255, 255, 255, 0.86); }
+body.admin .topbar .nav a:hover,
+body.admin .topbar .nav a.active { color: var(--ek-white); }
+body.admin .topbar .nav a::after { background: var(--ek-on-green-accent); }
+body.admin .topbar .nav a.active::after { background: var(--ek-white); }
+
+/* Ceinture ET bretelle sur le nom de l'admin (span à style en ligne) */
+body.admin .topbar .nav span { color: var(--ek-on-green-muted) !important; }
+
+/* Focus sur aplat sombre : le vert ne se voit plus, on bascule en or.
+   Couvre TOUT descendant focusable (liens, bouton, tabindex). */
+body.admin .topbar :focus-visible,
+.balance-card :focus-visible {
+  outline-color: var(--ek-gold);
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.25);
+}
+
+/* La page de connexion admin n'a pas de topbar : on marque le liseré. */
+body.admin .auth-container { border-top-color: var(--ek-green); }
+
+/* --- FILET DE SÉCURITÉ ---------------------------------------------------
+   Si le class="admin" venait à manquer sur une page, la marque admin reste
+   reconnaissable : elle seule contient <small>ADMIN</small>.
+   Ces règles sont ISOLÉES dans leur propre bloc : `:has()` n'est pas un
+   sélecteur « pardonnant », un navigateur qui ne le gère pas invalide toute
+   la liste de sélecteurs où il apparaît. Les mêlant aux règles body.admin
+   ci-dessus, on perdrait TOUTE l'identité admin sur ces navigateurs. */
+.topbar:has(.brand small) {
+  background: var(--ek-green);
+  border-bottom-color: var(--ek-green-press);
+  --text: var(--ek-white);
+  --text-dim: var(--ek-on-green-muted);
+  --border: rgba(255, 255, 255, 0.22);
+}
+.topbar:has(.brand small) .brand { color: var(--ek-white); }
+.topbar:has(.brand small) .brand span { color: var(--ek-on-green-accent); }
+.topbar:has(.brand small) .brand small { color: rgba(255, 255, 255, 0.78); }
+.topbar:has(.brand small) .nav a { color: rgba(255, 255, 255, 0.86); }
+.topbar:has(.brand small) .nav a:hover,
+.topbar:has(.brand small) .nav a.active { color: var(--ek-white); }
+.topbar:has(.brand small) .nav a::after { background: var(--ek-on-green-accent); }
+.topbar:has(.brand small) .nav a.active::after { background: var(--ek-white); }
+.topbar:has(.brand small) .nav span { color: var(--ek-on-green-muted) !important; }
+.topbar:has(.brand small) :focus-visible {
+  outline-color: var(--ek-gold);
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.25);
+}
+
+
+/* ==========================================================================
+   14. ACCESSIBILITÉ & PRÉFÉRENCES SYSTÈME
+   ========================================================================== */
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  button:active, .btn:active { transform: none; }
+}
+
+/* Contraste renforcé : le système repose sur des filets crème très pâles et
+   des cartes sans ombre — on durcit les traits pour ne pas perdre la structure. */
+@media (prefers-contrast: more) {
+  :root {
+    --ek-line:        #BFB89E;
+    --ek-line-soft:   #CFC8B0;
+    --ek-line-strong: #A8A08A;
+    --ek-gray:        #4A4A4A;
+    --ek-gray-strong: #3D3D38;
+  }
+  .badge { border-width: 1.5px; }
+  .card, .kpi { border-width: 1px; }
+}
+
+/* Contraste forcé Windows : sans ceci, badges, cartes et pilules perdent
+   leurs fonds et deviennent indistinguables. */
+@media (forced-colors: active) {
+  .badge, .card, .kpi, .msg, .modal { border: 1px solid CanvasText; }
+  button, .btn { border: 1px solid ButtonText; }
+}
+
+
+/* ==========================================================================
+   15. RESPONSIVE
+   ========================================================================== */
+
+@media (max-width: 960px) {
+  .container { padding-top: var(--ek-sp-5); }
+  .topbar, body > header { padding: 14px 20px; }
+  .section-title { margin-top: var(--ek-sp-6); }
+}
+
+@media (max-width: 720px) {
+  .topbar, body > header {
+    position: static;
+    align-items: flex-start;
+    gap: var(--ek-sp-3);
+    padding: 14px 16px;
+  }
+  .nav, body > header nav { width: 100%; gap: 14px 18px; padding-top: 4px; }
+
+  .container { padding: var(--ek-sp-5) 16px var(--ek-sp-7); }
+
+  /* Empilement. Le !important neutralise l'align-items:flex-end posé EN LIGNE
+     sur le formulaire d'ajustement, qui plaquerait les champs à droite. */
+  .row {
+    flex-direction: column;
+    gap: var(--ek-sp-4);
+    align-items: stretch !important;
+  }
+  .row > * { width: 100%; min-width: 0; }
+
+  /* Une tuile KPI porte grid-column:span 2 EN LIGNE : sur une grille à une
+     colonne elle créerait une 2e colonne implicite et ferait déborder la page. */
+  .kpi-grid { grid-template-columns: 1fr; gap: var(--ek-sp-3); }
+  .kpi-grid > .kpi { grid-column: auto / auto !important; }
+
+  .features { grid-template-columns: 1fr; padding-left: 6vw; padding-right: 6vw; }
+
+  .auth-container { margin: 4vh auto; padding: 24px 20px; }
+
+  .card { padding: var(--ek-sp-4); }
+  /* Le tableau reste un VRAI tableau et défile dans .card (overflow-x:auto) */
+  .card table { min-width: 560px; }
+  thead th, td { padding: 12px 10px; }
+
+  .actions { width: 100%; }
+  td.actions { width: auto; }        /* la cellule d'actions garde sa largeur */
+
+  .balance-card { padding: var(--ek-sp-4); }
+  .hero .actions { flex-direction: column; align-items: stretch; }
+  .hero .btn { width: 100%; }
+}
+
+@media (max-width: 420px) {
+  .balance-card .amount { font-size: 1.75rem; }
+  button, .btn { padding: 10px 20px; }
+  td button, td .btn { padding: 6px 13px; }
+}
+
+
+/* ==========================================================================
+   16. IMPRESSION
+   ========================================================================== */
+
+@media print {
+  .topbar, body > header, body > footer, .actions, .modal-backdrop {
+    display: none !important;
+  }
+  body { background: #fff; color: #000; font-size: 11pt; }
+  .card, .kpi, .feature { border-color: #999; box-shadow: none; }
+  .balance-card {
+    background: #fff !important;
+    color: #000 !important;
+    border: 1px solid #999;
+  }
+  .balance-card .amount,
+  .balance-card .account-number,
+  .kpi .value { color: #000 !important; }
+  .features { background: #fff; }
+}
+
+
+/* ==========================================================================
+   17. UTILITAIRES OPTIONNELS (hors contrat de classes)
+   Aucun HTML actuel ne les porte : ils sont proposés aux agents de conversion.
+   ========================================================================== */
+
+/* Bande pleine largeur crème, contenu centré — pour une future section
+   alternée. Se pose sur un bloc enfant direct de <body>. */
+.ek-band-cream {
+  background: var(--ek-cream);
+  border-top: 1px solid var(--ek-cream-line);
+  border-bottom: 1px solid var(--ek-cream-line);
+  padding: clamp(40px, 7vh, 72px)
+           max(6vw, calc((100% - var(--ek-container)) / 2));
+}
+
+/* CTA menthe plein EXPLICITE (hors .hero / .topbar où .btn.secondary suffit) */
+/* → voir § 5 : .btn.mint */
+
+/* Grand format pilule : hero, page d'accueil, appels à l'action isolés */
+.btn.large { padding: 13px 40px; font-size: 1rem; }
+
+/* Bouton discret, sans cadre : actions tertiaires dans une carte */
+button.link,
+.btn.link {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ek-green);
+  padding: 6px 4px;
+  text-decoration: underline;
+}
+button.link:hover,
+.btn.link:hover { background: transparent; color: var(--ek-mint-ink); }
+
+/* Cellule numérique : montants alignés à droite, chasse fixe */
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Conteneur de défilement pour un tableau posé HORS d'une .card */
+.table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* ─────────────────────────────────────────────────────────────
+   ICÔNES (shared/icons.js)
+   Les icônes héritent de la couleur et de la taille du texte.
+   ───────────────────────────────────────────────────────────── */
+.ek-icon {
+  display: inline-block;
+  vertical-align: -0.15em;
+  flex: none;
+}
+/* Un élément porteur d'icône met de l'air entre l'icône et son libellé */
+[data-icon] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+}
+/* Icône SEULE (nav profil, déconnexion, cloche) : cible tactile confortable */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.icon-btn:hover { background: rgba(33, 58, 56, 0.07); }
+body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.icon-btn:focus-visible { outline: 2px solid var(--ek-mint); outline-offset: 2px; }
+
+/* Pastille de notifications non lues, posée sur l'icône cloche */
+.icon-btn { position: relative; }
+.badge-count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--ek-danger, #BC2F1E);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}

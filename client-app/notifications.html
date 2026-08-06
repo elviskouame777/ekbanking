@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mes notifications — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     Complément local de la page « Mes notifications ».
+     Uniquement des tokens var(--ek-*) : aucune couleur en dur.
+     ------------------------------------------------------------------ */
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  .notif-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ek-sp-3);
+    margin-bottom: var(--ek-sp-4);
+  }
+  .notif-head .hint { margin: 0; }
+
+  .notif-list { margin: 0; padding: 0; list-style: none; }
+  .notif-list li { border-bottom: 1px solid var(--ek-line); }
+  .notif-list li:last-child { border-bottom: 0; }
+
+  /* Chaque notification est une cible cliquable pleine largeur : on annule
+     donc entièrement l'habillage « pilule » des boutons et des liens. */
+  .notif {
+    display: flex;
+    width: 100%;
+    gap: var(--ek-sp-3);
+    padding: var(--ek-sp-4) var(--ek-sp-2);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ek-ink);
+    font: inherit;
+    letter-spacing: normal;
+    text-align: left;
+    text-decoration: none;
+    white-space: normal;
+    cursor: pointer;
+    transition: background-color var(--ek-t-fast);
+  }
+  .notif:hover,
+  .notif:focus-visible {
+    background: var(--ek-green-soft);
+    border-color: transparent;
+    color: var(--ek-ink);
+    text-decoration: none;
+  }
+  .notif:active { background: var(--ek-green-soft); transform: none; }
+
+  .notif-icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin-top: 2px;
+    border-radius: 999px;
+    background: var(--ek-green-soft);
+    color: var(--ek-green);
+  }
+  .notif-body { flex: 1 1 auto; min-width: 0; }
+  .notif-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ek-sp-2);
+    font-weight: 500;
+  }
+  .notif-text {
+    margin: var(--ek-sp-1) 0 0;
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-sm);
+  }
+  .notif-date {
+    margin: var(--ek-sp-2) 0 0;
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-xs);
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+  }
+
+  /* Non lue : point de couleur + titre appuyé. */
+  .notif.unread .notif-title { font-weight: 700; color: var(--ek-green); }
+  .notif.unread .notif-icon { background: var(--ek-green); color: var(--ek-white); }
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--ek-green);
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <h1>Mes notifications</h1>
+      <p>Les messages de votre banque : ouverture de compte, documents édités, virements, cartes et sécurité.</p>
+    </div>
+
+    <div class="notif-head">
+      <p class="hint" id="notif-summary">Chargement…</p>
+      <button type="button" id="read-all" class="btn secondary" data-icon="check" disabled>
+        Tout marquer comme lu
+      </button>
+    </div>
+
+    <div id="notif-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+    <div class="card">
+      <ul class="notif-list" id="notif-list">
+        <li><p class="empty">Chargement de vos notifications…</p></li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+    requireAuth();
+    renderNav("notifications.html");
+
+    /* Toutes les données d'API sont posées en textContent : ce fichier ne
+       construit jamais de markup par concaténation de chaînes. */
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = text;
+      return node;
+    }
+
+    const ICONES = {
+      ACCOUNT_CREATED: "wallet",
+      DOCUMENT_DOWNLOADED: "download",
+      SECURITY: "lock",
+      TRANSFER_STATUS: "transfer",
+      CARD_STATUS: "card",
+      BENEFICIARY_STATUS: "users",
+      PROFILE_UPDATED: "user",
+    };
+
+    const LIBELLES = {
+      ACCOUNT_CREATED: "Compte",
+      DOCUMENT_DOWNLOADED: "Document",
+      SECURITY: "Sécurité",
+      TRANSFER_STATUS: "Virement",
+      CARD_STATUS: "Carte",
+      BENEFICIARY_STATUS: "Bénéficiaire",
+      PROFILE_UPDATED: "Profil",
+    };
+
+    /* Pages réellement servies sous /app/. Une notification qui pointe ailleurs
+       envoyait le client sur du JSON 404, hors application et sans navigation
+       pour revenir : on préfère ne pas rendre le lien cliquable du tout. */
+    const PAGES_CLIENT = [
+      "/app/dashboard.html",
+      "/app/beneficiaries.html",
+      "/app/transfer.html",
+      "/app/cards.html",
+      "/app/notifications.html",
+      "/app/profile.html",
+    ];
+
+    /* Le lien vient de la base : on n'accepte qu'un chemin interne EXISTANT.
+       Un « javascript: » ou un « //ailleurs.example » est refusé. */
+    function lienInterne(href) {
+      if (typeof href !== "string") return null;
+      const v = href.trim();
+      if (!v.startsWith("/") || v.startsWith("//")) return null;
+      // La query et l'ancre restent libres, seule la page doit être connue.
+      const chemin = v.split(/[?#]/)[0];
+      if (!PAGES_CLIENT.includes(chemin)) return null;
+      return v;
+    }
+
+    const msg = document.getElementById("notif-msg");
+    const listEl = document.getElementById("notif-list");
+    const summaryEl = document.getElementById("notif-summary");
+    const readAllBtn = document.getElementById("read-all");
+
+    // ---------------------------------------------------------------
+    // Marquage
+    // ---------------------------------------------------------------
+    async function marquerLue(id) {
+      try {
+        await api(`/api/client/notifications/${encodeURIComponent(id)}/read`, { method: "POST" });
+      } catch {
+        // Le marquage n'est pas critique : la navigation doit aboutir quand même.
+        return false;
+      }
+      return true;
+    }
+
+    async function ouvrir(n, node) {
+      const cible = lienInterne(n.href);
+      if (!n.readAt) {
+        await marquerLue(n.id);
+        n.readAt = new Date().toISOString();
+        node.classList.remove("unread");
+        const dot = node.querySelector(".dot");
+        if (dot) dot.remove();
+        const marqueur = node.querySelector(".unread-label");
+        if (marqueur) marqueur.remove();
+        majResume();
+        refreshNotificationBadge();
+      }
+      if (cible) window.location.href = cible;
+    }
+
+    // ---------------------------------------------------------------
+    // Rendu
+    // ---------------------------------------------------------------
+    let notifications = [];
+
+    function majResume() {
+      const nonLues = notifications.filter((n) => !n.readAt).length;
+      if (!notifications.length) {
+        summaryEl.textContent = "Aucune notification.";
+      } else if (nonLues === 0) {
+        summaryEl.textContent = `${notifications.length} notification${notifications.length > 1 ? "s" : ""} — tout est lu.`;
+      } else {
+        summaryEl.textContent = `${nonLues} non lue${nonLues > 1 ? "s" : ""} sur ${notifications.length}.`;
+      }
+      readAllBtn.disabled = nonLues === 0;
+    }
+
+    function renderItem(n) {
+      const cible = lienInterne(n.href);
+      // Un lien quand il y a une destination, un bouton sinon : l'affordance
+      // suit la réalité (clic droit, ouverture dans un onglet…).
+      const node = document.createElement(cible ? "a" : "button");
+      node.className = "notif" + (n.readAt ? "" : " unread");
+      if (cible) node.href = cible;
+      else node.type = "button";
+
+      const icone = el("span", "notif-icon");
+      const nom = ICONES[n.type] || "info";
+      if (window.EKIcons && window.EKIcons.has(nom)) {
+        const svg = window.EKIcons.node(nom, { size: 18 });
+        if (svg) icone.appendChild(svg);
+      }
+      node.appendChild(icone);
+
+      const body = el("div", "notif-body");
+
+      const titre = el("div", "notif-title");
+      if (!n.readAt) {
+        const dot = el("span", "dot");
+        dot.setAttribute("aria-hidden", "true");
+        titre.appendChild(dot);
+        // L'état « non lue » est visuel : on le dit aussi aux lecteurs d'écran.
+        titre.appendChild(el("span", "visually-hidden unread-label", "Non lue —"));
+      }
+      titre.appendChild(el("span", null, n.title || LIBELLES[n.type] || "Notification"));
+      body.appendChild(titre);
+
+      if (n.body) body.appendChild(el("p", "notif-text", n.body));
+
+      const meta = LIBELLES[n.type] ? `${LIBELLES[n.type]} · ${formatDate(n.createdAt)}` : formatDate(n.createdAt);
+      body.appendChild(el("p", "notif-date", meta));
+
+      node.appendChild(body);
+      node.addEventListener("click", (e) => { e.preventDefault(); ouvrir(n, node); });
+      return node;
+    }
+
+    function render() {
+      if (!notifications.length) {
+        const li = document.createElement("li");
+        li.appendChild(el("p", "empty", "Aucune notification pour le moment. Les messages de votre banque apparaîtront ici."));
+        listEl.replaceChildren(li);
+        majResume();
+        return;
+      }
+      const items = notifications.map((n) => {
+        const li = document.createElement("li");
+        li.appendChild(renderItem(n));
+        return li;
+      });
+      listEl.replaceChildren(...items);
+      majResume();
+    }
+
+    // ---------------------------------------------------------------
+    // Tout marquer comme lu
+    // ---------------------------------------------------------------
+    readAllBtn.addEventListener("click", async () => {
+      readAllBtn.disabled = true;
+      showMsg(msg, "", "info");
+      try {
+        const data = await api("/api/client/notifications/read-all", { method: "POST" });
+        const n = data && typeof data.marquees === "number" ? data.marquees : 0;
+        showMsg(msg, n > 0 ? `${n} notification${n > 1 ? "s" : ""} marquée${n > 1 ? "s" : ""} comme lue${n > 1 ? "s" : ""}.` : "Tout était déjà lu.", "success");
+        notifications = notifications.map((item) => (item.readAt ? item : { ...item, readAt: new Date().toISOString() }));
+        render();
+        refreshNotificationBadge();
+      } catch (err) {
+        showMsg(msg, err && err.message ? err.message : "Opération impossible.", "error");
+        majResume();
+      }
+    });
+
+    // ---------------------------------------------------------------
+    // Chargement
+    // ---------------------------------------------------------------
+    async function load() {
+      try {
+        const data = await api("/api/client/notifications");
+        notifications = Array.isArray(data) ? data : [];
+        render();
+      } catch (err) {
+        notifications = [];
+        const li = document.createElement("li");
+        li.appendChild(el("div", "msg error", err && err.message ? err.message : "Notifications indisponibles."));
+        listEl.replaceChildren(li);
+        summaryEl.textContent = "Notifications indisponibles.";
+        readAllBtn.disabled = true;
+      }
+    }
+
+    load();
+  </script>
+</body>
+</html>

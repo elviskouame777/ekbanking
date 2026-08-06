@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Composition abstraite : lignes de registre empilées, évoquant les comptes">
+  <defs>
+    <linearGradient id="ek-s1-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1B302E"/>
+      <stop offset="1" stop-color="#2C504D"/>
+    </linearGradient>
+    <linearGradient id="ek-s1-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F0EDDE" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#5CA785" stop-opacity="0.35"/>
+    </linearGradient>
+    <clipPath id="ek-s1-frame"><rect x="0" y="0" width="800" height="600"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#ek-s1-frame)">
+    <rect width="800" height="600" fill="url(#ek-s1-bg)"/>
+
+    <!-- arcs d'ambiance -->
+    <g fill="none" stroke="#5CA785" stroke-opacity="0.22">
+      <circle cx="740" cy="110" r="230" stroke-width="1"/>
+      <circle cx="740" cy="110" r="170" stroke-width="2"/>
+      <circle cx="740" cy="110" r="110" stroke-width="1"/>
+    </g>
+
+    <!-- registre : bandes empilées de longueurs variables -->
+    <g>
+      <rect x="96" y="150" width="470" height="14" rx="7" fill="url(#ek-s1-bar)"/>
+      <rect x="96" y="204" width="330" height="14" rx="7" fill="url(#ek-s1-bar)" opacity="0.78"/>
+      <rect x="96" y="258" width="558" height="14" rx="7" fill="url(#ek-s1-bar)" opacity="0.62"/>
+      <rect x="96" y="312" width="250" height="14" rx="7" fill="url(#ek-s1-bar)" opacity="0.88"/>
+      <rect x="96" y="366" width="418" height="14" rx="7" fill="url(#ek-s1-bar)" opacity="0.55"/>
+      <rect x="96" y="420" width="304" height="14" rx="7" fill="url(#ek-s1-bar)" opacity="0.72"/>
+    </g>
+
+    <!-- puces d'alignement -->
+    <g fill="#F1D600" fill-opacity="0.85">
+      <circle cx="70" cy="157" r="5"/>
+      <circle cx="70" cy="265" r="5"/>
+      <circle cx="70" cy="373" r="5"/>
+    </g>
+    <g fill="#5CA785" fill-opacity="0.6">
+      <circle cx="70" cy="211" r="5"/>
+      <circle cx="70" cy="319" r="5"/>
+      <circle cx="70" cy="427" r="5"/>
+    </g>
+
+    <!-- règle verticale -->
+    <rect x="40" y="130" width="1.5" height="324" fill="#F0EDDE" opacity="0.28"/>
+
+    <!-- socle crème -->
+    <path d="M 800 600 L 800 500 L 520 600 Z" fill="#F0EDDE" opacity="0.10"/>
+    <rect x="96" y="492" width="200" height="3" fill="#F1D600" opacity="0.8"/>
+  </g>
+</svg>

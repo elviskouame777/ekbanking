@@ -1,0 +1,943 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fiche client — Admin EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <p style="margin-bottom:var(--ek-sp-4);"><a href="clients.html">&larr; Retour aux clients</a></p>
+
+    <div id="header"></div>
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+    <div class="section-title">
+      <h2>Comptes du client</h2>
+      <span class="hint" style="margin:0;">IBAN, devise, solde, blocage, ajustement, cartes et historique</span>
+    </div>
+    <div id="accounts"><div class="empty">Chargement de la fiche…</div></div>
+
+    <div class="section-title">
+      <h2>Carnet de bénéficiaires</h2>
+      <span class="hint" style="margin:0;">Gel de 24 h à l'ajout — vous pouvez débloquer sans attendre</span>
+    </div>
+    <div id="beneficiaries" class="card"><div class="empty">Chargement du carnet…</div></div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+  /* ======================================================================
+     FICHE CLIENT — back-office
+     · Aucune donnée venant de l'API n'est insérée avec innerHTML : tout est
+       construit avec createElement / textContent.
+     · Chaque appel réseau est isolé : un échec affiche un message, jamais un
+       écran blanc ni une exception non attrapée.
+     · Les soldes ne sont JAMAIS calculés ici. Toute écriture modifiée ou
+       supprimée est renvoyée au serveur, qui rejoue la chaîne ; on recharge
+       ensuite la fiche entière pour afficher les soldes recalculés.
+     ====================================================================== */
+  (function () {
+    "use strict";
+
+    requireAuth();
+    renderNav("clients.html");
+
+    var userId = new URLSearchParams(location.search).get("id");
+    var msgEl = document.getElementById("msg");
+    var headerEl = document.getElementById("header");
+    var accountsEl = document.getElementById("accounts");
+
+    /* ---------------- utilitaires DOM ---------------- */
+
+    function el(tag, attrs, kids) {
+      var node = document.createElement(tag);
+      if (attrs) {
+        for (var k in attrs) {
+          if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
+          var v = attrs[k];
+          if (v === null || v === undefined || v === false) continue;
+          if (k === "class") node.className = v;
+          else if (k === "text") node.textContent = v;
+          else if (k.indexOf("on") === 0 && typeof v === "function") node.addEventListener(k.slice(2), v);
+          else node.setAttribute(k, v === true ? "" : String(v));
+        }
+      }
+      if (kids) {
+        var list = Array.isArray(kids) ? kids : [kids];
+        for (var i = 0; i < list.length; i++) {
+          var c = list[i];
+          if (c === null || c === undefined || c === false) continue;
+          node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+        }
+      }
+      return node;
+    }
+
+    function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); }
+    function txt(s) { return document.createTextNode(s); }
+
+    /* api() perd le détail zod des erreurs de validation : on remet une phrase
+       française lisible plutôt qu'un « [object Object] ». */
+    function errText(err) {
+      var m = err && err.message ? String(err.message) : "";
+      if (!m || m === "[object Object]" || m === "undefined") {
+        return "Données refusées par le serveur. Vérifiez les valeurs saisies.";
+      }
+      return m;
+    }
+
+    function flash(text, type) {
+      showMsg(msgEl, text, type || "info");
+      try { msgEl.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* ignoré */ }
+    }
+    function clearFlash() { showMsg(msgEl, "", "info"); msgEl.style.display = "none"; }
+
+    function withBusy(btn, label, run) {
+      var previous = btn ? btn.textContent : null;
+      if (btn) { btn.disabled = true; btn.textContent = label; }
+      var restore = function () { if (btn) { btn.disabled = false; btn.textContent = previous; } };
+      return Promise.resolve().then(run).then(
+        function (v) { restore(); return v; },
+        function (e) { restore(); throw e; }
+      );
+    }
+
+    /* ---------------- libellés ---------------- */
+
+    function statusLabel(s) {
+      return { PENDING: "En attente", ACTIVE: "Actif", REJECTED: "Rejeté", SUSPENDED: "Suspendu", BLOCKED: "Bloqué" }[s] || s;
+    }
+    function accountStatusLabel(s) {
+      return { ACTIVE: "Actif", BLOCKED: "Bloqué", CLOSED: "Clôturé" }[s] || s;
+    }
+    function cardStatusLabel(s) {
+      return { PENDING: "En attente", ACTIVE: "Active", BLOCKED: "Bloquée", REJECTED: "Rejetée" }[s] || s;
+    }
+    function accountTypeLabel(t) {
+      return t === "SAVINGS" ? "Compte épargne" : "Compte courant";
+    }
+
+    /* ---------------- IBAN : contrôle AVANT l'envoi ----------------
+       Même règle que backend/src/lib/iban.ts : structure + clé mod-97.
+       Ce contrôle local évite un aller-retour ; le serveur revérifie tout. */
+
+    function normIban(value) {
+      return String(value === null || value === undefined ? "" : value).replace(/[\s-]/g, "").toUpperCase();
+    }
+    function formatIban(value) {
+      var v = normIban(value);
+      return v ? v.replace(/(.{4})/g, "$1 ").trim() : "";
+    }
+    function ibanMod97(iban) {
+      var rearranged = iban.slice(4) + iban.slice(0, 4);
+      var remainder = 0;
+      for (var i = 0; i < rearranged.length; i++) {
+        var ch = rearranged.charCodeAt(i);
+        var chunk;
+        if (ch >= 65 && ch <= 90) chunk = String(ch - 55);
+        else chunk = rearranged.charAt(i);
+        for (var j = 0; j < chunk.length; j++) {
+          remainder = (remainder * 10 + Number(chunk.charAt(j))) % 97;
+        }
+      }
+      return remainder;
+    }
+    function ibanError(value) {
+      var iban = normIban(value);
+      if (!iban) return "Saisissez un IBAN.";
+      if (!/^[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}$/.test(iban)) {
+        return "Format invalide : 2 lettres de pays, 2 chiffres de clé, puis 10 à 30 caractères.";
+      }
+      if (ibanMod97(iban) !== 1) {
+        return "Clé de contrôle mod-97 incorrecte : cet IBAN n'existe pas (erreur de frappe ?).";
+      }
+      return null;
+    }
+
+    /* ---------------- devises ----------------
+       Le référentiel vient du serveur ; cette liste de repli garde l'écran
+       utilisable si /api/admin/site/currencies tombe. */
+
+    var FALLBACK_CURRENCIES = [
+      { code: "XOF", libelle: "Franc CFA (UEMOA)" },
+      { code: "XAF", libelle: "Franc CFA (CEMAC)" },
+      { code: "EUR", libelle: "Euro" },
+      { code: "USD", libelle: "Dollar américain" },
+      { code: "MAD", libelle: "Dirham marocain" },
+      { code: "GBP", libelle: "Livre sterling" },
+      { code: "CHF", libelle: "Franc suisse" },
+      { code: "CAD", libelle: "Dollar canadien" },
+      { code: "NGN", libelle: "Naira nigérian" },
+      { code: "GHS", libelle: "Cedi ghanéen" },
+      { code: "TND", libelle: "Dinar tunisien" },
+      { code: "DZD", libelle: "Dinar algérien" }
+    ];
+    var currencies = FALLBACK_CURRENCIES;
+
+    function loadCurrencies() {
+      return api("/api/admin/site/currencies").then(function (data) {
+        if (data && Array.isArray(data.devises) && data.devises.length) currencies = data.devises;
+      }).catch(function () { /* on garde la liste de repli */ });
+    }
+
+    function currencySelect(current) {
+      var select = el("select", { "aria-label": "Devise du compte" });
+      var seen = false;
+      currencies.forEach(function (c) {
+        var code = c.code || c;
+        if (code === current) seen = true;
+        select.appendChild(el("option", {
+          value: code,
+          text: code + " — " + (c.libelle || code)
+        }));
+      });
+      if (!seen && current) {
+        select.appendChild(el("option", { value: current, text: current + " — devise actuelle" }));
+      }
+      select.value = current || "";
+      return select;
+    }
+
+    /* ---------------- modale générique ----------------
+       Ids distincts de ceux de promptReason() (#reason-*) : les deux modales
+       peuvent coexister sans collision. */
+
+    var dialogSeq = 0;
+
+    function dialog(opts) {
+      return new Promise(function (resolve) {
+        dialogSeq += 1;
+        var titleId = "dlg-title-" + dialogSeq;
+        var backdrop = el("div", { class: "modal-backdrop" });
+        var box = el("div", {
+          class: opts.wide ? "modal modal-wide" : "modal",
+          role: "dialog", "aria-modal": "true", "aria-labelledby": titleId
+        }, [el("h3", { id: titleId, text: opts.title })]);
+
+        (opts.body || []).forEach(function (n) { if (n) box.appendChild(n); });
+
+        var errBox = el("p", { class: "msg error", style: "display:none;", role: "alert" });
+        box.appendChild(errBox);
+
+        var cancel = el("button", { type: "button", class: "secondary", text: opts.cancelLabel || "Annuler" });
+        var ok = el("button", {
+          type: "button",
+          class: opts.danger ? "danger" : null,
+          text: opts.confirmLabel || "Confirmer"
+        });
+        box.appendChild(el("div", {
+          class: "actions",
+          style: "margin-top:var(--ek-sp-5);justify-content:flex-end;"
+        }, [cancel, ok]));
+
+        backdrop.appendChild(box);
+        document.body.appendChild(backdrop);
+
+        function close(value) {
+          document.removeEventListener("keydown", onKey, true);
+          if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+          resolve(value);
+        }
+        function onKey(e) { if (e.key === "Escape") { e.preventDefault(); close(null); } }
+        function fail(text) { clear(errBox); errBox.appendChild(txt(text)); errBox.style.display = "block"; }
+
+        document.addEventListener("keydown", onKey, true);
+        backdrop.addEventListener("mousedown", function (e) { if (e.target === backdrop) close(null); });
+        cancel.addEventListener("click", function () { close(null); });
+        ok.addEventListener("click", function () {
+          errBox.style.display = "none";
+          var value = true;
+          if (opts.read) {
+            try { value = opts.read(fail); } catch (e) { fail(errText(e)); return; }
+          }
+          if (value === null || value === undefined || value === false) return;
+          close(value);
+        });
+
+        try { (opts.focusFirst || ok).focus(); } catch (e) { /* ignoré */ }
+      });
+    }
+
+    function confirmDialog(title, lines, opts) {
+      var o = opts || {};
+      return dialog({
+        title: title,
+        danger: o.danger !== false,
+        confirmLabel: o.confirmLabel || "Confirmer",
+        body: lines.map(function (line) {
+          if (line && line.node) return line.node;
+          return el("p", { class: line && line.strong ? "zone-note" : "hint", text: line && line.text ? line.text : String(line) });
+        })
+      }).then(function (v) { return v === true; });
+    }
+
+    /* ======================================================================
+       EN-TÊTE CLIENT
+       ====================================================================== */
+
+    function renderHeader(user) {
+      clear(headerEl);
+      var title = el("h1", { style: "margin:0 0 var(--ek-sp-2);" }, [
+        txt(user.firstName + " " + user.lastName + " "),
+        el("span", { class: "badge " + String(user.status).toLowerCase(), text: statusLabel(user.status) })
+      ]);
+      var sub = el("p", { class: "hint", style: "margin:0;" }, [
+        txt(user.email + (user.phone ? " · " + user.phone : "") + " · client depuis le " + formatDate(user.createdAt))
+      ]);
+
+      var actions = el("div", { class: "actions" });
+      if (user.status === "ACTIVE") {
+        var suspend = el("button", { class: "danger", id: "suspend-btn", text: "Suspendre ce client" });
+        suspend.addEventListener("click", function () {
+          confirmDialog("Suspendre ce client ?", [
+            { text: user.firstName + " " + user.lastName + " ne pourra plus se connecter à son espace.", strong: true },
+            "Ses comptes, virements et cartes restent inchangés. L'action est réversible depuis la base."
+          ], { confirmLabel: "Suspendre" }).then(function (yes) {
+            if (!yes) return;
+            withBusy(suspend, "Suspension…", function () {
+              return api("/api/admin/users/" + userId + "/suspend", { method: "POST" });
+            }).then(function () {
+              flash("Client suspendu.", "success");
+              load();
+            }).catch(function (e) { flash(errText(e), "error"); });
+          });
+        });
+        actions.appendChild(suspend);
+      }
+
+      headerEl.appendChild(el("div", { class: "card" }, [
+        el("div", {
+          style: "display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--ek-sp-4);"
+        }, [el("div", {}, [title, sub]), actions])
+      ]));
+    }
+
+    /* ======================================================================
+       BLOC IBAN
+       ====================================================================== */
+
+    function ibanBlock(account) {
+      var box = el("fieldset", { class: "zone-warn", style: "margin:var(--ek-sp-5) 0 0;" }, [
+        el("legend", { text: "IBAN du compte" })
+      ]);
+
+      var valueLine = el("div", { class: "iban-row", style: "margin-bottom:var(--ek-sp-3);" });
+      if (account.iban) {
+        valueLine.appendChild(el("span", { class: "iban-value", text: formatIban(account.iban) }));
+      } else {
+        valueLine.appendChild(el("span", { class: "iban-none", text: "Aucun IBAN attribué à ce compte." }));
+      }
+      box.appendChild(valueLine);
+
+      var genBtn = el("button", { type: "button", class: "secondary", text: "Générer un IBAN" });
+      var manualBtn = el("button", { type: "button", class: "secondary", text: "Saisir manuellement" });
+      var removeBtn = account.iban
+        ? el("button", { type: "button", class: "danger", text: "Retirer l'IBAN" })
+        : null;
+      box.appendChild(el("div", { class: "actions" }, [genBtn, manualBtn, removeBtn]));
+
+      /* --- saisie manuelle, dépliée à la demande --- */
+      var manualWrap = el("div", { hidden: true, style: "margin-top:var(--ek-sp-4);" });
+      var input = el("input", {
+        type: "text", class: "iban-input", maxlength: 42, autocomplete: "off", spellcheck: "false",
+        placeholder: "FR76 3000 6000 0112 3456 7890 189", "aria-label": "IBAN à enregistrer"
+      });
+      var localErr = el("p", { class: "msg error", style: "display:none;", role: "alert" });
+      var applyBtn = el("button", { type: "button", text: "Enregistrer cet IBAN" });
+      var cancelBtn = el("button", { type: "button", class: "secondary", text: "Annuler" });
+      manualWrap.appendChild(el("label", {}, [txt("IBAN (les espaces sont ignorés)"), input]));
+      manualWrap.appendChild(el("p", {
+        class: "hint",
+        text: "Le format et la clé de contrôle mod-97 sont vérifiés ici avant l'envoi, puis de nouveau par le serveur."
+      }));
+      manualWrap.appendChild(localErr);
+      manualWrap.appendChild(el("div", { class: "actions" }, [applyBtn, cancelBtn]));
+      box.appendChild(manualWrap);
+
+      function showLocal(text) {
+        clear(localErr);
+        if (!text) { localErr.style.display = "none"; return; }
+        localErr.appendChild(txt(text));
+        localErr.style.display = "block";
+      }
+
+      manualBtn.addEventListener("click", function () {
+        manualWrap.hidden = !manualWrap.hidden;
+        showLocal(null);
+        if (!manualWrap.hidden) {
+          input.value = account.iban ? formatIban(account.iban) : "";
+          try { input.focus(); } catch (e) { /* ignoré */ }
+        }
+      });
+      cancelBtn.addEventListener("click", function () { manualWrap.hidden = true; showLocal(null); });
+      input.addEventListener("input", function () { showLocal(null); });
+
+      genBtn.addEventListener("click", function () {
+        clearFlash();
+        withBusy(genBtn, "Génération…", function () {
+          return api("/api/admin/accounts/" + account.id + "/iban", {
+            method: "POST", body: { mode: "generate" }
+          });
+        }).then(function (res) {
+          flash("IBAN généré pour le compte " + account.accountNumber + " : " + (res.ibanFormate || res.iban) + ".", "success");
+          load();
+        }).catch(function (e) { flash(errText(e), "error"); });
+      });
+
+      applyBtn.addEventListener("click", function () {
+        var problem = ibanError(input.value);
+        if (problem) { showLocal(problem); try { input.focus(); } catch (e) { /* ignoré */ } return; }
+        showLocal(null);
+        clearFlash();
+        withBusy(applyBtn, "Enregistrement…", function () {
+          return api("/api/admin/accounts/" + account.id + "/iban", {
+            method: "POST", body: { mode: "manual", iban: normIban(input.value) }
+          });
+        }).then(function (res) {
+          flash("IBAN enregistré pour le compte " + account.accountNumber + " : " + (res.ibanFormate || res.iban) + ".", "success");
+          load();
+        }).catch(function (e) {
+          /* Erreur SERVEUR (IBAN déjà pris, pays refusé…) : affichée dans le bloc. */
+          showLocal(errText(e));
+        });
+      });
+
+      if (removeBtn) {
+        removeBtn.addEventListener("click", function () {
+          confirmDialog("Retirer l'IBAN de ce compte ?", [
+            { text: "IBAN concerné : " + formatIban(account.iban), strong: true },
+            "Le compte restera utilisable, mais il ne pourra plus être désigné par IBAN pour un virement externe."
+          ], { confirmLabel: "Retirer l'IBAN" }).then(function (yes) {
+            if (!yes) return;
+            clearFlash();
+            withBusy(removeBtn, "Retrait…", function () {
+              return api("/api/admin/accounts/" + account.id + "/iban", { method: "DELETE" });
+            }).then(function () {
+              flash("IBAN retiré du compte " + account.accountNumber + ".", "success");
+              load();
+            }).catch(function (e) { flash(errText(e), "error"); });
+          });
+        });
+      }
+
+      return box;
+    }
+
+    /* ======================================================================
+       BLOC DEVISE DU COMPTE — aucune conversion, jamais
+       ====================================================================== */
+
+    function currencyBlock(account) {
+      var select = currencySelect(account.currency);
+      var applyBtn = el("button", { type: "button", text: "Changer la devise" });
+
+      var box = el("fieldset", { class: "zone-warn", style: "margin:var(--ek-sp-5) 0 0;" }, [
+        el("legend", { text: "Devise de ce compte" }),
+        el("p", {
+          class: "zone-note soft",
+          text: "Aucun montant ne sera converti — seule l'unité affichée change. Le solde et toutes les écritures gardent exactement les mêmes valeurs."
+        }),
+        el("div", { class: "row", style: "align-items:flex-end;" }, [
+          el("div", {}, [el("label", {}, [txt("Devise"), select])]),
+          el("div", { style: "flex:0;" }, [applyBtn])
+        ])
+      ]);
+
+      applyBtn.addEventListener("click", function () {
+        var next = select.value;
+        if (!next || next === account.currency) {
+          flash("Ce compte est déjà libellé en " + account.currency + ".", "info");
+          return;
+        }
+        confirmDialog("Changer la devise du compte " + account.accountNumber + " ?", [
+          { text: "Le solde de " + money(account.balance, account.currency) + " deviendra " + money(account.balance, next) + " : le NOMBRE est identique, seule l'unité change. Aucun taux de change n'est appliqué.", strong: true },
+          "Cette étiquette s'applique aussi à tout l'historique du compte. Le client verra immédiatement ses montants libellés en " + next + "."
+        ], { confirmLabel: "Changer en " + next }).then(function (yes) {
+          if (!yes) return;
+          clearFlash();
+          withBusy(applyBtn, "Changement…", function () {
+            return api("/api/admin/accounts/" + account.id + "/currency", {
+              method: "PUT", body: { currency: next }
+            });
+          }).then(function (res) {
+            flash(res.message || ("Devise changée en " + next + ". Aucun montant converti."), "success");
+            load();
+          }).catch(function (e) { flash(errText(e), "error"); });
+        });
+      });
+
+      return box;
+    }
+
+    /* ======================================================================
+       BLOC AJUSTEMENT MANUEL (hooks existants conservés)
+       ====================================================================== */
+
+    function adjustmentBlock(account) {
+      var amount = el("input", {
+        type: "number", step: "0.01", placeholder: "ex : 50000 ou -20000", required: true
+      });
+      amount.setAttribute("data-adjustment-amount", "");
+      var reason = el("input", {
+        type: "text", placeholder: "ex : régularisation guichet", required: true, maxlength: 280
+      });
+      reason.setAttribute("data-adjustment-reason", "");
+      var submit = el("button", { type: "submit", text: "Appliquer" });
+
+      var form = el("form", { class: "row", style: "align-items:flex-end;" }, [
+        el("div", {}, [el("label", {}, [txt("Montant (+ dépôt / − retrait)"), amount])]),
+        el("div", {}, [el("label", {}, [txt("Raison"), reason])]),
+        el("div", { style: "flex:0;" }, [submit])
+      ]);
+      form.setAttribute("data-adjustment-form", account.id);
+
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        clearFlash();
+        var value = Number(amount.value);
+        var why = reason.value.trim();
+        if (!value || !isFinite(value)) { flash("Le montant de l'ajustement ne peut pas être nul.", "error"); return; }
+        if (!why) { flash("La raison de l'ajustement est obligatoire.", "error"); return; }
+        withBusy(submit, "Application…", function () {
+          return api("/api/admin/accounts/" + account.id + "/adjustment", {
+            method: "POST", body: { amount: value, reason: why }
+          });
+        }).then(function () {
+          flash("Ajustement appliqué. Le solde du compte et l'historique ont été mis à jour.", "success");
+          load();
+        }).catch(function (err) { flash(errText(err), "error"); });
+      });
+
+      return el("fieldset", {
+        style: "margin:var(--ek-sp-5) 0 0;background:var(--ek-cream);border-color:var(--ek-cream-line);border-left:3px solid var(--ek-gold-warm);"
+      }, [
+        el("legend", { text: "Ajustement manuel du solde — opération sensible" }),
+        el("p", {
+          class: "hint", style: "margin:0 0 var(--ek-sp-2);",
+          text: "Le montant est porté immédiatement au compte et inscrit à l'historique, sans validation supplémentaire. Montant positif pour un dépôt, négatif pour un retrait."
+        }),
+        form
+      ]);
+    }
+
+    /* ======================================================================
+       CARTES DU COMPTE
+       ====================================================================== */
+
+    function cardsBlock(account) {
+      var wrap = el("div", {});
+      wrap.setAttribute("data-cards", account.id);
+      var cards = Array.isArray(account.cards) ? account.cards : [];
+
+      if (!cards.length) {
+        wrap.appendChild(el("div", { class: "empty", text: "Aucune carte." }));
+        return wrap;
+      }
+
+      var tbody = el("tbody");
+      cards.forEach(function (c) {
+        var actions = el("td", { class: "actions" });
+        if (c.status === "ACTIVE" || c.status === "BLOCKED") {
+          var toggle = el("button", {
+            class: "secondary",
+            text: c.status === "ACTIVE" ? "Bloquer" : "Débloquer"
+          });
+          toggle.setAttribute("data-toggle-card", c.id);
+          toggle.addEventListener("click", function () {
+            clearFlash();
+            withBusy(toggle, "…", function () {
+              return api("/api/admin/cards/" + c.id + "/toggle-block", { method: "POST" });
+            }).then(function () { load(); })
+              .catch(function (e) { flash(errText(e), "error"); });
+          });
+          actions.appendChild(toggle);
+        }
+        actions.appendChild(el("a", {
+          class: "btn secondary", href: "cards.html", text: "Gérer"
+        }));
+
+        tbody.appendChild(el("tr", {}, [
+          el("td", { text: c.last4 ? "•••• " + c.last4 : "—" }),
+          el("td", { text: c.expiryMonth ? (String(c.expiryMonth).length < 2 ? "0" + c.expiryMonth : String(c.expiryMonth)) + "/" + c.expiryYear : "—" }),
+          el("td", {}, [el("span", { class: "badge " + String(c.status).toLowerCase(), text: cardStatusLabel(c.status) })]),
+          actions
+        ]));
+      });
+
+      wrap.appendChild(el("table", {}, [
+        el("thead", {}, [el("tr", {}, [
+          el("th", { text: "Numéro" }),
+          el("th", { text: "Expiration" }),
+          el("th", { text: "Statut" }),
+          el("th", { class: "col-actions" }, [el("span", { class: "visually-hidden", text: "Actions" })])
+        ])]),
+        tbody
+      ]));
+      return wrap;
+    }
+
+    /* ======================================================================
+       HISTORIQUE ÉDITABLE
+       Le serveur recalcule TOUTE la chaîne : on ne touche jamais à
+       balanceAfter ici, on recharge la fiche après chaque opération.
+       ====================================================================== */
+
+    /** "2026-08-06T15:17" attendu par <input type="datetime-local"> (heure locale). */
+    function toLocalInput(iso) {
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return "";
+      function p(n) { return (n < 10 ? "0" : "") + n; }
+      return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+        "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+    }
+
+    function editEntry(entry, account) {
+      var typeSelect = el("select", { "aria-label": "Sens de l'écriture" }, [
+        el("option", { value: "CREDIT", text: "Crédit (entrée d'argent)" }),
+        el("option", { value: "DEBIT", text: "Débit (sortie d'argent)" })
+      ]);
+      typeSelect.value = entry.type;
+
+      var amountInput = el("input", { type: "number", step: "0.01", min: "0.01", required: true });
+      amountInput.value = String(entry.amount);
+
+      var noteInput = el("input", { type: "text", maxlength: 280, autocomplete: "off" });
+      noteInput.value = entry.note || "";
+
+      var dateInput = el("input", { type: "datetime-local" });
+      dateInput.value = toLocalInput(entry.createdAt);
+
+      return dialog({
+        title: "Modifier l'écriture du " + formatDate(entry.createdAt),
+        confirmLabel: "Enregistrer et recalculer",
+        focusFirst: amountInput,
+        body: [
+          el("p", {
+            class: "zone-note",
+            text: "Modification DIRECTE : la valeur d'origine disparaît du registre du client, sans écriture de correction. Les soldes de toutes les écritures suivantes et le solde du compte seront recalculés par le serveur."
+          }),
+          el("div", { class: "row" }, [
+            el("div", {}, [el("label", {}, [txt("Sens"), typeSelect])]),
+            el("div", {}, [el("label", {}, [txt("Montant (" + account.currency + ")"), amountInput])])
+          ]),
+          el("label", {}, [txt("Note"), noteInput]),
+          el("label", {}, [txt("Date et heure"), dateInput]),
+          el("p", {
+            class: "hint",
+            text: "Changer la date déplace l'écriture dans la chronologie : la chaîne des soldes est rejouée dans le nouvel ordre."
+          })
+        ],
+        read: function (fail) {
+          var raw = amountInput.value.trim();
+          var value = Number(raw);
+          if (!raw || !isFinite(value) || value <= 0) {
+            fail("Le montant doit être un nombre strictement positif. Le sens (débit ou crédit) se choisit au-dessus.");
+            return null;
+          }
+          var when = null;
+          if (dateInput.value) {
+            var d = new Date(dateInput.value);
+            if (isNaN(d.getTime())) { fail("Date invalide."); return null; }
+            when = d.toISOString();
+          }
+          var patch = {
+            type: typeSelect.value,
+            amount: raw,                       /* chaîne : jamais de flottant JS */
+            note: noteInput.value.trim() || null
+          };
+          if (when) patch.createdAt = when;
+          return patch;
+        }
+      });
+    }
+
+    function ledgerBlock(account, entries) {
+      var wrap = el("div", {});
+      wrap.setAttribute("data-ledger", account.id);
+
+      wrap.appendChild(el("p", {
+        class: "zone-note",
+        text: "Modifier ou supprimer une écriture est IRRÉVERSIBLE et ne laisse aucune trace dans l'historique du client : la ligne d'origine disparaît vraiment. Après chaque opération, les soldes de toutes les lignes suivantes et le solde du compte sont recalculés."
+      }));
+
+      if (!entries.length) {
+        wrap.appendChild(el("div", { class: "empty", text: "Aucune opération." }));
+        return wrap;
+      }
+
+      var tbody = el("tbody");
+      entries.forEach(function (entry) {
+        var isCredit = entry.type === "CREDIT";
+
+        var editBtn = el("button", { class: "secondary", text: "Modifier" });
+        var delBtn = el("button", { class: "danger", text: "Supprimer" });
+
+        editBtn.addEventListener("click", function () {
+          editEntry(entry, account).then(function (patch) {
+            if (!patch) return;
+            clearFlash();
+            withBusy(editBtn, "…", function () {
+              return api("/api/admin/ledger/" + entry.id, { method: "PUT", body: patch });
+            }).then(function (res) {
+              flash(res.message || "Écriture modifiée. Les soldes suivants ont été recalculés.", "success");
+              load();
+            }).catch(function (e) { flash(errText(e), "error"); });
+          });
+        });
+
+        delBtn.addEventListener("click", function () {
+          confirmDialog("Supprimer définitivement cette écriture ?", [
+            {
+              text: "Écriture du " + formatDate(entry.createdAt) + " — " +
+                (isCredit ? "crédit de " : "débit de ") + money(entry.amount, account.currency) +
+                (entry.note ? " (« " + entry.note + " »)" : ""),
+              strong: true
+            },
+            "Elle sera retirée du registre sans contre-passation : le client n'en verra plus aucune trace.",
+            "Les soldes de toutes les écritures postérieures et le solde du compte seront recalculés par le serveur."
+          ], { confirmLabel: "Supprimer et recalculer" }).then(function (yes) {
+            if (!yes) return;
+            clearFlash();
+            withBusy(delBtn, "…", function () {
+              return api("/api/admin/ledger/" + entry.id, { method: "DELETE" });
+            }).then(function (res) {
+              flash(res.message || "Écriture supprimée. Les soldes suivants ont été recalculés.", "success");
+              load();
+            }).catch(function (e) { flash(errText(e), "error"); });
+          });
+        });
+
+        tbody.appendChild(el("tr", {}, [
+          el("td", { text: formatDate(entry.createdAt) }),
+          el("td", { text: isCredit ? "Crédit" : "Débit" }),
+          el("td", {
+            class: "num",
+            style: "color:" + (isCredit ? "var(--ek-ok-ink)" : "var(--ek-bad-ink)"),
+            text: (isCredit ? "+" : "−") + money(entry.amount, account.currency)
+          }),
+          el("td", { class: "num", text: money(entry.balanceAfter, account.currency) }),
+          el("td", { class: "note-cell", text: entry.note || "" }),
+          el("td", { class: "actions" }, [editBtn, delBtn])
+        ]));
+      });
+
+      wrap.appendChild(el("table", {}, [
+        el("thead", {}, [el("tr", {}, [
+          el("th", { text: "Date" }),
+          el("th", { text: "Type" }),
+          el("th", { class: "num", text: "Montant" }),
+          el("th", { class: "num", text: "Solde après" }),
+          el("th", { text: "Note" }),
+          el("th", { class: "col-actions" }, [el("span", { class: "visually-hidden", text: "Actions" })])
+        ])]),
+        tbody
+      ]));
+      return wrap;
+    }
+
+    /* ======================================================================
+       CARTE DE COMPTE
+       ====================================================================== */
+
+    function accountCard(account) {
+      var toggle = el("button", {
+        class: "secondary",
+        text: account.status === "ACTIVE" ? "Bloquer le compte" : "Débloquer le compte"
+      });
+      toggle.setAttribute("data-toggle-account", account.id);
+      toggle.addEventListener("click", function () {
+        clearFlash();
+        withBusy(toggle, "…", function () {
+          return api("/api/admin/accounts/" + account.id + "/toggle-block", { method: "POST" });
+        }).then(function () { load(); })
+          .catch(function (e) { flash(errText(e), "error"); });
+      });
+
+      var card = el("div", { class: "card", tabindex: "0", role: "region", "aria-label": "Compte " + account.accountNumber }, [
+        el("div", {
+          style: "display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--ek-sp-4);padding-bottom:var(--ek-sp-4);border-bottom:1px solid var(--ek-line);"
+        }, [
+          el("div", {}, [
+            el("h3", { style: "margin:0 0 var(--ek-sp-2);border:0;padding:0;", text: accountTypeLabel(account.type) }),
+            el("div", {
+              class: "hint",
+              style: "margin:0;display:flex;align-items:center;gap:var(--ek-sp-2);flex-wrap:wrap;"
+            }, [
+              el("code", { text: account.accountNumber }),
+              el("span", { class: "badge " + String(account.status).toLowerCase(), text: accountStatusLabel(account.status) }),
+              el("span", { text: account.currency })
+            ])
+          ]),
+          el("div", { class: "actions" }, [toggle])
+        ]),
+
+        el("div", { class: "kpi", style: "margin-top:var(--ek-sp-5);" }, [
+          el("span", { class: "value", text: money(account.balance, account.currency) }),
+          el("span", { class: "label", text: "Solde du compte" })
+        ]),
+
+        ibanBlock(account),
+        currencyBlock(account),
+        adjustmentBlock(account),
+
+        el("h3", { style: "margin:var(--ek-sp-6) 0 var(--ek-sp-4);", text: "Cartes" }),
+        cardsBlock(account),
+
+        el("h3", { style: "margin:var(--ek-sp-6) 0 var(--ek-sp-4);", text: "Historique" })
+      ]);
+
+      var ledgerHost = el("div", {}, [el("div", { class: "empty", text: "Chargement de l'historique…" })]);
+      card.appendChild(ledgerHost);
+
+      /* Le registre arrive par un second appel : son échec ne doit pas priver
+         l'admin du reste de la fiche. */
+      api("/api/admin/accounts/" + account.id).then(function (full) {
+        var entries = full && Array.isArray(full.ledgerEntries) ? full.ledgerEntries : [];
+        clear(ledgerHost);
+        ledgerHost.appendChild(ledgerBlock(account, entries));
+      }).catch(function (e) {
+        clear(ledgerHost);
+        ledgerHost.appendChild(el("div", {
+          class: "empty",
+          text: "Historique indisponible : " + errText(e)
+        }));
+      });
+
+      return card;
+    }
+
+    /* ======================================================================
+       CARNET DE BÉNÉFICIAIRES
+       Règle métier : un bénéficiaire fraîchement ajouté est gelé 24 h. L'admin
+       doit pouvoir lever ce gel depuis la fiche du client qui l'appelle, sans
+       aller chercher la file générale.
+       ====================================================================== */
+
+    function beneficiaryStatusLabel(s) {
+      return { COOLDOWN: "Gelé 24 h", ACTIVE: "Débloqué", BLOCKED: "Bloqué" }[s] || s;
+    }
+    function beneficiaryStatusClass(s) {
+      /* Le socle ne connaît pas « cooldown » : on réutilise ses états existants. */
+      return { COOLDOWN: "pending", ACTIVE: "active", BLOCKED: "blocked" }[s] || "";
+    }
+    function beneficiaryDelay(b) {
+      if (b.status === "BLOCKED") return "Jamais : bénéficiaire bloqué.";
+      if (b.status === "ACTIVE") return "Utilisable immédiatement.";
+      var ms = Number(b.disponibleDans) || 0;
+      if (ms <= 0) return "Le gel est écoulé : utilisable.";
+      return "Utilisable dans " + Math.floor(ms / 3600000) + " h " +
+        Math.ceil((ms % 3600000) / 60000) + " min (le " + formatDate(b.usableAt) + ").";
+    }
+
+    function beneficiaryAction(b, label, cls, path) {
+      return el("button", {
+        class: cls,
+        text: label,
+        onclick: function (ev) {
+          var btn = ev.currentTarget;
+          clearFlash();
+          withBusy(btn, "…", function () {
+            return api("/api/admin/beneficiaries/" + encodeURIComponent(b.id) + path, { method: "POST" });
+          }).then(function (r) {
+            flash((r && r.message) || "Bénéficiaire mis à jour.", "success");
+            loadBeneficiaries();
+          }).catch(function (e) { flash(errText(e), "error"); });
+        }
+      });
+    }
+
+    function beneficiaryRow(b) {
+      var coord = b.kind === "INTERNAL" ? (b.accountNumber || "—") : (b.iban || b.bankName || "—");
+      var actions = el("td", { class: "actions" });
+      if (b.status !== "ACTIVE") {
+        actions.appendChild(beneficiaryAction(b, "Débloquer immédiatement", "success", "/approve"));
+      }
+      if (b.status !== "BLOCKED") {
+        actions.appendChild(beneficiaryAction(b, "Bloquer", "danger", "/block"));
+      }
+
+      return el("tr", {}, [
+        el("td", {}, [
+          el("strong", { text: b.label }),
+          el("div", { class: "hint", style: "margin-top:2px;", text: b.kind === "INTERNAL" ? "Interne" : "Externe" })
+        ]),
+        el("td", {}, [el("code", { text: coord })]),
+        el("td", { text: formatDate(b.createdAt) }),
+        el("td", {}, [
+          el("span", { class: "badge " + beneficiaryStatusClass(b.status), text: beneficiaryStatusLabel(b.status) }),
+          el("div", { class: "hint", text: beneficiaryDelay(b) })
+        ]),
+        actions
+      ]);
+    }
+
+    function loadBeneficiaries() {
+      var host = document.getElementById("beneficiaries");
+      if (!host || !userId) return Promise.resolve();
+      return api("/api/admin/beneficiaries?userId=" + encodeURIComponent(userId)).then(function (list) {
+        clear(host);
+        if (!Array.isArray(list) || !list.length) {
+          host.appendChild(el("div", { class: "empty", text: "Ce client n'a enregistré aucun bénéficiaire." }));
+          return;
+        }
+        var head = el("tr");
+        ["Libellé", "Coordonnées", "Ajouté le", "Statut"].forEach(function (h) {
+          head.appendChild(el("th", { text: h }));
+        });
+        head.appendChild(el("th", { class: "col-actions" }, [
+          el("span", { class: "visually-hidden", text: "Actions" })
+        ]));
+        var body = el("tbody");
+        list.forEach(function (b) { body.appendChild(beneficiaryRow(b)); });
+        host.appendChild(el("table", {}, [el("thead", {}, [head]), body]));
+      }).catch(function (e) {
+        clear(host);
+        host.appendChild(el("div", { class: "empty", text: "Carnet indisponible. " + errText(e) }));
+      });
+    }
+
+    /* ======================================================================
+       CHARGEMENT
+       ====================================================================== */
+
+    function load() {
+      if (!userId) {
+        clear(accountsEl);
+        accountsEl.appendChild(el("div", { class: "empty", text: "Aucun client indiqué dans l'adresse." }));
+        flash("Adresse incomplète : il manque l'identifiant du client (?id=…).", "error");
+        return Promise.resolve();
+      }
+      return api("/api/admin/users/" + userId).then(function (user) {
+        renderHeader(user);
+        clear(accountsEl);
+        var list = Array.isArray(user.accounts) ? user.accounts : [];
+        if (!list.length) {
+          accountsEl.appendChild(el("div", { class: "empty", text: "Aucun compte pour ce client." }));
+          return;
+        }
+        list.forEach(function (a) { accountsEl.appendChild(accountCard(a)); });
+      }).catch(function (e) {
+        clear(accountsEl);
+        accountsEl.appendChild(el("div", {
+          class: "empty",
+          text: "Fiche client indisponible. " + errText(e)
+        }));
+        flash(errText(e) || "Fiche client indisponible.", "error");
+      });
+    }
+
+    loadCurrencies().then(load).then(loadBeneficiaries);
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Composition abstraite : rectangles arrondis superposés en oblique, évoquant les cartes virtuelles">
+  <defs>
+    <linearGradient id="ek-s3-bg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#162928"/>
+      <stop offset="1" stop-color="#2C504D"/>
+    </linearGradient>
+    <linearGradient id="ek-s3-card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F0EDDE"/>
+      <stop offset="1" stop-color="#C9DDD0"/>
+    </linearGradient>
+    <linearGradient id="ek-s3-card2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5CA785"/>
+      <stop offset="1" stop-color="#2E7D57"/>
+    </linearGradient>
+    <clipPath id="ek-s3-frame"><rect x="0" y="0" width="800" height="600"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#ek-s3-frame)">
+    <rect width="800" height="600" fill="url(#ek-s3-bg)"/>
+
+    <!-- arcs d'ambiance -->
+    <g fill="none" stroke="#5CA785" stroke-opacity="0.20">
+      <circle cx="90" cy="540" r="260" stroke-width="1"/>
+      <circle cx="90" cy="540" r="190" stroke-width="2"/>
+      <circle cx="90" cy="540" r="120" stroke-width="1"/>
+    </g>
+
+    <!-- carte du fond -->
+    <g transform="translate(400 300) rotate(-14)">
+      <rect x="-210" y="-170" width="420" height="264" rx="26" fill="url(#ek-s3-card2)" opacity="0.55"/>
+      <rect x="-210" y="-170" width="420" height="264" rx="26" fill="none" stroke="#F0EDDE" stroke-opacity="0.30" stroke-width="1"/>
+    </g>
+
+    <!-- carte principale -->
+    <g transform="translate(400 320) rotate(-14)">
+      <rect x="-210" y="-132" width="420" height="264" rx="26" fill="url(#ek-s3-card)"/>
+      <rect x="-210" y="-132" width="420" height="264" rx="26" fill="none" stroke="#213A38" stroke-opacity="0.25" stroke-width="1"/>
+      <!-- bande -->
+      <rect x="-210" y="-96" width="420" height="30" fill="#213A38" opacity="0.85"/>
+      <!-- puce -->
+      <rect x="-166" y="-24" width="62" height="46" rx="9" fill="#F1D600"/>
+      <rect x="-166" y="-24" width="62" height="46" rx="9" fill="none" stroke="#213A38" stroke-opacity="0.4" stroke-width="1"/>
+      <line x1="-166" y1="-1" x2="-104" y2="-1" stroke="#213A38" stroke-opacity="0.45" stroke-width="1.5"/>
+      <line x1="-135" y1="-24" x2="-135" y2="22" stroke="#213A38" stroke-opacity="0.45" stroke-width="1.5"/>
+      <!-- lignes de données abstraites -->
+      <g fill="#213A38" fill-opacity="0.55">
+        <rect x="-166" y="56" width="120" height="9" rx="4.5"/>
+        <rect x="-32"  y="56" width="86"  height="9" rx="4.5"/>
+        <rect x="70"   y="56" width="60"  height="9" rx="4.5"/>
+      </g>
+      <rect x="-166" y="88" width="180" height="7" rx="3.5" fill="#2E7D57" fill-opacity="0.6"/>
+      <!-- deux disques d'angle -->
+      <circle cx="146" cy="90" r="26" fill="#213A38" fill-opacity="0.75"/>
+      <circle cx="176" cy="90" r="26" fill="#5CA785" fill-opacity="0.85"/>
+    </g>
+
+    <!-- accent or -->
+    <rect x="60" y="60" width="140" height="3" fill="#F1D600" opacity="0.85"/>
+  </g>
+</svg>

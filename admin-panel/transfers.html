@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Virements — Admin EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+<style>
+  /* Barre de progression du virement — construite ici faute d'exister dans le socle.
+     Aucune couleur en dur : tout passe par les variables --ek-*. */
+  .prog { min-width: 132px; }
+  .prog-track {
+    height: 8px;
+    background: var(--ek-green-soft);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-pill);
+    overflow: hidden;
+  }
+  .prog-fill {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--ek-mint);
+    transition: width var(--ek-t);
+  }
+  .prog-fill.is-done { background: var(--ek-ok-solid); }
+  .prog-fill.is-hold { background: var(--ek-gold-warm); }
+  .prog-fill.is-dead { background: var(--ek-red); }
+  .prog-value {
+    display: block;
+    margin-top: 4px;
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+  }
+  /* Colonnes bavardes : elles se replient au lieu d'étirer le tableau. */
+  #transfers td.req-cell { max-width: 170px; white-space: normal; }
+  #transfers td.dest-cell { max-width: 190px; white-space: normal; }
+  /* Le socle met la cellule d'actions en nowrap ; avec « Piloter » en plus,
+     on l'autorise à passer sur deux lignes plutôt qu'à élargir la table.
+     Le min-width évite l'autre extrême : une colonne si étroite que chaque
+     bouton se retrouve seul sur sa ligne. */
+  #transfers td.actions,
+  #transfers th.col-actions { min-width: 205px; max-width: 230px; }
+  #transfers td.actions { white-space: normal; }
+</style>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="section-title" style="margin-top:0;align-items:center;">
+      <div>
+        <h1>Virements</h1>
+        <p class="hint" style="margin-bottom:0;">File de validation manuelle. Chaque ordre avance par paliers de 25 % ; le débit n'a lieu qu'à 100 %. Ouvrez « Piloter » pour conduire un dossier.</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:var(--ek-sp-3);flex-wrap:wrap;">
+        <label for="status-filter" style="margin:0;white-space:nowrap;">Statut</label>
+        <select id="status-filter" style="width:auto;min-width:210px;">
+          <option value="">Tous les statuts</option>
+          <option value="PENDING" selected>En attente</option>
+          <option value="BLOCKED">Mis en attente</option>
+          <option value="COMPLETED">Exécutés</option>
+          <option value="REJECTED">Rejetés</option>
+          <option value="CANCELLED">Annulés</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+    <div id="transfers" class="card" tabindex="0" role="region" aria-label="File de validation des virements"></div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    requireAuth();
+    renderNav("transfers.html");
+
+    const msgEl = document.getElementById("msg");
+    const listEl = document.getElementById("transfers");
+    const filterEl = document.getElementById("status-filter");
+
+    const STATUS_LABEL = {
+      PENDING: "En attente",
+      COMPLETED: "Exécuté",
+      REJECTED: "Rejeté",
+      BLOCKED: "Mis en attente",
+      CANCELLED: "Annulé",
+    };
+
+    function statusLabel(s) { return STATUS_LABEL[s] || s; }
+
+    /** Fabrique un élément : tout texte passe par textContent, jamais par innerHTML. */
+    function make(tag, options) {
+      const node = document.createElement(tag);
+      const o = options || {};
+      if (o.class) node.className = o.class;
+      if (o.text !== undefined && o.text !== null) node.textContent = String(o.text);
+      if (o.style) node.setAttribute("style", o.style);
+      if (o.attrs) for (const key in o.attrs) node.setAttribute(key, o.attrs[key]);
+      if (o.children) o.children.forEach((c) => { if (c) node.appendChild(c); });
+      return node;
+    }
+
+    /**
+     * Avancement à AFFICHER. Un virement exécuté est à 100 % par définition.
+     * Repli conservé pour les dossiers ANCIENS : la voie « Approuver » supprimée
+     * exécutait le virement sans repasser par les paliers et laissait `progress`
+     * figé à sa dernière valeur.
+     */
+    function displayProgress(t) {
+      if (t.status === "COMPLETED") return 100;
+      return Math.max(0, Math.min(100, Number(t.progress) || 0));
+    }
+
+    /** Barre de progression + pourcentage, avec sémantique ARIA. */
+    function progressCell(t) {
+      const value = displayProgress(t);
+      let variant = "";
+      if (t.status === "COMPLETED") variant = " is-done";
+      else if (t.status === "BLOCKED") variant = " is-hold";
+      else if (t.status === "REJECTED" || t.status === "CANCELLED") variant = " is-dead";
+
+      const fill = make("span", { class: "prog-fill" + variant });
+      fill.style.width = value + "%";
+
+      const track = make("div", {
+        class: "prog-track",
+        attrs: {
+          role: "progressbar",
+          "aria-valuenow": String(value),
+          "aria-valuemin": "0",
+          "aria-valuemax": "100",
+          "aria-label": "Avancement de la validation",
+        },
+        children: [fill],
+      });
+
+      return make("div", {
+        class: "prog",
+        children: [track, make("span", { class: "prog-value", text: value + " %" })],
+      });
+    }
+
+    /** Pièce réclamée au client, et où en est la demande. */
+    function requirementCell(t) {
+      const wrap = document.createDocumentFragment();
+      if (t.requirement === "CODE") {
+        wrap.appendChild(make("span", { class: "badge pending", text: "Code" }));
+        let detail = "En attente de saisie";
+        if (t.codeSubmittedAt && !t.codeVerifiedAt) detail = "Saisi : à vérifier";
+        wrap.appendChild(make("div", { class: "hint", text: detail }));
+      } else if (t.requirement === "DOCUMENT") {
+        wrap.appendChild(make("span", { class: "badge pending", text: "Justificatif" }));
+        let detail = "En attente d'envoi";
+        if (t.documentUploadedAt) detail = "Reçu : à valider";
+        wrap.appendChild(make("div", { class: "hint", text: detail }));
+      } else {
+        wrap.appendChild(make("span", { class: "hint", style: "margin:0;", text: "Aucune" }));
+        if (t.codeVerifiedAt) wrap.appendChild(make("div", { class: "hint", text: "Code vérifié." }));
+        else if (t.documentVerifiedAt) wrap.appendChild(make("div", { class: "hint", text: "Justificatif validé." }));
+      }
+      return wrap;
+    }
+
+    /** Cellule « compte » : numéro + identité du titulaire. */
+    function accountCell(account) {
+      if (!account) return make("td", { text: "—" });
+      const td = make("td");
+      td.appendChild(make("code", { text: account.accountNumber }));
+      if (account.user) {
+        td.appendChild(make("div", {
+          class: "hint",
+          style: "margin-top:2px;",
+          text: account.user.firstName + " " + account.user.lastName,
+        }));
+      }
+      return td;
+    }
+
+    function destinationCell(t) {
+      if (t.kind === "INTERNAL") return accountCell(t.toAccount);
+      const td = make("td", { class: "dest-cell", text: t.beneficiaryName || "—" });
+      td.appendChild(make("div", {
+        class: "hint",
+        style: "margin-top:2px;",
+        text: t.beneficiaryIban ? "Bénéficiaire externe · " + t.beneficiaryIban : "Bénéficiaire externe",
+      }));
+      return td;
+    }
+
+    function buildRow(t) {
+      const tr = make("tr");
+
+      tr.appendChild(make("td", { text: formatDate(t.requestedAt) }));
+      tr.appendChild(accountCell(t.fromAccount));
+      tr.appendChild(destinationCell(t));
+
+      const amountTd = make("td", { class: "num" });
+      amountTd.appendChild(make("strong", { text: money(t.amount, t.currency) }));
+      tr.appendChild(amountTd);
+
+      const progTd = make("td");
+      progTd.appendChild(progressCell(t));
+      tr.appendChild(progTd);
+
+      const reqTd = make("td", { class: "req-cell" });
+      reqTd.appendChild(requirementCell(t));
+      tr.appendChild(reqTd);
+
+      const statusTd = make("td");
+      statusTd.appendChild(make("span", {
+        class: "badge " + String(t.status).toLowerCase(),
+        text: statusLabel(t.status),
+      }));
+      if (t.decisionNote) statusTd.appendChild(make("div", { class: "hint", text: t.decisionNote }));
+      tr.appendChild(statusTd);
+
+      const actionsTd = make("td", { class: "actions" });
+      actionsTd.appendChild(make("a", {
+        class: "btn",
+        text: "Piloter",
+        attrs: { href: "transfer-detail.html?id=" + encodeURIComponent(t.id) },
+      }));
+      /* Pas de bouton « Approuver » : l'exécution immédiate contournait les paliers
+         et la pièce réclamée au client. « Piloter » ouvre la fiche, qui passe par
+         /advance — l'argent ne bouge qu'au palier 100 %. */
+      if (t.status === "PENDING") {
+        actionsTd.appendChild(make("button", {
+          class: "secondary",
+          text: "Bloquer",
+          attrs: { "data-block": t.id },
+        }));
+      }
+      if (t.status === "BLOCKED") {
+        actionsTd.appendChild(make("button", {
+          class: "secondary",
+          text: "Débloquer",
+          attrs: { "data-unblock": t.id },
+        }));
+      }
+      if (t.status === "PENDING" || t.status === "BLOCKED") {
+        actionsTd.appendChild(make("button", {
+          class: "danger",
+          text: "Rejeter",
+          attrs: { "data-reject": t.id },
+        }));
+      }
+      tr.appendChild(actionsTd);
+
+      return tr;
+    }
+
+    function buildTable(transfers) {
+      const table = make("table");
+      const headRow = make("tr");
+      [
+        ["Date", ""],
+        ["De", ""],
+        ["Vers", ""],
+        ["Montant", "num"],
+        ["Progression", ""],
+        ["Pièce réclamée", ""],
+        ["Statut", ""],
+      ].forEach(([label, cls]) => headRow.appendChild(make("th", { class: cls, text: label })));
+
+      const actionsTh = make("th", { class: "col-actions" });
+      actionsTh.appendChild(make("span", { class: "visually-hidden", text: "Actions" }));
+      headRow.appendChild(actionsTh);
+
+      table.appendChild(make("thead", { children: [headRow] }));
+      const tbody = make("tbody");
+      transfers.forEach((t) => tbody.appendChild(buildRow(t)));
+      table.appendChild(tbody);
+      return table;
+    }
+
+    /** Câble une action de la file : POST, puis rechargement. */
+    function wireAction(attribute, buildRequest) {
+      listEl.querySelectorAll("[" + attribute + "]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.getAttribute(attribute);
+          let body;
+          if (buildRequest.reasonTitle) {
+            const reason = await promptReason(buildRequest.reasonTitle);
+            if (!reason) return;
+            body = { reason };
+          }
+          btn.disabled = true;
+          try {
+            await api("/api/admin/transfers/" + encodeURIComponent(id) + buildRequest.path, {
+              method: "POST",
+              ...(body ? { body } : {}),
+            });
+            showMsg(msgEl, buildRequest.done, "success");
+            load();
+          } catch (e) {
+            btn.disabled = false;
+            showMsg(msgEl, e.message || "Action impossible.", "error");
+          }
+        });
+      });
+    }
+
+    async function load() {
+      const status = filterEl.value;
+      let transfers;
+      try {
+        transfers = await api("/api/admin/transfers" + (status ? "?status=" + encodeURIComponent(status) : ""));
+      } catch (e) {
+        listEl.replaceChildren(make("div", {
+          class: "empty",
+          text: "Liste des virements indisponible pour le moment.",
+        }));
+        showMsg(msgEl, e.message || "Chargement impossible.", "error");
+        return;
+      }
+
+      if (!Array.isArray(transfers) || !transfers.length) {
+        listEl.replaceChildren(make("div", { class: "empty", text: "Aucun virement ne correspond à ce filtre." }));
+        return;
+      }
+
+      listEl.replaceChildren(buildTable(transfers));
+
+      wireAction("data-reject", { path: "/reject", reasonTitle: "Rejeter le virement", done: "Virement rejeté." });
+      wireAction("data-block", { path: "/block", reasonTitle: "Bloquer le virement", done: "Virement bloqué." });
+      wireAction("data-unblock", { path: "/unblock", done: "Virement débloqué, remis en attente." });
+    }
+
+    filterEl.addEventListener("change", () => { showMsg(msgEl, "", "info"); load(); });
+    load();
+  </script>
+</body>
+</html>

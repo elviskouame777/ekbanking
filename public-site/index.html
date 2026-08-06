@@ -1,0 +1,1304 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>EKBANKING — la banque en ligne à validation manuelle</title>
+<meta name="description" content="EKBANKING gère vos comptes, virements et cartes virtuelles avec une validation manuelle systématique : chaque opération est vérifiée par une personne réelle." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="icon" href="/shared/img/logo.svg" />
+<link rel="stylesheet" href="/shared/theme.css" />
+<!-- Couche de configuration partagée : marque, pied de page, mentions légales.
+     Tolérante aux pannes — si /api/site-config tombe, le HTML en dur fait foi. -->
+<script src="/shared/site-config.js" defer></script>
+<style>
+  /* --------------------------------------------------------------------
+     Styles PROPRES À LA VITRINE.
+     Tout le reste (header, .hero, .notice, .features, .feature, footer,
+     boutons, couleurs) vient de /shared/theme.css. Aucune couleur en dur :
+     uniquement des var(--ek-...).
+     -------------------------------------------------------------------- */
+
+  /* L'en-tête est collant : les ancres du menu ne doivent pas passer dessous */
+  section[id], .feature[id] { scroll-margin-top: 96px; }
+
+  /* Les blocs pilotés par le JS s'escamotent VRAIMENT : plusieurs d'entre eux
+     portent un display:flex/grid qui battrait le [hidden] du navigateur. */
+  [hidden] { display: none !important; }
+
+  /* Le menu éditorial et les 2 CTA forment le bloc de droite de l'en-tête */
+  .head-right {
+    display: flex;
+    align-items: center;
+    gap: clamp(14px, 2.4vw, 30px);
+    flex-wrap: wrap;
+  }
+
+  /* Bloc de contenu centré, largeur du design system */
+  .wrap {
+    max-width: var(--ek-container);
+    margin: 0 auto;
+    padding-left: clamp(16px, 5vw, 24px);
+    padding-right: clamp(16px, 5vw, 24px);
+  }
+
+  /* ==================================================================
+     HERO EN CARROUSEL
+     Affiché uniquement si l'API fournit au moins une diapositive.
+     Sinon, c'est le hero statique (#hero-static) qui reste à l'écran.
+     ================================================================== */
+  .hero-carousel {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: var(--ek-green);
+    border-bottom: 1px solid var(--ek-green-press);
+  }
+  .hc-viewport {
+    position: relative;
+    min-height: clamp(430px, 66vh, 640px);
+  }
+
+  .hc-slide {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 700ms cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 700ms;
+  }
+  .hc-slide.is-active {
+    opacity: 1;
+    visibility: visible;
+    z-index: 1;
+    transition: opacity 700ms cubic-bezier(0.4, 0, 0.2, 1), visibility 0s;
+  }
+
+  .hc-media { position: absolute; inset: 0; z-index: 0; }
+  .hc-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  /* Voile de lisibilité. Repli sans color-mix : aplat vert à 72 % — le texte
+     blanc reste lisible même sur un navigateur qui ignore color-mix(). */
+  .hc-veil {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: var(--ek-green);
+    opacity: 0.74;
+  }
+  @supports (background: color-mix(in srgb, white 50%, transparent)) {
+    .hc-veil {
+      opacity: 1;
+      background: linear-gradient(100deg,
+        color-mix(in srgb, var(--ek-green) 95%, transparent) 0%,
+        color-mix(in srgb, var(--ek-green) 84%, transparent) 44%,
+        color-mix(in srgb, var(--ek-green) 36%, transparent) 100%);
+    }
+  }
+
+  .hc-body {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    max-width: var(--ek-container);
+    margin: 0 auto;
+    padding: clamp(56px, 10vh, 104px) clamp(16px, 5vw, 24px) clamp(76px, 12vh, 120px);
+    text-align: left;
+  }
+  .hc-text { max-width: 640px; }
+
+  .hc-eyebrow {
+    display: block;
+    margin-bottom: var(--ek-sp-3);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-on-green-accent);
+  }
+  .hc-title {
+    margin: 0 0 var(--ek-sp-4);
+    font-size: clamp(1.85rem, 1.1rem + 3.1vw, 3rem);
+    font-weight: 400;              /* titre grand et léger : signature du modèle */
+    line-height: 1.14;
+    letter-spacing: -0.015em;
+    color: var(--ek-on-green);
+  }
+  .hc-sub {
+    margin: 0 0 var(--ek-sp-6);
+    max-width: 54ch;
+    color: var(--ek-on-green-muted);
+    font-size: var(--ek-fs-md);
+  }
+  .hc-cta { padding: 13px 38px; font-size: 0.9375rem; }
+
+  /* --- Contrôles : une barre en bas, jamais par-dessus le texte --------- */
+  .hc-controls {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: clamp(18px, 3.5vh, 32px);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ek-sp-4);
+    width: 100%;
+    max-width: var(--ek-container);
+    margin: 0 auto;
+    padding: 0 clamp(16px, 5vw, 24px);
+  }
+  .hc-arrows { display: flex; align-items: center; gap: var(--ek-sp-2); }
+  .hc-arrow {
+    width: 46px;
+    height: 46px;
+    padding: 0;
+    background: var(--ek-green);
+    border: 1px solid var(--ek-on-green-muted);
+    color: var(--ek-on-green);
+  }
+  .hc-arrow:hover {
+    background: var(--ek-green-hover);
+    border-color: var(--ek-on-green);
+    color: var(--ek-on-green);
+  }
+  .hc-arrow:active { background: var(--ek-green-press); }
+  .hc-arrow svg { width: 15px; height: 15px; display: block; }
+
+  /* Bouton pause / lecture : une seule des deux icônes est visible, selon
+     l'état posé par le JS. */
+  #hc-play .hc-ico-play { display: none; }
+  #hc-play.is-paused .hc-ico-pause { display: none; }
+  #hc-play.is-paused .hc-ico-play { display: block; }
+
+  .hc-dots {
+    display: flex;
+    align-items: center;
+    gap: var(--ek-sp-2);
+    /* La pastille (10px) est centrée dans une cible de 28px : on récupère le
+       décalage pour l'aligner optiquement sur le titre. */
+    margin-left: -9px;
+  }
+  .hc-dot {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: var(--ek-r-pill);
+  }
+  .hc-dot:hover, .hc-dot:active { background: transparent; transform: none; }
+  .hc-dot::after {
+    content: "";
+    display: block;
+    width: 10px;
+    height: 10px;
+    margin: 0 auto;
+    border-radius: var(--ek-r-pill);
+    background: var(--ek-on-green-muted);
+    transition: background-color var(--ek-t-fast), width var(--ek-t-fast);
+  }
+  .hc-dot:hover::after { background: var(--ek-on-green); }
+  .hc-dot[aria-current="true"]::after { width: 26px; background: var(--ek-mint); }
+
+  /* Focus clavier posé sur un aplat sombre : le vert du système disparaît. */
+  .hero-carousel :focus-visible {
+    outline: 3px solid var(--ek-gold);
+    outline-offset: 3px;
+  }
+
+  @media (max-width: 720px) {
+    .hc-viewport { min-height: clamp(400px, 72vh, 560px); }
+    .hc-arrow { width: 40px; height: 40px; }
+    .hc-cta { width: 100%; }
+  }
+
+  /* Le voile DENSE bascule dès 1000px, pas à 720px. Au-dessus de 720px, le
+     dégradé DIAGONAL laisse l'image transparaître à droite alors que le
+     chapô (.hc-sub, le texte le plus long et le plus fin) court jusqu'à
+     ~86 % de la largeur : le contraste y tombait sous 4,5:1 entre 721px et
+     ~960px. À 1000px le dégradé diagonal tient déjà 5,8:1, il n'y a donc
+     pas de trou entre les deux régimes. */
+  @media (max-width: 1000px) {
+    .hc-veil { opacity: 0.82; }
+  }
+  @supports (background: color-mix(in srgb, white 50%, transparent)) {
+    @media (max-width: 1000px) {
+      .hc-veil {
+        opacity: 1;
+        background: linear-gradient(180deg,
+          color-mix(in srgb, var(--ek-green) 80%, transparent) 0%,
+          color-mix(in srgb, var(--ek-green) 93%, transparent) 100%);
+      }
+    }
+  }
+
+  /* --- Signature Saham : 3 blocs d'action juste sous le hero ----------- */
+  .access {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: clamp(20px, 3vw, 36px);
+    margin-bottom: clamp(44px, 8vh, 84px);
+    padding-top: clamp(26px, 5vh, 44px);
+    border-top: 1px solid var(--ek-line);
+  }
+  .access-block + .access-block {
+    padding-left: clamp(20px, 3vw, 36px);
+    border-left: 1px solid var(--ek-line);
+  }
+  .access-block h2 {
+    margin: 0 0 var(--ek-sp-3);
+    font-size: 1.25rem;
+    font-weight: 400;           /* titres légers : signature du modèle */
+    line-height: 1.3;
+    color: var(--ek-green);
+  }
+  .access-block h2 .line { display: block; }
+  .access-block a {
+    font-size: var(--ek-fs-sm);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-decoration: underline;
+    text-decoration-color: currentColor;
+    text-underline-offset: 5px;
+  }
+
+  /* Le hero en carrousel apporte déjà une respiration : quand il est actif,
+     la marge haute du bloc d'accès est réduite (classe posée par le JS). */
+  body.has-carousel .access { padding-top: clamp(34px, 6vh, 56px); border-top: 0; }
+  body.has-carousel .wrap > .access { margin-top: clamp(8px, 2vh, 20px); }
+
+  /* --- Titre de bande (au-dessus d'une grille de cartes) --------------- */
+  .band-head { max-width: 640px; margin: 0 0 var(--ek-sp-6); }
+  .band-head .eyebrow {
+    display: block;
+    margin-bottom: var(--ek-sp-2);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-mint-ink);
+  }
+  /* Sur fond crème, --ek-mint-ink ne fait que 4,27:1 pour un 11px/600 :
+     sous le seuil AA de 4,5:1. On passe au vert forêt (10,35:1) UNIQUEMENT
+     sur les bandes crème ; sur fond blanc le token menthe reste correct. */
+  .features .band-head .eyebrow,
+  .ek-band-cream .band-head .eyebrow { color: var(--ek-green); }
+  .band-head h2 { margin: 0 0 var(--ek-sp-3); }
+  .band-head p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-md); }
+  /* Le titre occupe toute la largeur de la grille .features */
+  .features > .band-head { grid-column: 1 / -1; }
+
+  /* --- Section blanche ------------------------------------------------- */
+  .band-white { padding: clamp(48px, 8vh, 84px) 0; }
+
+  /* ==================================================================
+     BANDE D'IMAGES DÉFILANTES (galerie)
+     Défilement continu en CSS + navigation manuelle (souris, doigt,
+     clavier) grâce à overflow-x:auto et scroll-snap.
+     ================================================================== */
+  .gallery .band-head { margin-bottom: var(--ek-sp-5); }
+
+  .gal-viewport {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    padding-bottom: var(--ek-sp-3);
+    /* La barre de défilement est l'affordance de la navigation manuelle :
+       on la garde visible, simplement accordée à la palette. */
+    scrollbar-width: thin;
+    scrollbar-color: var(--ek-line-strong) transparent;
+  }
+  .gal-viewport:focus-visible { outline: 3px solid var(--ek-focus); outline-offset: 4px; }
+
+  .gal-controls { display: flex; justify-content: flex-end; margin-bottom: var(--ek-sp-3); }
+  .gal-play { padding: 8px 20px; font-size: var(--ek-fs-sm); }
+
+  .gal-track {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ek-sp-5);
+    width: max-content;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* L'automatisme n'est allumé QUE par le JS (classe is-looping), après avoir
+     dupliqué la série : sans JS, la bande reste une galerie défilable à la main. */
+  .gal-viewport.is-looping .gal-track {
+    animation: ek-gal-scroll 52s linear infinite;
+  }
+  .gal-viewport.is-looping:hover .gal-track,
+  .gal-viewport.is-looping:focus-within .gal-track,
+  .gal-viewport.is-looping.is-paused .gal-track {
+    animation-play-state: paused;
+  }
+  /* La série est doublée : on translate d'exactement une série + une gouttière. */
+  @keyframes ek-gal-scroll {
+    from { transform: translateX(0); }
+    to   { transform: translateX(calc(-50% - (var(--ek-sp-5) / 2))); }
+  }
+
+  .gal-item {
+    flex: 0 0 clamp(220px, 30vw, 320px);
+    scroll-snap-align: start;
+  }
+  .gal-item figure { margin: 0; }
+  .gal-item img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    height: auto;
+    object-fit: cover;
+    background: var(--ek-green-050);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-card);
+  }
+  .gal-item figcaption {
+    margin-top: var(--ek-sp-2);
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.5;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    /* Plus aucun automatisme : la bande redevient une simple galerie que
+       l'on fait défiler soi-même — et les doublons disparaissent. */
+    .gal-viewport.is-looping .gal-track { animation: none !important; }
+    .gal-item.is-dup { display: none !important; }
+  }
+
+  /* --- Illustration des 4 cartes de services --------------------------- */
+  .features .feature { padding: 0; overflow: hidden; }
+  .feature-media {
+    margin: 0;
+    background: var(--ek-green-050);
+    border-bottom: 1px solid var(--ek-line);
+  }
+  .feature-media img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    height: auto;
+    object-fit: cover;
+  }
+  .feature-body { padding: var(--ek-sp-5); }
+
+  /* --- Parcours d'une opération : 3 étapes ------------------------------ */
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: clamp(20px, 3vw, 32px);
+  }
+  .step { padding-top: var(--ek-sp-4); border-top: 3px solid var(--ek-mint); }
+  .step .num {
+    display: block;
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-mint-ink);
+  }
+  .step h3 {
+    margin: var(--ek-sp-2) 0 var(--ek-sp-2);
+    font-size: 1.0625rem;
+    color: var(--ek-green);
+  }
+  .step p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+
+  /* --- Bande crème de clôture : mention légale + dernier appel --------- */
+  .closing { text-align: center; }
+  .closing .band-head { margin-left: auto; margin-right: auto; text-align: center; }
+  /* La mention légale est désormais posée sur une bande BLANCHE : elle garde
+     son aplat crème et son liseré or, qui la détachent du reste. */
+  .closing .notice { margin-bottom: var(--ek-sp-6); }
+  .closing .notice strong { color: var(--ek-ink); }
+  .closing .actions { justify-content: center; }
+
+  /* Les 2 CTA de clôture doivent rendre EXACTEMENT comme ceux du hero.
+     Sans ces trois règles, `.actions .btn` (règle de densité des boutons de
+     cellule, dans theme.css) les rabote à 7px/11px, et le secondaire retombe
+     en pilule ajourée puisque l'aplat menthe est limité à .hero / .topbar. */
+  .closing .actions .btn {
+    padding: 13px 38px;
+    font-size: 0.9375rem;
+    letter-spacing: var(--ek-track);
+  }
+  .closing .actions .btn.large { padding: 13px 40px; font-size: 1rem; }
+  .closing .actions .btn.secondary {
+    background: var(--ek-mint);
+    border-color: var(--ek-mint);
+    color: var(--ek-ink);
+    font-weight: 600;
+  }
+  .closing .actions .btn.secondary:hover {
+    background: var(--ek-mint-hover);
+    border-color: var(--ek-mint-hover);
+    color: var(--ek-ink);
+  }
+
+  /* --- Pied de page ---------------------------------------------------- */
+  .foot-inner {
+    max-width: var(--ek-container);
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ek-sp-4);
+    flex-wrap: wrap;
+    text-align: left;
+  }
+  .foot-links { display: flex; gap: var(--ek-sp-5); flex-wrap: wrap; }
+  .foot-legal { margin-top: var(--ek-sp-1); font-size: var(--ek-fs-xs); letter-spacing: 0.03em; }
+  .foot-contact {
+    display: flex;
+    gap: var(--ek-sp-2) var(--ek-sp-5);
+    flex-wrap: wrap;
+    margin: var(--ek-sp-2) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--ek-fs-xs);
+    letter-spacing: 0.03em;
+  }
+
+  @media (max-width: 720px) {
+    .access-block + .access-block { padding-left: 0; border-left: 0; }
+    .access { gap: var(--ek-sp-5); }
+    .head-right { width: 100%; }
+    .foot-inner { justify-content: center; text-align: center; }
+    .foot-contact { justify-content: center; }
+  }
+</style>
+</head>
+<body>
+
+  <header>
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+
+    <div class="head-right">
+      <nav class="nav" aria-label="Rubriques du site">
+        <a href="#comptes">Gérer mon compte</a>
+        <a href="#virements">Virements</a>
+        <a href="#cartes">Cartes</a>
+        <a href="#galerie">En images</a>
+        <a href="#securite">Sécurité</a>
+      </nav>
+      <a href="/app/register.html" class="btn">Devenir client</a>
+      <a href="/app/login.html" class="btn secondary">Accéder à mon compte</a>
+    </div>
+  </header>
+
+  <!-- ================= HERO EN CARROUSEL =================
+       Masqué tant que l'API n'a pas fourni de diapositive : c'est le hero
+       statique ci-dessous qui tient l'affiche par défaut (et sans JS). -->
+  <section class="hero-carousel"
+           id="hero-carousel"
+           tabindex="0"
+           aria-roledescription="carrousel"
+           aria-label="Mises en avant EKBANKING"
+           hidden>
+    <h1 class="visually-hidden">Une banque simple, où chaque opération est vérifiée par une personne réelle.</h1>
+
+    <div class="hc-viewport" id="hc-viewport"><!-- diapositives injectées ici --></div>
+
+    <!-- Barre de contrôles posée en bas : pastilles alignées sur le texte,
+         flèches à l'opposé. Aucune ne peut recouvrir le titre ou le chapô. -->
+    <div class="hc-controls">
+      <div class="hc-dots" id="hc-dots" role="group" aria-label="Choisir une diapositive"></div>
+      <div class="hc-arrows">
+        <!-- Pause explicite (WCAG 2.2.2) : le survol et le focus ne suffisent
+             pas — au doigt, il n'existe ni l'un ni l'autre. -->
+        <button type="button" class="hc-arrow" id="hc-play" aria-label="Mettre le carrousel en pause">
+          <svg class="hc-ico hc-ico-pause" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+            <path d="M4 1.5v9M8 1.5v9" fill="none" stroke="currentColor" stroke-width="1.6"
+                  stroke-linecap="round"/>
+          </svg>
+          <svg class="hc-ico hc-ico-play" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+            <path d="M3 1.5l7 4.5-7 4.5z" fill="currentColor" stroke="currentColor"
+                  stroke-width="1.2" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button type="button" class="hc-arrow" id="hc-prev" aria-label="Diapositive précédente">
+          <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+            <path d="M8 1 3 6l5 5" fill="none" stroke="currentColor" stroke-width="1.6"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button type="button" class="hc-arrow" id="hc-next" aria-label="Diapositive suivante">
+          <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+            <path d="M4 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <p class="visually-hidden" id="hc-live" aria-live="polite" aria-atomic="true"></p>
+  </section>
+
+  <!-- ================= HERO STATIQUE (REPLI) ================= -->
+  <section class="hero" id="hero-static">
+    <h1>Une banque simple, où chaque opération est vérifiée par une personne réelle.</h1>
+    <p>EKBANKING gère vos comptes, virements et cartes virtuelles avec une validation manuelle systématique — rien ne bouge sans un contrôle humain.</p>
+    <div class="actions">
+      <a href="/app/register.html" class="btn">Ouvrir un compte</a>
+      <a href="/app/login.html" class="btn secondary">Accéder à mon espace</a>
+    </div>
+  </section>
+
+  <!-- ====== 3 BLOCS D'ACTION (signature Saham) ====== -->
+  <div class="wrap">
+    <section class="access" aria-label="Accès rapides">
+      <div class="access-block">
+        <h2><span class="line">Vous souhaitez</span><span class="line">ouvrir un compte ?</span></h2>
+        <a href="/app/register.html">Ouvrir un compte</a>
+      </div>
+      <div class="access-block">
+        <h2><span class="line">Vous êtes client</span><span class="line">EKBANKING ?</span></h2>
+        <a href="/app/login.html">Accéder à mon espace</a>
+      </div>
+      <div class="access-block">
+        <h2><span class="line">Besoin d'aide</span><span class="line">sur un virement ?</span></h2>
+        <a href="#virements">Consulter le guide</a>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= BANDE CRÈME : les 4 services ================= -->
+  <section class="features" id="services">
+    <div class="band-head">
+      <span class="eyebrow">Nos services</span>
+      <h2>Tout votre quotidien bancaire, sous contrôle</h2>
+      <p>Comptes, virements, cartes et historique : quatre briques simples, chacune encadrée par une validation humaine.</p>
+    </div>
+
+    <div class="feature" id="comptes">
+      <figure class="feature-media">
+        <img src="/shared/img/section-1.svg" alt="Illustration : lignes de registre empilées, évoquant les comptes" loading="lazy" decoding="async" />
+      </figure>
+      <div class="feature-body">
+        <h3>Comptes &amp; soldes</h3>
+        <p>Chaque client dispose d'un compte identifié par un numéro EKBANKING propre, avec suivi du solde en temps réel et consultation à tout moment depuis votre espace.</p>
+        <a href="/app/register.html">Ouvrir mon compte</a>
+      </div>
+    </div>
+
+    <div class="feature" id="virements">
+      <figure class="feature-media">
+        <img src="/shared/img/section-2.svg" alt="Illustration : arcs de flux reliant deux pôles, évoquant les virements" loading="lazy" decoding="async" />
+      </figure>
+      <div class="feature-body">
+        <h3>Virements contrôlés</h3>
+        <p>Tout virement, interne ou externe, passe par une file d'attente : l'administrateur approuve, rejette ou bloque chaque opération, et vous en suivez le statut en direct.</p>
+        <a href="/app/login.html">Faire un virement</a>
+      </div>
+    </div>
+
+    <div class="feature" id="cartes">
+      <figure class="feature-media">
+        <img src="/shared/img/section-3.svg" alt="Illustration : rectangles arrondis superposés en oblique, évoquant les cartes virtuelles" loading="lazy" decoding="async" />
+      </figure>
+      <div class="feature-body">
+        <h3>Cartes virtuelles</h3>
+        <p>Demandez une carte interne EKBANKING, activée après validation, avec blocage instantané possible à tout moment depuis votre espace client.</p>
+        <a href="/app/login.html">Demander une carte</a>
+      </div>
+    </div>
+
+    <div class="feature" id="historique">
+      <figure class="feature-media">
+        <img src="/shared/img/section-5.svg" alt="Illustration : jalons alignés sur un axe et barres croissantes, évoquant l'historique" loading="lazy" decoding="async" />
+      </figure>
+      <div class="feature-body">
+        <h3>Historique complet</h3>
+        <p>Chaque mouvement est enregistré dans un registre auditable — transparence totale sur les entrées et les sorties, sans ligne cachée.</p>
+        <a href="/app/login.html">Voir mon historique</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= BANDE D'IMAGES DÉFILANTES ================= -->
+  <section class="band-white gallery" id="galerie">
+    <div class="wrap">
+      <div class="band-head">
+        <span class="eyebrow">En images</span>
+        <h2>EKBANKING en un coup d'œil</h2>
+        <p>Faites défiler la bande — à la main, au doigt ou au clavier — pour parcourir l'univers de la banque.</p>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <!-- Pause explicite de la bande (WCAG 2.2.2). Révélée par le JS
+           uniquement quand le défilement automatique est réellement engagé :
+           sans JS, la bande ne bouge pas et le bouton n'aurait pas d'objet. -->
+      <div class="gal-controls">
+        <button type="button" class="btn secondary gal-play" id="gal-play"
+                aria-controls="gal-viewport" hidden>Mettre le défilement en pause</button>
+      </div>
+
+      <div class="gal-viewport"
+           id="gal-viewport"
+           tabindex="0"
+           role="region"
+           aria-label="Galerie d'images, défilement horizontal">
+        <ul class="gal-track" id="gal-track">
+          <li class="gal-item">
+            <figure>
+              <img src="/shared/img/section-1.svg" alt="Composition abstraite : lignes de registre empilées, évoquant les comptes" loading="lazy" decoding="async" />
+              <figcaption>Des comptes clairs, un solde toujours à jour.</figcaption>
+            </figure>
+          </li>
+          <li class="gal-item">
+            <figure>
+              <img src="/shared/img/section-2.svg" alt="Composition abstraite : arcs de flux reliant deux pôles, évoquant les virements" loading="lazy" decoding="async" />
+              <figcaption>Chaque virement passe par une file de validation.</figcaption>
+            </figure>
+          </li>
+          <li class="gal-item">
+            <figure>
+              <img src="/shared/img/section-3.svg" alt="Composition abstraite : rectangles arrondis superposés en oblique, évoquant les cartes virtuelles" loading="lazy" decoding="async" />
+              <figcaption>Des cartes virtuelles internes, activées après contrôle.</figcaption>
+            </figure>
+          </li>
+          <li class="gal-item">
+            <figure>
+              <img src="/shared/img/section-4.svg" alt="Composition abstraite : anneaux concentriques verrouillés sur un noyau or, évoquant la sécurité" loading="lazy" decoding="async" />
+              <figcaption>La sécurité repose sur une décision humaine.</figcaption>
+            </figure>
+          </li>
+          <li class="gal-item">
+            <figure>
+              <img src="/shared/img/section-5.svg" alt="Composition abstraite : jalons alignés sur un axe et barres croissantes, évoquant l'historique" loading="lazy" decoding="async" />
+              <figcaption>Un registre auditable, ligne à ligne.</figcaption>
+            </figure>
+          </li>
+          <li class="gal-item">
+            <figure>
+              <img src="/shared/img/section-6.svg" alt="Composition abstraite : deux disques qui se recouvrent, évoquant l'accompagnement humain" loading="lazy" decoding="async" />
+              <figcaption>Un accompagnement assuré par une personne réelle.</figcaption>
+            </figure>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= BANDE BLANCHE : sécurité / parcours ================= -->
+  <section class="ek-band-cream" id="securite">
+    <div class="band-head">
+      <span class="eyebrow">Sécurité</span>
+      <h2>Le contrôle humain, à chaque étape</h2>
+      <p>Aucune opération n'est exécutée automatiquement. Voici le parcours suivi par chacune de vos demandes.</p>
+    </div>
+
+    <div class="steps">
+      <div class="step">
+        <span class="num">Étape 01</span>
+        <h3>Vous déposez la demande</h3>
+        <p>Inscription, virement ou carte : votre demande est enregistrée depuis votre espace et prend immédiatement le statut « en attente ».</p>
+      </div>
+      <div class="step">
+        <span class="num">Étape 02</span>
+        <h3>Un administrateur vérifie</h3>
+        <p>Un opérateur EKBANKING examine le dossier, contrôle le solde et la cohérence de l'opération, puis approuve, rejette ou bloque.</p>
+      </div>
+      <div class="step">
+        <span class="num">Étape 03</span>
+        <h3>La décision est tracée</h3>
+        <p>Le statut est mis à jour dans votre espace et l'écriture correspondante est inscrite au registre, consultable à tout moment.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= BANDE BLANCHE : mention légale + appel final ================= -->
+  <section class="band-white closing" id="a-propos">
+    <div class="wrap">
+      <div class="band-head">
+        <span class="eyebrow">À lire avant d'ouvrir un compte</span>
+        <h2>Ce qu'EKBANKING est — et ce qu'elle n'est pas</h2>
+      </div>
+
+      <div class="notice">
+        <!-- L'amorce reste écrite en dur : la mention ne peut jamais perdre son
+             étiquette, même si l'admin vide le champ. Le corps, lui, vient de
+             footer.legalNotice (data-ek), avec le texte ci-dessous en repli. -->
+        <strong>Mention importante.</strong>
+        <span id="legal-notice" data-ek="legal-notice">EKBANKING est une plateforme de gestion de comptes à validation manuelle,
+        <strong>sans licence bancaire</strong> et <strong>sans connexion aux réseaux bancaires réels</strong> :
+        pas de SWIFT, pas d'émission de carte Visa/Mastercard, pas d'accès aux systèmes de paiement interbancaires.
+        Toute demande d'inscription, de virement ou de carte est examinée et validée par un administrateur.
+        Les comptes, virements et cartes décrits sur cette page sont internes à la plateforme EKBANKING.</span>
+      </div>
+
+      <div class="actions">
+        <a href="/app/register.html" class="btn large">Ouvrir un compte</a>
+        <a href="/app/login.html" class="btn secondary">J'ai déjà un compte</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= PIED DE PAGE ================= -->
+  <footer>
+    <div class="foot-inner">
+      <div>
+        <div id="footer-text" data-ek="footer-text">Plateforme de gestion de comptes à validation manuelle.</div>
+        <div class="foot-legal">© 2026 <span data-ek="brand-full">EKBANKING</span></div>
+        <ul class="foot-contact">
+          <!-- Ces éléments restent masqués tant que l'admin n'a rien renseigné :
+               site-config.js ne rétablit l'affichage que si la donnée existe. -->
+          <li><a data-ek="contact-email" href="#" style="display:none"></a></li>
+          <li><a data-ek="contact-phone" href="#" style="display:none"></a></li>
+          <li><span data-ek="contact-address" style="display:none"></span></li>
+        </ul>
+      </div>
+      <nav class="foot-links" aria-label="Liens de pied de page">
+        <a href="/app/login.html">Espace client</a>
+        <a href="/app/register.html">Ouvrir un compte</a>
+        <a href="/admin/login.html">Administration</a>
+      </nav>
+    </div>
+  </footer>
+
+<script>
+/* ==========================================================================
+   VITRINE EKBANKING — carrousel du hero, bande d'images, illustrations.
+   · Toute donnée venant de l'API est posée avec textContent / setAttribute
+     après filtrage d'URL : l'admin ne peut pas injecter de HTML ici.
+   · Si /api/site-config est injoignable, RIEN ne bouge : le contenu écrit
+     en dur ci-dessus reste affiché tel quel.
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  /* ---------------------------------------------------------------- outils */
+
+  function txt(v) { return typeof v === "string" ? v.trim() : ""; }
+
+  /* URL d'image : relatif, /uploads/…, http(s) ou data:image/ uniquement. */
+  function safeUrl(v) {
+    var u = txt(v);
+    if (!u) return null;
+    if (/^(https?:)?\/\//i.test(u)) return u;
+    if (/^data:image\//i.test(u)) return u;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return null;  // javascript:, data:text/html…
+    return u;
+  }
+
+  /* Lien de bouton : ancre, chemin, http(s), mailto: ou tel:. */
+  function safeHref(v) {
+    var u = txt(v);
+    if (!u) return null;
+    if (u.charAt(0) === "#" || u.charAt(0) === "/") return u;
+    if (/^(https?:)?\/\//i.test(u)) return u;
+    if (/^(mailto:|tel:)/i.test(u)) return u;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return null;
+    return u;
+  }
+
+  function el(tag, cls) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    return n;
+  }
+
+  function clear(node) {
+    while (node && node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function list(v) { return Object.prototype.toString.call(v) === "[object Array]" ? v : []; }
+
+  var reduceMQ = (typeof window.matchMedia === "function")
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+  function motionOff() { return !!(reduceMQ && reduceMQ.matches); }
+
+  /* ============================================================ CARROUSEL */
+
+  var carousel = document.getElementById("hero-carousel");
+  var viewport = document.getElementById("hc-viewport");
+  var dotsBox  = document.getElementById("hc-dots");
+  var liveBox  = document.getElementById("hc-live");
+  var prevBtn  = document.getElementById("hc-prev");
+  var nextBtn  = document.getElementById("hc-next");
+  var playBtn  = document.getElementById("hc-play");
+  var staticHero = document.getElementById("hero-static");
+
+  var slides = [], dots = [], index = 0, timer = null;
+  var hovered = false, focused = false;
+  var paused = false;              // pause EXPLICITE demandée par l'utilisateur
+  var preloaded = {};
+  var DELAY = 6000;
+
+  function carouselReady() {
+    return !!(carousel && viewport && dotsBox && liveBox && prevBtn && nextBtn);
+  }
+
+  function setPaused(on) {
+    paused = !!on;
+    if (playBtn) {
+      playBtn.className = paused ? "hc-arrow is-paused" : "hc-arrow";
+      playBtn.setAttribute("aria-label",
+        paused ? "Relancer le carrousel" : "Mettre le carrousel en pause");
+    }
+    if (paused) stopAuto(); else startAuto();
+  }
+
+  function buildSlide(data, i, total, fallbackTitle) {
+    var title = txt(data && data.title) || fallbackTitle;
+    var img   = safeUrl(data && data.imageUrl);
+    if (!title && !img) return null;      // rien d'exploitable : on saute
+
+    var slide = el("div", "hc-slide");
+    slide.setAttribute("role", "group");
+    slide.setAttribute("aria-roledescription", "diapositive");
+    slide.setAttribute("aria-label", "Diapositive " + (i + 1) + " sur " + total);
+
+    if (img) {
+      var media = el("div", "hc-media");
+      var pic = el("img");
+      pic.setAttribute("src", img);
+      pic.setAttribute("alt", "");                 // décoratif : le texte porte le sens
+      pic.setAttribute("decoding", "async");
+      media.appendChild(pic);
+      slide.appendChild(media);
+      slide.setAttribute("data-img", img);
+    }
+
+    slide.appendChild(el("div", "hc-veil"));
+
+    var body = el("div", "hc-body");
+    var text = el("div", "hc-text");
+
+    var eyebrow = txt(data && data.eyebrow);
+    if (eyebrow) {
+      var e = el("span", "hc-eyebrow");
+      e.textContent = eyebrow;
+      text.appendChild(e);
+    }
+
+    if (title) {
+      var h = el("h2", "hc-title");
+      h.textContent = title;
+      text.appendChild(h);
+    }
+
+    var sub = txt(data && data.subtitle);
+    if (sub) {
+      var p = el("p", "hc-sub");
+      p.textContent = sub;
+      text.appendChild(p);
+    }
+
+    var label = txt(data && data.ctaLabel);
+    var href  = safeHref(data && data.ctaHref);
+    if (label && href) {
+      var a = el("a", "btn mint hc-cta");
+      a.setAttribute("href", href);
+      a.textContent = label;
+      text.appendChild(a);
+    }
+
+    body.appendChild(text);
+    slide.appendChild(body);
+    return slide;
+  }
+
+  function preload(i) {
+    var s = slides[i];
+    if (!s) return;
+    var u = s.getAttribute("data-img");
+    if (!u || preloaded[u]) return;
+    preloaded[u] = true;
+    try { var im = new Image(); im.src = u; } catch (err) { /* sans conséquence */ }
+  }
+
+  function go(i) {
+    if (!slides.length) return;
+    index = ((i % slides.length) + slides.length) % slides.length;
+
+    for (var k = 0; k < slides.length; k++) {
+      var on = (k === index);
+      var s = slides[k];
+      if (on) { s.className = "hc-slide is-active"; } else { s.className = "hc-slide"; }
+      s.setAttribute("aria-hidden", on ? "false" : "true");
+      var cta = s.querySelector(".hc-cta");
+      if (cta) {
+        if (on) cta.removeAttribute("tabindex");
+        else cta.setAttribute("tabindex", "-1");
+      }
+      if (dots[k]) {
+        if (on) dots[k].setAttribute("aria-current", "true");
+        else dots[k].removeAttribute("aria-current");
+      }
+    }
+
+    liveBox.textContent = "Diapositive " + (index + 1) + " sur " + slides.length;
+    preload((index + 1) % slides.length);
+  }
+
+  function stopAuto() {
+    if (timer) { window.clearInterval(timer); timer = null; }
+  }
+
+  function startAuto() {
+    stopAuto();
+    if (motionOff()) return;                 // préférence système respectée
+    if (paused) return;                      // pause demandée : elle prime sur tout
+    if (slides.length < 2) return;
+    if (hovered || focused) return;
+    if (document.hidden) return;
+    timer = window.setInterval(function () { go(index + 1); }, DELAY);
+  }
+
+  function manual(step) {
+    go(index + step);
+    startAuto();                             // le minuteur repart à zéro
+  }
+
+  function initCarousel(hero) {
+    if (!carouselReady()) return;
+
+    var raw = list(hero && hero.slides);
+    if (!raw.length) return;                 // aucune diapositive : on garde le repli
+
+    var fallbackTitle = txt(hero && hero.title);
+    var built = [];
+    for (var i = 0; i < raw.length; i++) {
+      var s = buildSlide(raw[i], built.length, raw.length, fallbackTitle);
+      if (s) built.push(s);
+    }
+    if (!built.length) return;
+
+    /* Les libellés d'étiquette sont recalculés une fois le total réel connu. */
+    clear(viewport);
+    clear(dotsBox);
+    slides = [];
+    dots = [];
+
+    for (var j = 0; j < built.length; j++) {
+      built[j].setAttribute("aria-label", "Diapositive " + (j + 1) + " sur " + built.length);
+      viewport.appendChild(built[j]);
+      slides.push(built[j]);
+
+      var dot = el("button", "hc-dot");
+      dot.setAttribute("type", "button");
+      dot.setAttribute("aria-label", "Aller à la diapositive " + (j + 1) + " sur " + built.length);
+      (function (target) {
+        dot.addEventListener("click", function () { go(target); startAuto(); });
+      })(j);
+      dotsBox.appendChild(dot);
+      dots.push(dot);
+    }
+
+    var single = (built.length < 2);
+    prevBtn.hidden = single;
+    nextBtn.hidden = single;
+    dotsBox.hidden = single;
+    /* Rien ne défile tout seul avec une diapositive unique, ni quand le
+       système demande moins d'animation : le bouton n'a alors plus d'objet. */
+    if (playBtn) playBtn.hidden = (single || motionOff());
+
+    /* Bascule : le carrousel prend la place du hero statique. */
+    carousel.hidden = false;
+    if (staticHero) staticHero.hidden = true;
+    document.body.className = document.body.className
+      ? document.body.className + " has-carousel"
+      : "has-carousel";
+
+    go(0);
+    preload(0);
+
+    prevBtn.addEventListener("click", function () { manual(-1); });
+    nextBtn.addEventListener("click", function () { manual(1); });
+    if (playBtn) playBtn.addEventListener("click", function () { setPaused(!paused); });
+
+    carousel.addEventListener("mouseenter", function () { hovered = true; stopAuto(); });
+    carousel.addEventListener("mouseleave", function () { hovered = false; startAuto(); });
+    carousel.addEventListener("focusin",  function () { focused = true; stopAuto(); });
+    carousel.addEventListener("focusout", function () { focused = false; startAuto(); });
+
+    carousel.addEventListener("keydown", function (ev) {
+      var k = ev.key;
+      if (k === "ArrowLeft")       { ev.preventDefault(); manual(-1); }
+      else if (k === "ArrowRight") { ev.preventDefault(); manual(1); }
+    });
+
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) stopAuto(); else startAuto();
+    });
+
+    if (reduceMQ) {
+      var onChange = function () {
+        if (playBtn) playBtn.hidden = (slides.length < 2 || motionOff());
+        if (motionOff()) stopAuto(); else startAuto();
+      };
+      if (typeof reduceMQ.addEventListener === "function") reduceMQ.addEventListener("change", onChange);
+      else if (typeof reduceMQ.addListener === "function") reduceMQ.addListener(onChange);
+    }
+
+    startAuto();
+  }
+
+  /* ========================================================= BANDE D'IMAGES */
+
+  var galViewport = document.getElementById("gal-viewport");
+  var galTrack    = document.getElementById("gal-track");
+  var galPlayBtn  = document.getElementById("gal-play");
+  var galIdle     = null;
+  var galPaused   = false;         // pause EXPLICITE demandée par l'utilisateur
+
+  function galLooping() {
+    return !!galViewport && galViewport.className.indexOf("is-looping") !== -1;
+  }
+
+  /* Reflète l'état courant sur la classe du conteneur. La pause explicite
+     n'est JAMAIS levée par un minuteur : seul un nouveau clic la lève. */
+  function galPaint() {
+    if (!galViewport || !galLooping()) return;
+    galViewport.className = galPaused
+      ? "gal-viewport is-looping is-paused"
+      : "gal-viewport is-looping";
+  }
+
+  function setGalPaused(on) {
+    galPaused = !!on;
+    if (galIdle) { window.clearTimeout(galIdle); galIdle = null; }
+    galPaint();
+    if (galPlayBtn) {
+      galPlayBtn.textContent = galPaused
+        ? "Reprendre le défilement"
+        : "Mettre le défilement en pause";
+    }
+  }
+
+  function galItem(url, alt, caption) {
+    var li = el("li", "gal-item");
+    var fig = el("figure");
+    var img = el("img");
+    img.setAttribute("src", url);
+    img.setAttribute("alt", alt || "");
+    img.setAttribute("loading", "lazy");
+    img.setAttribute("decoding", "async");
+    fig.appendChild(img);
+    if (caption) {
+      var cap = el("figcaption");
+      cap.textContent = caption;
+      fig.appendChild(cap);
+    }
+    li.appendChild(fig);
+    return li;
+  }
+
+  /* Duplique la série pour que le défilement continu boucle sans couture.
+     Les doublons sont purement décoratifs : hors de l'arbre d'accessibilité. */
+  function loopGallery() {
+    if (!galViewport || !galTrack) return;
+
+    galViewport.className = "gal-viewport";     // on repart d'un état propre
+    var originals = [];
+    var kids = galTrack.children;
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i].className.indexOf("is-dup") === -1) originals.push(kids[i]);
+      else { galTrack.removeChild(kids[i]); i--; }
+    }
+    if (originals.length < 3) return;           // trop peu d'images : pas de boucle
+
+    for (var j = 0; j < originals.length; j++) {
+      var dup = originals[j].cloneNode(true);
+      dup.className = "gal-item is-dup";
+      dup.setAttribute("aria-hidden", "true");
+      var im = dup.querySelector("img");
+      if (im) im.setAttribute("alt", "");
+      galTrack.appendChild(dup);
+    }
+    galViewport.className = "gal-viewport is-looping";
+    galPaint();                                 /* une pause explicite survit */
+  }
+
+  /* Le bouton n'existe que si la bande défile réellement. */
+  function galSyncButton() {
+    if (!galPlayBtn) return;
+    galPlayBtn.hidden = !(galLooping() && !motionOff());
+  }
+
+  function initGallery() {
+    if (!galViewport || !galTrack) return;
+    loopGallery();
+    galSyncButton();
+
+    if (galPlayBtn) {
+      galPlayBtn.addEventListener("click", function () { setGalPaused(!galPaused); });
+    }
+
+    /* Défilement à la main : on suspend l'automatisme le temps de la lecture.
+       Cette suspension-là se lève seule au bout de 2,5 s — mais elle ne
+       touche pas à la pause explicite, qui, elle, reste posée. */
+    galViewport.addEventListener("scroll", function () {
+      if (!galLooping()) return;
+      if (galPaused) return;                    // la pause explicite prime
+      if (galViewport.className.indexOf("is-paused") === -1) {
+        galViewport.className = "gal-viewport is-looping is-paused";
+      }
+      if (galIdle) window.clearTimeout(galIdle);
+      galIdle = window.setTimeout(function () {
+        if (galPaused) return;
+        galViewport.className = "gal-viewport is-looping";
+      }, 2500);
+    }, { passive: true });
+  }
+
+  function fillGallery(images) {
+    if (!galViewport || !galTrack) return;
+
+    var items = [];
+    for (var i = 0; i < images.length; i++) {
+      var u = safeUrl(images[i] && images[i].imageUrl);
+      if (!u) continue;
+      items.push(galItem(u, txt(images[i].alt), txt(images[i].caption)));
+    }
+    if (!items.length) return;                  // rien d'utilisable : on garde le repli
+
+    clear(galTrack);
+    for (var j = 0; j < items.length; j++) galTrack.appendChild(items[j]);
+    galViewport.scrollLeft = 0;
+    loopGallery();
+    galSyncButton();
+  }
+
+  /* ==================================== ILLUSTRATIONS DES CARTES SERVICES */
+
+  function fillFeatures(images) {
+    var figures = document.querySelectorAll(".features .feature-media img");
+    if (!figures.length || !images.length) return;
+
+    for (var i = 0; i < figures.length; i++) {
+      var src = images[i];                      // repli propre si la liste est courte
+      if (!src) break;
+      var u = safeUrl(src.imageUrl);
+      if (!u) continue;
+      figures[i].setAttribute("src", u);
+      var alt = txt(src.alt);
+      if (alt) figures[i].setAttribute("alt", alt);
+    }
+  }
+
+  /* ================================= FILET : mentions légales & pied de page
+     data-ek masque l'élément quand la valeur est vide côté base. Or le bloc
+     « ce que la banque n'est pas » doit TOUJOURS rester affiché : on le
+     restaure depuis la copie écrite en dur s'il a été vidé ou masqué. */
+
+  var guarded = [];
+  (function snapshot() {
+    var ids = ["legal-notice", "footer-text"];
+    for (var i = 0; i < ids.length; i++) {
+      var node = document.getElementById(ids[i]);
+      if (node) guarded.push({ id: ids[i], backup: node.cloneNode(true) });
+    }
+  })();
+
+  function restoreGuarded() {
+    for (var i = 0; i < guarded.length; i++) {
+      var node = document.getElementById(guarded[i].id);
+      if (!node) continue;
+      var emptied = !txt(node.textContent);
+      var hiddenByConfig = (node.style && node.style.display === "none");
+      if (!emptied && !hiddenByConfig) continue;
+      var fresh = guarded[i].backup.cloneNode(true);
+      fresh.removeAttribute("data-ek");         // la couche ne le remasquera plus
+      if (node.parentNode) node.parentNode.replaceChild(fresh, node);
+    }
+  }
+
+  /* ============================================================ AMORÇAGE */
+
+  /* 1. Immédiatement : le contenu écrit en dur est déjà opérationnel. */
+  initGallery();
+
+  /* 2. Puis, si la configuration arrive, on enrichit la page. */
+  function upgrade(cfg) {
+    try {
+      restoreGuarded();
+      if (!cfg) return;
+
+      /* Titre / sous-titre d'accueil pilotés par l'admin. Posés AVANT
+         initCarousel() : quand le carrousel prend la main, le seul <h1> de
+         la page (celui du carrousel, visually-hidden) doit déjà porter le
+         titre configuré, puisqu'il devient le titre accessible du document. */
+      var heroTitle = txt(cfg.hero && cfg.hero.title);
+      var heroSub   = txt(cfg.hero && cfg.hero.subtitle);
+      var srH1  = document.querySelector("#hero-carousel h1");
+      var stH1  = document.querySelector("#hero-static h1");
+      var stP   = document.querySelector("#hero-static p");
+      if (heroTitle) {
+        if (srH1) srH1.textContent = heroTitle;
+        if (stH1) stH1.textContent = heroTitle;
+      }
+      if (heroSub && stP) stP.textContent = heroSub;
+
+      initCarousel(cfg.hero);
+
+      /* Seules ces deux sections sont câblées côté public. Une section
+         inventée par l'administrateur est simplement ignorée ici. */
+      var images = list(cfg.images);
+      var gallery = [], services = [];
+      for (var i = 0; i < images.length; i++) {
+        var section = txt(images[i] && images[i].section).toLowerCase();
+        if (section === "gallery") gallery.push(images[i]);
+        else if (section === "services") services.push(images[i]);
+      }
+
+      fillGallery(gallery);
+      /* Illustrations des 4 services : UNIQUEMENT la section « services ».
+         Aucun repli sur la galerie ni sur les sections inconnues : elles ne
+         suivent pas l'ordre des 4 cartes, et leur texte alternatif décrirait
+         une autre image que celle annoncée par le titre de la carte.
+         fillFeatures() sort de lui-même si la liste est vide, donc les
+         illustrations écrites en dur restent en place. */
+      fillFeatures(services);
+    } catch (err) {
+      /* Une vitrine ne casse jamais pour une image : le repli reste à l'écran. */
+    }
+  }
+
+  function whenDomReady(fn) {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", fn, { once: true });
+    } else {
+      fn();
+    }
+  }
+
+  /* ORDRE CRITIQUE. site-config.js peut appeler notre rappel IMMÉDIATEMENT
+     (sa configuration est déjà là quand ce script s'exécute) alors qu'il
+     n'appliquera le contrat data-ek qu'au DOMContentLoaded. Sans ce report,
+     notre filet passerait AVANT lui et la mention légale finirait masquée.
+     DOM prêt + un tour de boucle : on passe forcément après son application. */
+  function schedule(cfg) {
+    whenDomReady(function () {
+      window.setTimeout(function () { upgrade(cfg); }, 0);
+    });
+  }
+
+  if (window.EKSite && typeof window.EKSite.onReady === "function") {
+    window.EKSite.onReady(schedule);
+  } else {
+    /* /shared/site-config.js absent ou en échec de chargement : on tente
+       nous-mêmes une lecture de l'API, sans jamais lever d'exception. */
+    if (typeof window.fetch === "function") {
+      window.fetch("/api/site-config", { credentials: "same-origin" })
+        .then(function (r) { return (r && r.ok) ? r.json() : null; })
+        .then(function (d) { schedule(d && typeof d === "object" ? d : null); })
+        .catch(function () { schedule(null); });
+    } else {
+      schedule(null);
+    }
+  }
+})();
+</script>
+
+</body>
+</html>

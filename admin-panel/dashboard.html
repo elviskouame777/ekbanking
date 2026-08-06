@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tableau de bord — Admin EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <div>
+        <h1>Tableau de bord</h1>
+        <p class="lead">Poste de pilotage : validations en attente et encours de la banque.</p>
+      </div>
+      <div class="actions">
+        <button class="secondary" id="refresh-btn" type="button">Actualiser</button>
+      </div>
+    </div>
+
+    <div id="kpi" class="kpi-grid"></div>
+
+    <section class="card queue">
+      <div class="section-title">
+        <h2>Comptes en attente de validation</h2>
+        <span class="badge queue-count" id="count-users">—</span>
+      </div>
+      <div id="pending-users"></div>
+    </section>
+
+    <section class="card queue">
+      <div class="section-title">
+        <h2>Virements en attente</h2>
+        <span class="badge queue-count" id="count-transfers">—</span>
+      </div>
+      <div id="pending-transfers"></div>
+    </section>
+
+    <section class="card queue">
+      <div class="section-title">
+        <h2>Cartes en attente</h2>
+        <span class="badge queue-count" id="count-cards">—</span>
+      </div>
+      <div id="pending-cards"></div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    requireAuth();
+    renderNav("dashboard.html");
+
+    function statusLabel(map, s) { return map[s] || s; }
+
+    /* Compteur de file — purement visuel : ambre tant qu'il reste du travail. */
+    function setQueueCount(id, n) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = n;
+      el.className = n > 0 ? "badge pending queue-count" : "badge completed queue-count";
+    }
+
+    async function loadKpi() {
+      const kpi = await api("/api/admin/kpi");
+      const balances = Object.entries(kpi.balanceByCurrency).map(([c, v]) => money(v, c)).join(" · ") || "—";
+      document.getElementById("kpi").innerHTML = `
+        <div class="kpi"><div class="value">${esc(kpi.pendingUsers)}</div><div class="label">Comptes en attente</div></div>
+        <div class="kpi"><div class="value">${esc(kpi.pendingTransfers)}</div><div class="label">Virements en attente</div></div>
+        <div class="kpi"><div class="value">${esc(kpi.pendingCards)}</div><div class="label">Cartes en attente</div></div>
+        <div class="kpi"><div class="value">${esc(kpi.activeUsers)}</div><div class="label">Clients actifs</div></div>
+        <div class="kpi" style="grid-column:span 2;"><div class="value" style="font-size:1.3rem;">${esc(balances)}</div><div class="label">Total des soldes</div></div>
+      `;
+    }
+
+    async function loadPendingUsers() {
+      const el = document.getElementById("pending-users");
+      const users = await api("/api/admin/users?status=PENDING");
+      setQueueCount("count-users", users.length);
+      if (!users.length) { el.innerHTML = `<div class="empty">Aucune demande en attente.</div>`; return; }
+      el.innerHTML = `
+        <table>
+          <thead><tr><th>Client</th><th>Email</th><th>Demandé le</th><th class="col-actions">Actions</th></tr></thead>
+          <tbody>${users.map(u => `
+            <tr>
+              <td>${esc(u.firstName)} ${esc(u.lastName)}</td>
+              <td>${esc(u.email)}</td>
+              <td>${esc(formatDate(u.createdAt))}</td>
+              <td class="actions">
+                <button class="success" data-approve="${esc(u.id)}">Approuver</button>
+                <button class="danger" data-reject="${esc(u.id)}">Rejeter</button>
+              </td>
+            </tr>`).join("")}
+          </tbody>
+        </table>`;
+      el.querySelectorAll("[data-approve]").forEach(btn => btn.addEventListener("click", async () => {
+        try { await api(`/api/admin/users/${btn.dataset.approve}/approve`, { method: "POST" }); refresh(); }
+        catch (e) { alert(e.message); }
+      }));
+      el.querySelectorAll("[data-reject]").forEach(btn => btn.addEventListener("click", async () => {
+        const reason = await promptReason("Rejeter la demande de compte");
+        if (!reason) return;
+        try { await api(`/api/admin/users/${btn.dataset.reject}/reject`, { method: "POST", body: { reason } }); refresh(); }
+        catch (e) { alert(e.message); }
+      }));
+    }
+
+    async function loadPendingTransfers() {
+      const el = document.getElementById("pending-transfers");
+      const transfers = await api("/api/admin/transfers?status=PENDING");
+      setQueueCount("count-transfers", transfers.length);
+      if (!transfers.length) { el.innerHTML = `<div class="empty">Aucun virement en attente.</div>`; return; }
+      el.innerHTML = `
+        <table>
+          <thead><tr><th>De</th><th>Vers</th><th>Montant</th><th>Motif</th><th class="col-actions">Actions</th></tr></thead>
+          <tbody>${transfers.map(t => `
+            <tr>
+              <td>${t.fromAccount ? esc(t.fromAccount.accountNumber) + " (" + esc(t.fromAccount.user.firstName) + " " + esc(t.fromAccount.user.lastName) + ")" : "—"}</td>
+              <td>${t.kind === "INTERNAL" ? (t.toAccount ? esc(t.toAccount.accountNumber) : "—") : esc(t.beneficiaryName || "—") + " (externe)"}</td>
+              <td>${esc(money(t.amount, t.currency))}</td>
+              <td class="note-cell">${esc(t.note || "—")}</td>
+              <td class="actions">
+                <a class="btn" href="transfer-detail.html?id=${encodeURIComponent(t.id)}">Piloter</a>
+                <button class="secondary" data-block="${esc(t.id)}">Bloquer</button>
+                <button class="danger" data-reject="${esc(t.id)}">Rejeter</button>
+              </td>
+            </tr>`).join("")}
+          </tbody>
+        </table>`;
+      /* Il n'y a PLUS de bouton « Approuver » ici : valider un virement d'un clic
+         exécutait l'argent sans regarder l'avancement ni la pièce réclamée au client.
+         La validation passe désormais par la fiche (transfer-detail.html → /advance),
+         seul chemin où l'argent bouge, et seulement à 100 %. */
+      el.querySelectorAll("[data-reject]").forEach(btn => btn.addEventListener("click", async () => {
+        const reason = await promptReason("Rejeter le virement");
+        if (!reason) return;
+        try { await api(`/api/admin/transfers/${btn.dataset.reject}/reject`, { method: "POST", body: { reason } }); refresh(); }
+        catch (e) { alert(e.message); }
+      }));
+      el.querySelectorAll("[data-block]").forEach(btn => btn.addEventListener("click", async () => {
+        const reason = await promptReason("Bloquer le virement (reste en attente, bloqué)");
+        if (!reason) return;
+        try { await api(`/api/admin/transfers/${btn.dataset.block}/block`, { method: "POST", body: { reason } }); refresh(); }
+        catch (e) { alert(e.message); }
+      }));
+    }
+
+    async function loadPendingCards() {
+      const el = document.getElementById("pending-cards");
+      const cards = await api("/api/admin/cards?status=PENDING");
+      setQueueCount("count-cards", cards.length);
+      if (!cards.length) { el.innerHTML = `<div class="empty">Aucune demande de carte en attente.</div>`; return; }
+      el.innerHTML = `
+        <table>
+          <thead><tr><th>Client</th><th>Compte</th><th>Demandé le</th><th class="col-actions">Actions</th></tr></thead>
+          <tbody>${cards.map(c => `
+            <tr>
+              <td>${esc(c.account.user.firstName)} ${esc(c.account.user.lastName)}</td>
+              <td>${esc(c.account.accountNumber)}</td>
+              <td>${esc(formatDate(c.requestedAt))}</td>
+              <td class="actions">
+                <button class="success" data-approve="${esc(c.id)}">Approuver</button>
+                <button class="danger" data-reject="${esc(c.id)}">Rejeter</button>
+              </td>
+            </tr>`).join("")}
+          </tbody>
+        </table>`;
+      el.querySelectorAll("[data-approve]").forEach(btn => btn.addEventListener("click", async () => {
+        try {
+          const data = await api(`/api/admin/cards/${btn.dataset.approve}/approve`, { method: "POST" });
+          alert(`Carte activée !\n\nNuméro: ${data.cardNumber}\nCVV: ${data.cvv}\nExpiration: ${String(data.expiryMonth).padStart(2,"0")}/${data.expiryYear}\n\n${data.message}`);
+          refresh();
+        } catch (e) { alert(e.message); }
+      }));
+      el.querySelectorAll("[data-reject]").forEach(btn => btn.addEventListener("click", async () => {
+        const reason = await promptReason("Rejeter la demande de carte");
+        if (!reason) return;
+        try { await api(`/api/admin/cards/${btn.dataset.reject}/reject`, { method: "POST", body: { reason } }); refresh(); }
+        catch (e) { alert(e.message); }
+      }));
+    }
+
+    function refresh() {
+      loadKpi();
+      loadPendingUsers();
+      loadPendingTransfers();
+      loadPendingCards();
+    }
+    document.getElementById("refresh-btn").addEventListener("click", refresh);
+    refresh();
+  </script>
+</body>
+</html>

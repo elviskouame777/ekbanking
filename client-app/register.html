@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ouvrir un compte — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body class="auth-page">
+  <main class="auth-split">
+
+    <aside class="auth-aside">
+      <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+      <p class="auth-tagline" data-ek="tagline">La banque en ligne à validation manuelle</p>
+      <h2>Ouvrez votre compte en quelques minutes.</h2>
+      <p>
+        Renseignez vos informations : votre demande est étudiée par un
+        conseiller, puis votre compte est ouvert et vos identifiants activés.
+      </p>
+      <ul class="auth-points">
+        <li>Demande sans engagement, aucun versement à l'inscription</li>
+        <li>Dossier examiné et validé manuellement par un conseiller</li>
+        <li>Réponse notifiée dès la décision de nos équipes</li>
+      </ul>
+      <p class="auth-legal">
+        <span data-ek="brand-full">EKBANKING</span> — Vos données sont utilisées
+        uniquement pour l'étude de votre demande d'ouverture de compte.
+      </p>
+    </aside>
+
+    <div class="auth-panel">
+      <div class="auth-container">
+        <h1>Ouvrir un compte</h1>
+        <p class="auth-sub">Demande d'ouverture — espace client</p>
+
+        <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+        <form id="register-form">
+          <div class="row">
+            <div>
+              <label for="firstName">Prénom</label>
+              <input type="text" id="firstName" required autocomplete="given-name" />
+            </div>
+            <div>
+              <label for="lastName">Nom</label>
+              <input type="text" id="lastName" required autocomplete="family-name" />
+            </div>
+          </div>
+          <label for="email">Email</label>
+          <input type="email" id="email" required autocomplete="email" />
+          <label for="phone">Téléphone (optionnel)</label>
+          <input type="tel" id="phone" autocomplete="tel" />
+          <label for="password">Mot de passe (8 caractères min.)</label>
+          <input type="password" id="password" required minlength="8" autocomplete="new-password" />
+          <button type="submit">Envoyer ma demande</button>
+        </form>
+
+        <p class="hint auth-alt">
+          Déjà client ? <a href="/app/login.html">Se connecter</a>
+        </p>
+      </div>
+    </div>
+
+  </main>
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+    document.getElementById("register-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("msg");
+      showMsg(msg, "", "info");
+      try {
+        const data = await api("/api/auth/client/register", {
+          method: "POST",
+          body: {
+            firstName: firstName.value.trim(),
+            lastName: lastName.value.trim(),
+            email: email.value.trim(),
+            phone: phone.value.trim() || undefined,
+            password: password.value,
+          },
+        });
+        showMsg(msg, data.message, "success");
+        document.getElementById("register-form").reset();
+      } catch (err) {
+        showMsg(msg, err.message, "error");
+      }
+    });
+  </script>
+</body>
+</html>

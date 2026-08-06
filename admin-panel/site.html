@@ -1,0 +1,1456 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Site web — Admin EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <div>
+        <h1>Site web</h1>
+        <p class="lead">Tout ce que voient les visiteurs : marque, page d'accueil, images et pied de page. Chaque enregistrement est visible immédiatement sur le site public.</p>
+      </div>
+      <div class="actions">
+        <a class="btn secondary" href="/" target="_blank" rel="noopener">Voir le site</a>
+        <button class="secondary" type="button" id="reload-btn">Recharger</button>
+      </div>
+    </div>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+    <div class="tabs" role="tablist" aria-label="Sections du site à administrer">
+      <button type="button" class="tab active" role="tab" id="tab-identite" aria-controls="panel-identite" aria-selected="true" data-tab="identite">Identité</button>
+      <button type="button" class="tab" role="tab" id="tab-hero" aria-controls="panel-hero" aria-selected="false" tabindex="-1" data-tab="hero">Accueil &amp; diapositives</button>
+      <button type="button" class="tab" role="tab" id="tab-images" aria-controls="panel-images" aria-selected="false" tabindex="-1" data-tab="images">Images des sections</button>
+      <button type="button" class="tab" role="tab" id="tab-footer" aria-controls="panel-footer" aria-selected="false" tabindex="-1" data-tab="footer">Pied de page &amp; mentions</button>
+    </div>
+
+    <!-- ================= A. IDENTITÉ ================= -->
+    <section class="tab-panel" id="panel-identite" role="tabpanel" aria-labelledby="tab-identite" tabindex="0">
+      <form class="card" id="identity-form">
+        <div class="section-title"><h2>Nom de la banque</h2></div>
+
+        <div class="row">
+          <div>
+            <label for="brand-prefix">Première partie du nom</label>
+            <input type="text" id="brand-prefix" maxlength="20" required autocomplete="off" placeholder="EK" />
+          </div>
+          <div>
+            <label for="brand-suffix">Seconde partie du nom</label>
+            <input type="text" id="brand-suffix" maxlength="20" autocomplete="off" placeholder="BANKING" />
+          </div>
+        </div>
+        <p class="hint">
+          Le nom est toujours affiché en deux morceaux collés : la <strong>première partie</strong> est
+          rendue en vert foncé et en gras, la <strong>seconde</strong> en vert clair et en graisse normale.
+          Laissez la seconde partie vide pour un nom d'une seule couleur.
+        </p>
+
+        <div class="preview-box">
+          <span class="preview-label">Aperçu en direct</span>
+          <span class="brand" id="brand-preview" aria-live="polite">EK<span>BANKING</span></span>
+        </div>
+
+        <label for="tagline">Slogan</label>
+        <input type="text" id="tagline" maxlength="160" required autocomplete="off" placeholder="La banque en ligne à validation manuelle" />
+        <p class="hint">Phrase courte affichée sous le nom sur le site public. 160 caractères maximum.</p>
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-identity">Enregistrer le nom et le slogan</button>
+        </div>
+      </form>
+
+      <section class="card">
+        <div class="section-title"><h2>Logos et favicon</h2></div>
+        <p class="hint" style="margin-top:0;">
+          Trois visuels indépendants. Chacun est facultatif : sans image, le nom écrit reste affiché,
+          le site reste parfaitement utilisable.
+        </p>
+        <div class="media-fields">
+          <div id="field-logo"></div>
+          <div id="field-card-logo"></div>
+          <div id="field-favicon"></div>
+        </div>
+        <div class="actions form-actions">
+          <button type="button" id="save-logos">Enregistrer les visuels</button>
+        </div>
+      </section>
+
+      <form class="card" id="banking-form">
+        <div class="section-title"><h2>Devise et IBAN de la banque</h2></div>
+
+        <div class="row">
+          <div>
+            <label for="default-currency">Devise par défaut</label>
+            <select id="default-currency"><option value="">Chargement…</option></select>
+            <p class="hint">
+              Cette devise ne s'applique <strong>qu'aux comptes créés ensuite</strong>. Les comptes
+              existants gardent la leur ; elle se change compte par compte depuis la fiche du client.
+            </p>
+          </div>
+          <div>
+            <label for="iban-country">Pays des IBAN</label>
+            <select id="iban-country"><option value="">Chargement…</option></select>
+            <p class="hint">
+              Détermine la forme des IBAN générés ensuite (longueur et clé de contrôle mod-97).
+              Les IBAN déjà attribués ne changent pas.
+            </p>
+          </div>
+        </div>
+
+        <p class="zone-note soft">
+          Changer la devise ne convertit <strong>aucun</strong> montant, ni ici ni sur les comptes :
+          c'est une étiquette d'affichage, jamais un taux de change.
+        </p>
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-banking">Enregistrer la devise et le pays d'IBAN</button>
+        </div>
+      </form>
+
+      <form class="card" id="account-prefix-form">
+        <div class="section-title"><h2>Préfixe des numéros de compte</h2></div>
+        <p class="hint" style="margin-top:0;">
+          Chaque compte ouvert porte un numéro interne composé de ce préfixe suivi de dix chiffres
+          tirés au hasard. C'est le numéro que le client communique pour recevoir un virement interne.
+        </p>
+
+        <label for="account-prefix">Préfixe</label>
+        <input type="text" id="account-prefix" required autocomplete="off" spellcheck="false"
+               maxlength="6" minlength="2" pattern="[A-Za-z]{2,6}" placeholder="EK"
+               aria-describedby="account-prefix-hint" style="text-transform:uppercase;" />
+        <p class="hint" id="account-prefix-hint">
+          De 2 à 6 lettres de A à Z. Ni chiffre, ni espace, ni accent, ni ponctuation.
+          La saisie est automatiquement mise en majuscules.
+        </p>
+
+        <div class="preview-box">
+          <span class="preview-label">Aperçu en direct</span>
+          <span class="num" id="account-prefix-preview" aria-live="polite">EK1234567890</span>
+        </div>
+
+        <p class="zone-note" style="margin-top:var(--ek-sp-5);">
+          <strong>Ce préfixe ne s'applique qu'aux comptes créés ENSUITE.</strong>
+          Les comptes déjà ouverts gardent leur numéro actuel : ils ne sont
+          <strong>jamais</strong> renumérotés. C'est volontaire, et ce n'est pas un détail —
+          les bénéficiaires enregistrés par vos clients, l'historique des virements et les notes
+          du registre citent ces anciens numéros. Les renuméroter rendrait ces références fausses
+          et casserait des virements déjà programmés. Après le changement, deux préfixes
+          coexisteront donc dans la banque : c'est normal et sans conséquence.
+        </p>
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-account-prefix">Enregistrer le préfixe</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ================= B. HERO ================= -->
+    <section class="tab-panel" id="panel-hero" role="tabpanel" aria-labelledby="tab-hero" tabindex="0" hidden>
+      <form class="card" id="hero-text-form">
+        <div class="section-title"><h2>Titre d'accueil</h2></div>
+        <label for="hero-title">Titre principal</label>
+        <textarea id="hero-title" rows="2" maxlength="220" required placeholder="Une banque simple, où chaque opération est vérifiée par une personne réelle."></textarea>
+        <p class="hint">Affiché en grand en haut de la page d'accueil. 220 caractères maximum.</p>
+
+        <label for="hero-subtitle">Sous-titre</label>
+        <textarea id="hero-subtitle" rows="3" maxlength="400" required placeholder="Comptes, virements et cartes virtuelles avec une validation manuelle systématique."></textarea>
+        <p class="hint">Phrase d'explication placée juste sous le titre. 400 caractères maximum.</p>
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-hero-text">Enregistrer le titre d'accueil</button>
+        </div>
+      </form>
+
+      <div class="section-title">
+        <h2>Diapositives</h2>
+        <span class="badge queue-count" id="count-slides">—</span>
+      </div>
+      <p class="hint" style="margin-top:0;">
+        Les diapositives défilent en haut de la page d'accueil, dans l'ordre affiché ci-dessous.
+        Une diapositive désactivée reste enregistrée mais disparaît du site public.
+      </p>
+      <div id="slides-list"></div>
+      <div id="slide-create"></div>
+    </section>
+
+    <!-- ================= C. IMAGES DES SECTIONS ================= -->
+    <section class="tab-panel" id="panel-images" role="tabpanel" aria-labelledby="tab-images" tabindex="0" hidden>
+      <div class="section-title">
+        <h2>Images des sections</h2>
+        <span class="badge queue-count" id="count-images">—</span>
+      </div>
+      <p class="hint" style="margin-top:0;">
+        Ces images illustrent les blocs du site public. Le champ « section » indique le bloc de
+        destination : toutes les images portant la même section sont affichées ensemble, dans l'ordre
+        défini ici. Deux sections seulement sont affichées sur le site public :
+        <strong>gallery</strong> (la bande d'images défilantes « En images ») et
+        <strong>services</strong> (les illustrations des 4 cartes Comptes, Virements, Cartes,
+        Historique, dans cet ordre). Toute autre valeur est enregistrée mais n'apparaît nulle part.
+      </p>
+      <div id="images-list"></div>
+      <div id="image-create"></div>
+    </section>
+
+    <!-- ================= D. PIED DE PAGE ================= -->
+    <section class="tab-panel" id="panel-footer" role="tabpanel" aria-labelledby="tab-footer" tabindex="0" hidden>
+      <form class="card" id="footer-form">
+        <div class="section-title"><h2>Pied de page</h2></div>
+
+        <label for="footer-text">Texte du pied de page</label>
+        <input type="text" id="footer-text" maxlength="400" required autocomplete="off" />
+        <p class="hint">Une ligne, affichée en bas de toutes les pages publiques. 400 caractères maximum.</p>
+
+        <label for="legal-notice">Mentions légales</label>
+        <textarea id="legal-notice" rows="6" maxlength="1200" required></textarea>
+        <p class="hint">
+          Texte long, affiché dans l'encadré d'avertissement du site. 1200 caractères maximum.
+          Les retours à la ligne sont conservés.
+        </p>
+
+        <div class="section-title"><h2>Contact</h2></div>
+        <p class="hint" style="margin-top:0;">
+          Les trois champs sont facultatifs : laissé vide, un contact n'apparaît tout simplement pas
+          sur le site.
+        </p>
+
+        <div class="row">
+          <div>
+            <label for="contact-email">Email de contact</label>
+            <input type="email" id="contact-email" maxlength="160" autocomplete="off" placeholder="contact@exemple.com" />
+          </div>
+          <div>
+            <label for="contact-phone">Téléphone</label>
+            <input type="text" id="contact-phone" maxlength="60" autocomplete="off" placeholder="+225 00 00 00 00" />
+          </div>
+        </div>
+
+        <label for="contact-address">Adresse postale</label>
+        <input type="text" id="contact-address" maxlength="240" autocomplete="off" />
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-footer">Enregistrer le pied de page</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+  /* ======================================================================
+     ADMINISTRATION DU SITE PUBLIC
+     · Aucune donnée venant de l'API n'est insérée avec innerHTML : tout est
+       construit avec createElement / textContent (l'admin saisit ces valeurs,
+       elles ne doivent jamais pouvoir injecter du HTML côté public).
+     · Le fichier reste utilisable si l'API tombe : chaque chargement est isolé
+       dans son try/catch et affiche un repli lisible.
+     ====================================================================== */
+  (function () {
+    "use strict";
+
+    requireAuth();
+    renderNav("site.html");
+
+    /* ---------------- utilitaires DOM ---------------- */
+
+    function el(tag, attrs, kids) {
+      var node = document.createElement(tag);
+      if (attrs) {
+        for (var k in attrs) {
+          if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
+          var v = attrs[k];
+          if (v === null || v === undefined || v === false) continue;
+          if (k === "class") node.className = v;
+          else if (k === "text") node.textContent = v;
+          else if (k.indexOf("on") === 0 && typeof v === "function") node.addEventListener(k.slice(2), v);
+          else node.setAttribute(k, v === true ? "" : String(v));
+        }
+      }
+      if (kids) {
+        var list = Array.isArray(kids) ? kids : [kids];
+        for (var i = 0; i < list.length; i++) {
+          var c = list[i];
+          if (c === null || c === undefined || c === false) continue;
+          node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+        }
+      }
+      return node;
+    }
+
+    function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); }
+    function txt(s) { return document.createTextNode(s); }
+    function byId(id) { return document.getElementById(id); }
+
+    /* Filtre d'URL identique à celui de /shared/site-config.js : bloque
+       javascript: et les schémas exotiques dans les aperçus. */
+    function safeUrl(value) {
+      if (typeof value !== "string" || value.trim() === "") return null;
+      var url = value.trim();
+      if (/^(https?:)?\/\//i.test(url)) return url;
+      if (/^data:image\//i.test(url)) return url;
+      if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return null;
+      return url;
+    }
+
+    /* api() perd le détail des erreurs de validation (objet zod) : on remet un
+       message français lisible plutôt qu'un « [object Object] ». */
+    function errText(err) {
+      var m = err && err.message ? String(err.message) : "";
+      if (!m || m === "[object Object]" || m === "undefined") {
+        return "Données refusées par le serveur. Vérifiez les champs obligatoires et les longueurs maximales.";
+      }
+      return m;
+    }
+
+    function formatSize(bytes) {
+      var n = Number(bytes) || 0;
+      if (n >= 1048576) return (n / 1048576).toFixed(1).replace(".", ",") + " Mo";
+      return Math.max(1, Math.round(n / 1024)) + " Ko";
+    }
+
+    /* ---------------- message global (motif .msg) ---------------- */
+
+    var msgEl = byId("msg");
+
+    function flash(text, type) {
+      clear(msgEl);
+      msgEl.className = "msg " + (type || "info");
+      msgEl.appendChild(txt(text));
+      if (type === "success") {
+        msgEl.appendChild(txt(" "));
+        msgEl.appendChild(el("a", {
+          href: "/", target: "_blank", rel: "noopener", text: "Voir le site"
+        }));
+      }
+      msgEl.style.display = "block";
+      try { msgEl.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* ignoré */ }
+    }
+
+    function clearFlash() { clear(msgEl); msgEl.style.display = "none"; }
+
+    /* Bouton occupé pendant un appel réseau. */
+    function withBusy(btn, label, run) {
+      var previous = btn ? btn.textContent : null;
+      if (btn) { btn.disabled = true; btn.textContent = label; }
+      return Promise.resolve()
+        .then(run)
+        .catch(function (e) { flash(errText(e), "error"); throw e; })
+        .then(
+          function (v) { if (btn) { btn.disabled = false; btn.textContent = previous; } return v; },
+          function (e) { if (btn) { btn.disabled = false; btn.textContent = previous; } throw e; }
+        );
+    }
+
+    /* ---------------- état ---------------- */
+
+    var state = { settings: null, slides: [], images: [], media: null };
+
+    /* ---------------- onglets ---------------- */
+
+    var tabs = Array.prototype.slice.call(document.querySelectorAll(".tab"));
+
+    function selectTab(name, focus) {
+      tabs.forEach(function (t) {
+        var on = t.getAttribute("data-tab") === name;
+        t.setAttribute("aria-selected", on ? "true" : "false");
+        t.className = on ? "tab active" : "tab";
+        t.tabIndex = on ? 0 : -1;
+        var panel = byId("panel-" + t.getAttribute("data-tab"));
+        if (panel) panel.hidden = !on;
+        if (on && focus) t.focus();
+      });
+    }
+
+    tabs.forEach(function (t, i) {
+      t.addEventListener("click", function () { selectTab(t.getAttribute("data-tab"), false); });
+      t.addEventListener("keydown", function (e) {
+        var next = null;
+        if (e.key === "ArrowRight") next = tabs[(i + 1) % tabs.length];
+        else if (e.key === "ArrowLeft") next = tabs[(i - 1 + tabs.length) % tabs.length];
+        else if (e.key === "Home") next = tabs[0];
+        else if (e.key === "End") next = tabs[tabs.length - 1];
+        if (!next) return;
+        e.preventDefault();
+        selectTab(next.getAttribute("data-tab"), true);
+      });
+    });
+
+    /* ======================================================================
+       MÉDIATHÈQUE — sélecteur d'image réutilisable
+       ====================================================================== */
+
+    var ALLOWED_MIME = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"];
+    var MAX_BYTES = 4 * 1024 * 1024;
+
+    function loadMedia(force) {
+      if (state.media && !force) return Promise.resolve(state.media);
+      return api("/api/admin/site/media").then(function (list) {
+        state.media = Array.isArray(list) ? list : [];
+        return state.media;
+      });
+    }
+
+    /** Téléversement multipart : fetch/XHR DIRECT, sans Content-Type (la
+        frontière multipart est posée par le navigateur lui-même). */
+    function uploadMedia(file, onProgress) {
+      return new Promise(function (resolve, reject) {
+        var form = new FormData();
+        form.append("file", file);
+
+        var xhr = new XMLHttpRequest();
+        xhr.open("POST", "/api/admin/site/media");
+        var token = typeof getToken === "function" ? getToken() : null;
+        if (token) xhr.setRequestHeader("Authorization", "Bearer " + token);
+
+        if (xhr.upload && typeof onProgress === "function") {
+          xhr.upload.addEventListener("progress", function (e) {
+            if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
+          });
+        }
+        xhr.addEventListener("load", function () {
+          var data = {};
+          try { data = JSON.parse(xhr.responseText || "{}"); } catch (e) { data = {}; }
+          if (xhr.status >= 200 && xhr.status < 300) { resolve(data); return; }
+          reject(new Error(
+            typeof data.error === "string" ? data.error : "Envoi refusé (erreur " + xhr.status + ")."
+          ));
+        });
+        xhr.addEventListener("error", function () {
+          reject(new Error("Connexion interrompue pendant l'envoi."));
+        });
+        xhr.addEventListener("abort", function () {
+          reject(new Error("Envoi annulé."));
+        });
+        xhr.send(form);
+      });
+    }
+
+    /**
+     * Ouvre la médiathèque. Résout avec { url } si l'admin choisit une image,
+     * avec null s'il annule.
+     */
+    function openMediaPicker(options) {
+      var opts = options || {};
+      return new Promise(function (resolve) {
+        var restoreFocus = document.activeElement;
+        var backdrop = el("div", { class: "modal-backdrop" });
+        var pmsg = el("div", { class: "msg", role: "status", "aria-live": "polite", style: "display:none;" });
+        var grid = el("div", { class: "media-grid" });
+        var bar = el("i");
+        var progress = el("div", { class: "upload-progress", style: "display:none;" }, [bar]);
+        var progressLabel = el("p", { class: "hint", style: "display:none;" });
+
+        function pshow(text, type) {
+          clear(pmsg);
+          pmsg.className = "msg " + (type || "info");
+          pmsg.appendChild(txt(text));
+          pmsg.style.display = "block";
+        }
+        function phide() { clear(pmsg); pmsg.style.display = "none"; }
+
+        function close(value) {
+          document.removeEventListener("keydown", onKey, true);
+          if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+          if (restoreFocus && typeof restoreFocus.focus === "function") {
+            try { restoreFocus.focus(); } catch (e) { /* ignoré */ }
+          }
+          resolve(value);
+        }
+        function onKey(e) { if (e.key === "Escape") { e.preventDefault(); close(null); } }
+
+        function renderGrid() {
+          clear(grid);
+          var list = state.media || [];
+          if (!list.length) {
+            grid.appendChild(el("div", {
+              class: "empty",
+              text: "Aucun média pour l'instant. Téléversez votre première image ci-dessus."
+            }));
+            return;
+          }
+          list.forEach(function (m) {
+            var selected = opts.current && m.url === opts.current;
+            var thumb = el("span", { class: "media-thumb" });
+            var url = safeUrl(m.url);
+            if (url) thumb.appendChild(el("img", { src: url, alt: "", loading: "lazy" }));
+            else thumb.appendChild(el("span", { class: "media-none", text: "Aperçu indisponible" }));
+
+            var pick = el("button", {
+              type: "button",
+              class: "media-pick",
+              "aria-pressed": selected ? "true" : "false",
+              onclick: function () { close({ url: m.url }); }
+            }, [
+              thumb,
+              el("span", { class: "media-name", text: m.filename }),
+              el("span", { class: "media-meta", text: formatSize(m.sizeBytes) + " · " + m.mimeType })
+            ]);
+
+            var del = el("button", {
+              type: "button",
+              class: "danger media-del",
+              text: "Supprimer",
+              onclick: function () {
+                if (!window.confirm("Supprimer définitivement « " + m.filename + " » ?")) return;
+                phide();
+                api("/api/admin/site/media/" + m.id, { method: "DELETE" }).then(function () {
+                  state.media = (state.media || []).filter(function (x) { return x.id !== m.id; });
+                  renderGrid();
+                  pshow("Média supprimé.", "success");
+                }).catch(function (e) {
+                  /* 409 : le média est encore référencé quelque part. */
+                  pshow(errText(e), "error");
+                });
+              }
+            });
+
+            var item = el("div", { class: selected ? "media-item selected" : "media-item" }, [pick, del]);
+            grid.appendChild(item);
+          });
+        }
+
+        var fileInput = el("input", {
+          type: "file",
+          id: "media-file",
+          accept: ALLOWED_MIME.join(",")
+        });
+
+        var uploadBtn = el("button", {
+          type: "button",
+          text: "Téléverser",
+          onclick: function () {
+            var file = fileInput.files && fileInput.files[0];
+            if (!file) { pshow("Choisissez d'abord un fichier à téléverser.", "error"); return; }
+            if (ALLOWED_MIME.indexOf(file.type) === -1) {
+              pshow("Format refusé (" + (file.type || "type inconnu") + "). Formats acceptés : PNG, JPEG, WebP, GIF, SVG.", "error");
+              return;
+            }
+            if (file.size > MAX_BYTES) {
+              pshow("Fichier trop volumineux (" + formatSize(file.size) + "). Maximum autorisé : 4 Mo.", "error");
+              return;
+            }
+            phide();
+            progress.style.display = "block";
+            progressLabel.style.display = "block";
+            progressLabel.textContent = "Envoi en cours… 0 %";
+            bar.style.width = "0%";
+            uploadBtn.disabled = true;
+
+            uploadMedia(file, function (ratio) {
+              var pct = Math.round(ratio * 100);
+              bar.style.width = pct + "%";
+              progressLabel.textContent = "Envoi en cours… " + pct + " %";
+            }).then(function (asset) {
+              bar.style.width = "100%";
+              progressLabel.textContent = "Envoi terminé.";
+              uploadBtn.disabled = false;
+              fileInput.value = "";
+              if (!state.media) state.media = [];
+              if (asset && asset.url) state.media.unshift(asset);
+              renderGrid();
+              pshow("Image téléversée. Cliquez dessus pour l'utiliser.", "success");
+              window.setTimeout(function () {
+                progress.style.display = "none";
+                progressLabel.style.display = "none";
+              }, 1200);
+            }).catch(function (e) {
+              uploadBtn.disabled = false;
+              progress.style.display = "none";
+              progressLabel.style.display = "none";
+              pshow(errText(e), "error");
+            });
+          }
+        });
+
+        var modal = el("div", {
+          class: "modal modal-wide",
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-labelledby": "media-title"
+        }, [
+          el("h3", { id: "media-title", text: "Choisir une image" }),
+          el("p", { class: "hint", style: "margin-top:0;", text: "Cliquez sur une image de la médiathèque pour l'utiliser, ou téléversez-en une nouvelle. Formats acceptés : PNG, JPEG, WebP, GIF, SVG — 4 Mo maximum." }),
+          pmsg,
+          el("div", { class: "upload-row" }, [
+            el("label", { for: "media-file", text: "Nouvelle image" }),
+            el("div", { class: "actions" }, [fileInput, uploadBtn])
+          ]),
+          progress,
+          progressLabel,
+          el("div", { class: "section-title" }, [el("h3", { text: "Médiathèque" })]),
+          grid,
+          el("div", { class: "actions", style: "margin-top:var(--ek-sp-5);justify-content:flex-end;" }, [
+            el("button", { type: "button", class: "secondary", text: "Annuler", onclick: function () { close(null); } })
+          ])
+        ]);
+
+        backdrop.appendChild(modal);
+        backdrop.addEventListener("mousedown", function (e) { if (e.target === backdrop) close(null); });
+        document.addEventListener("keydown", onKey, true);
+        document.body.appendChild(backdrop);
+
+        grid.appendChild(el("div", { class: "empty", text: "Chargement de la médiathèque…" }));
+        loadMedia(false).then(renderGrid).catch(function (e) {
+          clear(grid);
+          grid.appendChild(el("div", { class: "empty", text: "Médiathèque indisponible : " + errText(e) }));
+        });
+
+        try { uploadBtn.focus(); } catch (e) { /* ignoré */ }
+      });
+    }
+
+    /* ---------------- champ « image » réutilisable ---------------- */
+
+    function mediaField(opts) {
+      var value = opts.value || "";
+      var preview = el("div", { class: "media-preview" });
+      var urlLine = el("p", { class: "hint media-url" });
+
+      var clearBtn = el("button", {
+        type: "button", class: "secondary", text: "Retirer",
+        onclick: function () { value = ""; paint(); if (opts.onChange) opts.onChange(value); }
+      });
+
+      var chooseBtn = el("button", {
+        type: "button", class: "secondary", text: "Choisir une image",
+        onclick: function () {
+          openMediaPicker({ current: value }).then(function (res) {
+            if (!res) return;
+            value = res.url || "";
+            paint();
+            if (opts.onChange) opts.onChange(value);
+          });
+        }
+      });
+
+      function paint() {
+        clear(preview);
+        var url = safeUrl(value);
+        if (url) preview.appendChild(el("img", { src: url, alt: "" }));
+        else preview.appendChild(el("span", { class: "media-none", text: "Aucune image" }));
+        urlLine.textContent = value ? value : "Aucun fichier sélectionné.";
+        clearBtn.disabled = !value;
+      }
+
+      var root = el("div", { class: "media-field" }, [
+        el("span", { class: "field-label", text: opts.label }),
+        preview,
+        el("div", { class: "actions" }, [chooseBtn, clearBtn]),
+        urlLine,
+        opts.hint ? el("p", { class: "hint", text: opts.hint }) : null
+      ]);
+
+      paint();
+      return {
+        root: root,
+        get: function () { return value; },
+        set: function (v) { value = v || ""; paint(); }
+      };
+    }
+
+    /* ---------------- fabriques de champs ---------------- */
+
+    function inputEl(attrs, value) {
+      var node = el("input", attrs);
+      node.value = value === null || value === undefined ? "" : String(value);
+      return node;
+    }
+
+    function textareaEl(attrs, value) {
+      var node = el("textarea", attrs);
+      node.value = value === null || value === undefined ? "" : String(value);
+      return node;
+    }
+
+    /* Libellé ENVELOPPANT : ces blocs sont répétés, un id fixe créerait des
+       doublons. theme.css gère `label > input` et `label:has(> input)`. */
+    function labelled(labelText, control, hintText) {
+      var wrap = el("div", { class: "field" }, [el("label", {}, [txt(labelText), control])]);
+      if (hintText) wrap.appendChild(el("p", { class: "hint", text: hintText }));
+      return wrap;
+    }
+
+    /* ======================================================================
+       A. IDENTITÉ
+       ====================================================================== */
+
+    var prefixInput = byId("brand-prefix");
+    var suffixInput = byId("brand-suffix");
+    var taglineInput = byId("tagline");
+    var brandPreview = byId("brand-preview");
+
+    function paintBrandPreview() {
+      clear(brandPreview);
+      brandPreview.appendChild(txt(prefixInput.value));
+      brandPreview.appendChild(el("span", { text: suffixInput.value }));
+    }
+
+    prefixInput.addEventListener("input", paintBrandPreview);
+    suffixInput.addEventListener("input", paintBrandPreview);
+
+    var logoField = mediaField({
+      label: "Logo du site",
+      hint: "Affiché dans l'en-tête des pages publiques et de l'espace client, à côté du nom écrit."
+    });
+    var cardLogoField = mediaField({
+      label: "Logo imprimé sur les cartes bancaires",
+      hint: "Reproduit sur le visuel des cartes de l'espace client. Un logo clair sur fond transparent (PNG ou SVG) donne le meilleur rendu sur le vert."
+    });
+    var faviconField = mediaField({
+      label: "Favicon",
+      hint: "Petite icône affichée dans l'onglet du navigateur. Image carrée, 32×32 ou 64×64 pixels."
+    });
+
+    byId("field-logo").appendChild(logoField.root);
+    byId("field-card-logo").appendChild(cardLogoField.root);
+    byId("field-favicon").appendChild(faviconField.root);
+
+    function putSettings(patch, okText, btn) {
+      return withBusy(btn, "Enregistrement…", function () {
+        return api("/api/admin/site/settings", { method: "PUT", body: patch }).then(function (updated) {
+          state.settings = updated;
+          flash(okText, "success");
+          return updated;
+        });
+      }).catch(function () { /* message déjà affiché par withBusy */ });
+    }
+
+    byId("identity-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      var prefix = prefixInput.value.trim();
+      var tagline = taglineInput.value.trim();
+      if (!prefix) { flash("La première partie du nom est obligatoire.", "error"); prefixInput.focus(); return; }
+      if (!tagline) { flash("Le slogan est obligatoire.", "error"); taglineInput.focus(); return; }
+      putSettings({
+        brandPrefix: prefix,
+        brandSuffix: suffixInput.value.trim(),
+        tagline: tagline
+      }, "Nom et slogan enregistrés.", byId("save-identity"));
+    });
+
+    byId("save-logos").addEventListener("click", function () {
+      clearFlash();
+      putSettings({
+        logoUrl: logoField.get(),
+        cardLogoUrl: cardLogoField.get(),
+        faviconUrl: faviconField.get()
+      }, "Visuels enregistrés.", byId("save-logos"));
+    });
+
+    /* ---------------- devise par défaut + pays des IBAN ----------------
+       Le référentiel vient de GET /api/admin/site/currencies. S'il tombe, on
+       garde une liste de repli pour que l'écran reste utilisable. */
+
+    var currencySelect = byId("default-currency");
+    var ibanSelect = byId("iban-country");
+
+    var FALLBACK_CURRENCIES = [
+      { code: "XOF", libelle: "Franc CFA (UEMOA)" },
+      { code: "XAF", libelle: "Franc CFA (CEMAC)" },
+      { code: "EUR", libelle: "Euro" },
+      { code: "USD", libelle: "Dollar américain" },
+      { code: "MAD", libelle: "Dirham marocain" },
+      { code: "GBP", libelle: "Livre sterling" },
+      { code: "CHF", libelle: "Franc suisse" },
+      { code: "CAD", libelle: "Dollar canadien" },
+      { code: "NGN", libelle: "Naira nigérian" },
+      { code: "GHS", libelle: "Cedi ghanéen" },
+      { code: "TND", libelle: "Dinar tunisien" },
+      { code: "DZD", libelle: "Dinar algérien" }
+    ];
+    var FALLBACK_IBAN_COUNTRIES = ["FR", "MA", "BE", "DE", "ES", "PT", "IT", "CH", "LU", "NL",
+      "SN", "CI", "BJ", "ML", "BF", "TG", "NE", "CM", "GA", "TN", "DZ"];
+
+    var COUNTRY_NAMES = {
+      FR: "France", MA: "Maroc", BE: "Belgique", DE: "Allemagne", ES: "Espagne",
+      PT: "Portugal", IT: "Italie", CH: "Suisse", LU: "Luxembourg", NL: "Pays-Bas",
+      SN: "Sénégal", CI: "Côte d'Ivoire", BJ: "Bénin", ML: "Mali", BF: "Burkina Faso",
+      TG: "Togo", NE: "Niger", CM: "Cameroun", GA: "Gabon", TN: "Tunisie", DZ: "Algérie"
+    };
+
+    /** Repose une valeur sur une liste déjà peuplée (sans l'écraser si absente). */
+    function selectValue(select, value) {
+      if (!select || !value) return;
+      for (var i = 0; i < select.options.length; i++) {
+        if (select.options[i].value === value) { select.value = value; return; }
+      }
+    }
+
+    function fillSelect(select, options, current) {
+      clear(select);
+      var found = false;
+      options.forEach(function (o) {
+        if (o.value === current) found = true;
+        select.appendChild(el("option", { value: o.value, text: o.text }));
+      });
+      if (current && !found) {
+        select.appendChild(el("option", { value: current, text: current + " — valeur actuelle" }));
+      }
+      if (current) select.value = current;
+    }
+
+    function paintReference(devises, pays) {
+      var s = state.settings || {};
+      fillSelect(currencySelect, devises.map(function (c) {
+        var code = c.code || String(c);
+        return { value: code, text: code + " — " + (c.libelle || code) };
+      }), s.defaultCurrency || "");
+      fillSelect(ibanSelect, pays.map(function (code) {
+        return { value: code, text: code + " — " + (COUNTRY_NAMES[code] || code) };
+      }), s.ibanCountry || "");
+    }
+
+    function loadReference() {
+      return api("/api/admin/site/currencies").then(function (data) {
+        var devises = data && Array.isArray(data.devises) && data.devises.length ? data.devises : FALLBACK_CURRENCIES;
+        var pays = data && Array.isArray(data.paysIban) && data.paysIban.length ? data.paysIban : FALLBACK_IBAN_COUNTRIES;
+        paintReference(devises, pays);
+      }).catch(function () {
+        paintReference(FALLBACK_CURRENCIES, FALLBACK_IBAN_COUNTRIES);
+      });
+    }
+
+    byId("banking-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      var currency = currencySelect.value;
+      var country = ibanSelect.value;
+      if (!currency || !country) {
+        flash("Choisissez une devise et un pays d'IBAN avant d'enregistrer.", "error");
+        return;
+      }
+      putSettings(
+        { defaultCurrency: currency, ibanCountry: country },
+        "Devise par défaut (" + currency + ") et pays des IBAN (" + country + ") enregistrés. Les comptes existants sont inchangés.",
+        byId("save-banking")
+      );
+    });
+
+    /* ---------------- préfixe des numéros de compte ----------------
+       Le serveur exige /^[A-Z]{2,6}$/ (adminSite.ts). On normalise à la frappe
+       plutôt que de laisser l'admin découvrir le refus à l'enregistrement. */
+
+    var accountPrefixInput = byId("account-prefix");
+    var accountPrefixPreview = byId("account-prefix-preview");
+    var PREFIX_RE = /^[A-Z]{2,6}$/;
+    var PREVIEW_DIGITS = "1234567890"; /* dix chiffres, comme generateAccountNumber() */
+
+    function cleanPrefix(raw) {
+      return String(raw || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 6);
+    }
+
+    function paintAccountPrefixPreview() {
+      var v = cleanPrefix(accountPrefixInput.value);
+      /* Sans saisie, l'aperçu montre le repli du serveur (« EK »). */
+      accountPrefixPreview.textContent = (v || "EK") + PREVIEW_DIGITS;
+    }
+
+    accountPrefixInput.addEventListener("input", function () {
+      var clean = cleanPrefix(accountPrefixInput.value);
+      if (clean !== accountPrefixInput.value) {
+        var pos = accountPrefixInput.selectionStart;
+        accountPrefixInput.value = clean;
+        try {
+          var caret = Math.min(typeof pos === "number" ? pos : clean.length, clean.length);
+          accountPrefixInput.setSelectionRange(caret, caret);
+        } catch (e) { /* certains navigateurs refusent sur un champ non focalisé */ }
+      }
+      paintAccountPrefixPreview();
+    });
+
+    byId("account-prefix-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      var value = cleanPrefix(accountPrefixInput.value);
+      if (!PREFIX_RE.test(value)) {
+        flash("Le préfixe doit contenir 2 à 6 lettres de A à Z, sans chiffre ni espace.", "error");
+        accountPrefixInput.focus();
+        return;
+      }
+      var ancien = (state.settings && state.settings.accountPrefix) || "EK";
+      if (value === ancien) {
+        flash("Le préfixe est déjà « " + value + " ». Rien n'a été modifié.", "info");
+        return;
+      }
+      /* Confirmation explicite : le changement est sans retour sur les comptes
+         futurs et ne touche PAS l'existant. Il faut que ce soit dit avant. */
+      var ok = window.confirm(
+        "Les comptes ouverts à partir de maintenant seront numérotés « " + value + PREVIEW_DIGITS +
+        " » au lieu de « " + ancien + PREVIEW_DIGITS + " ».\n\n" +
+        "Les comptes déjà ouverts gardent leur numéro : ils ne sont jamais renumérotés, car les " +
+        "bénéficiaires enregistrés et l'historique des virements citent ces anciens numéros.\n\n" +
+        "Confirmer le changement de préfixe ?"
+      );
+      if (!ok) return;
+      putSettings(
+        { accountPrefix: value },
+        "Préfixe enregistré. Les comptes créés ensuite seront numérotés « " + value +
+          "… » ; les comptes existants gardent leur numéro actuel.",
+        byId("save-account-prefix")
+      );
+    });
+
+    /* ======================================================================
+       B. HERO — textes + diapositives
+       ====================================================================== */
+
+    var heroTitleInput = byId("hero-title");
+    var heroSubtitleInput = byId("hero-subtitle");
+
+    byId("hero-text-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      var title = heroTitleInput.value.trim();
+      var subtitle = heroSubtitleInput.value.trim();
+      if (!title) { flash("Le titre principal est obligatoire.", "error"); heroTitleInput.focus(); return; }
+      if (!subtitle) { flash("Le sous-titre est obligatoire.", "error"); heroSubtitleInput.focus(); return; }
+      putSettings({ heroTitle: title, heroSubtitle: subtitle }, "Titre d'accueil enregistré.", byId("save-hero-text"));
+    });
+
+    var slidesBox = byId("slides-list");
+    var slideCreateBox = byId("slide-create");
+
+    function slideFields(v) {
+      var value = v || {};
+      var media = mediaField({
+        label: "Image de la diapositive",
+        value: value.imageUrl || "",
+        hint: "Facultative. Format paysage recommandé (1600 × 900 pixels)."
+      });
+      var eyebrow = inputEl({ type: "text", maxlength: 60 }, value.eyebrow);
+      var title = inputEl({ type: "text", maxlength: 180, required: true }, value.title);
+      var subtitle = textareaEl({ rows: 2, maxlength: 400 }, value.subtitle);
+      var ctaLabel = inputEl({ type: "text", maxlength: 60 }, value.ctaLabel);
+      var ctaHref = inputEl({ type: "text", maxlength: 300 }, value.ctaHref);
+
+      var root = el("div", { class: "editor-body" }, [
+        media.root,
+        labelled("Sur-titre (facultatif)", eyebrow, "Court texte affiché au-dessus du titre, par exemple « Nouveau »."),
+        labelled("Titre *", title, "Obligatoire. 180 caractères maximum."),
+        labelled("Sous-titre (facultatif)", subtitle, "400 caractères maximum."),
+        el("div", { class: "row" }, [
+          el("div", {}, [labelled("Libellé du bouton (facultatif)", ctaLabel, "Par exemple « Ouvrir un compte ».")]),
+          el("div", {}, [labelled("Lien du bouton (facultatif)", ctaHref, "Adresse de destination, par exemple /app/register.html.")])
+        ])
+      ]);
+
+      return {
+        root: root,
+        read: function () {
+          return {
+            imageUrl: media.get(),
+            eyebrow: eyebrow.value.trim(),
+            title: title.value.trim(),
+            subtitle: subtitle.value.trim(),
+            ctaLabel: ctaLabel.value.trim(),
+            ctaHref: ctaHref.value.trim()
+          };
+        },
+        focusTitle: function () { try { title.focus(); } catch (e) { /* ignoré */ } },
+        reset: function () {
+          media.set("");
+          eyebrow.value = ""; title.value = ""; subtitle.value = "";
+          ctaLabel.value = ""; ctaHref.value = "";
+        }
+      };
+    }
+
+    /** Réécrit le champ position de tous les éléments dont l'ordre a changé. */
+    function persistOrder(list, basePath) {
+      var chain = Promise.resolve();
+      list.forEach(function (item, index) {
+        if (item.position === index) return;
+        chain = chain.then(function () {
+          return api(basePath + item.id, { method: "PUT", body: { position: index } }).then(function () {
+            item.position = index;
+          });
+        });
+      });
+      return chain;
+    }
+
+    function moveSlide(index, delta, btn) {
+      var target = index + delta;
+      if (target < 0 || target >= state.slides.length) return;
+      var arr = state.slides.slice();
+      var tmp = arr[index]; arr[index] = arr[target]; arr[target] = tmp;
+      clearFlash();
+      withBusy(btn, "…", function () {
+        return persistOrder(arr, "/api/admin/site/slides/").then(function () {
+          state.slides = arr;
+          renderSlides();
+          flash("Ordre des diapositives mis à jour.", "success");
+        });
+      }).catch(function () { /* message déjà affiché */ });
+    }
+
+    function slideEditor(slide, index) {
+      var fields = slideFields(slide);
+
+      var head = el("div", { class: "editor-head" }, [
+        el("div", { class: "editor-title" }, [
+          el("h3", { text: "Diapositive " + (index + 1) }),
+          el("span", {
+            class: slide.active ? "badge active" : "badge blocked",
+            text: slide.active ? "Visible" : "Masquée"
+          })
+        ]),
+        el("div", { class: "actions" }, [
+          el("button", {
+            type: "button", class: "secondary", text: "Monter",
+            disabled: index === 0,
+            onclick: function () { moveSlide(index, -1, this); }
+          }),
+          el("button", {
+            type: "button", class: "secondary", text: "Descendre",
+            disabled: index === state.slides.length - 1,
+            onclick: function () { moveSlide(index, 1, this); }
+          }),
+          el("button", {
+            type: "button", class: "secondary",
+            text: slide.active ? "Masquer" : "Afficher",
+            onclick: function () {
+              var btn = this;
+              clearFlash();
+              withBusy(btn, "…", function () {
+                return api("/api/admin/site/slides/" + slide.id, {
+                  method: "PUT", body: { active: !slide.active }
+                }).then(function (updated) {
+                  slide.active = updated && typeof updated.active === "boolean" ? updated.active : !slide.active;
+                  renderSlides();
+                  flash(slide.active ? "Diapositive affichée sur le site." : "Diapositive masquée.", "success");
+                });
+              }).catch(function () { /* message déjà affiché */ });
+            }
+          }),
+          el("button", {
+            type: "button", class: "danger", text: "Supprimer",
+            onclick: function () {
+              var btn = this;
+              if (!window.confirm("Supprimer définitivement cette diapositive ?")) return;
+              clearFlash();
+              withBusy(btn, "…", function () {
+                return api("/api/admin/site/slides/" + slide.id, { method: "DELETE" }).then(function () {
+                  state.slides = state.slides.filter(function (s) { return s.id !== slide.id; });
+                  renderSlides();
+                  flash("Diapositive supprimée.", "success");
+                });
+              }).catch(function () { /* message déjà affiché */ });
+            }
+          })
+        ])
+      ]);
+
+      var saveBtn = el("button", {
+        type: "button", text: "Enregistrer cette diapositive",
+        onclick: function () {
+          var btn = this;
+          var data = fields.read();
+          clearFlash();
+          if (!data.title) { flash("Le titre de la diapositive est obligatoire.", "error"); fields.focusTitle(); return; }
+          withBusy(btn, "Enregistrement…", function () {
+            return api("/api/admin/site/slides/" + slide.id, { method: "PUT", body: data }).then(function (updated) {
+              state.slides = state.slides.map(function (s) { return s.id === slide.id ? updated : s; });
+              renderSlides();
+              flash("Diapositive enregistrée.", "success");
+            });
+          }).catch(function () { /* message déjà affiché */ });
+        }
+      });
+
+      return el("section", { class: "card editor" }, [
+        head,
+        fields.root,
+        el("div", { class: "actions form-actions" }, [saveBtn])
+      ]);
+    }
+
+    function renderSlides() {
+      clear(slidesBox);
+      var counter = byId("count-slides");
+      counter.textContent = String(state.slides.length);
+      counter.className = state.slides.length ? "badge completed queue-count" : "badge pending queue-count";
+
+      if (!state.slides.length) {
+        slidesBox.appendChild(el("div", {
+          class: "empty",
+          text: "Aucune diapositive enregistrée. Le site affiche alors uniquement le titre et le sous-titre d'accueil."
+        }));
+        return;
+      }
+      state.slides.forEach(function (s, i) { slidesBox.appendChild(slideEditor(s, i)); });
+    }
+
+    function renderSlideCreate() {
+      clear(slideCreateBox);
+      var fields = slideFields(null);
+      var addBtn = el("button", {
+        type: "submit", text: "Ajouter la diapositive"
+      });
+      var form = el("form", {
+        class: "card editor create",
+        onsubmit: function (e) {
+          e.preventDefault();
+          var data = fields.read();
+          clearFlash();
+          if (!data.title) { flash("Le titre de la diapositive est obligatoire.", "error"); fields.focusTitle(); return; }
+          data.active = true;
+          withBusy(addBtn, "Ajout…", function () {
+            return api("/api/admin/site/slides", { method: "POST", body: data }).then(function (created) {
+              state.slides.push(created);
+              renderSlides();
+              fields.reset();
+              flash("Diapositive ajoutée.", "success");
+            });
+          }).catch(function () { /* message déjà affiché */ });
+        }
+      }, [
+        el("div", { class: "section-title" }, [el("h3", { text: "Ajouter une diapositive" })]),
+        fields.root,
+        el("div", { class: "actions form-actions" }, [addBtn])
+      ]);
+      slideCreateBox.appendChild(form);
+    }
+
+    /* ======================================================================
+       C. IMAGES DES SECTIONS
+       ====================================================================== */
+
+    var imagesBox = byId("images-list");
+    var imageCreateBox = byId("image-create");
+
+    function imageFields(v) {
+      var value = v || {};
+      var media = mediaField({
+        label: "Image *",
+        value: value.imageUrl || "",
+        hint: "Obligatoire : une entrée sans image ne peut pas être enregistrée."
+      });
+      var section = inputEl({ type: "text", maxlength: 40 }, value.section || "gallery");
+      var alt = inputEl({ type: "text", maxlength: 200, required: true }, value.alt);
+      var caption = inputEl({ type: "text", maxlength: 200 }, value.caption);
+
+      var root = el("div", { class: "editor-body" }, [
+        media.root,
+        labelled("Texte alternatif *", alt,
+          "OBLIGATOIRE. C'est la description lue à voix haute aux personnes aveugles et affichée si l'image ne se charge pas. Décrivez ce que montre l'image (« Conseillère accueillant un client au guichet »), n'écrivez pas « image » ni « photo »."),
+        labelled("Légende (facultative)", caption, "Texte visible sous l'image sur le site public."),
+        labelled("Section", section, "Bloc de destination sur le site. Les images d'une même section sont regroupées et affichées dans l'ordre défini ici.")
+      ]);
+
+      return {
+        root: root,
+        read: function () {
+          return {
+            imageUrl: media.get(),
+            alt: alt.value.trim(),
+            caption: caption.value.trim(),
+            section: section.value.trim()
+          };
+        },
+        focusAlt: function () { try { alt.focus(); } catch (e) { /* ignoré */ } },
+        reset: function () { media.set(""); alt.value = ""; caption.value = ""; section.value = "gallery"; }
+      };
+    }
+
+    function sectionsOf(list) {
+      var order = [];
+      list.forEach(function (i) { if (order.indexOf(i.section) === -1) order.push(i.section); });
+      return order;
+    }
+
+    function imagesOfSection(name) {
+      return state.images.filter(function (i) { return i.section === name; });
+    }
+
+    function moveImage(image, delta, btn) {
+      var group = imagesOfSection(image.section);
+      var index = group.indexOf(image);
+      var target = index + delta;
+      if (index < 0 || target < 0 || target >= group.length) return;
+      var arr = group.slice();
+      var tmp = arr[index]; arr[index] = arr[target]; arr[target] = tmp;
+      clearFlash();
+      withBusy(btn, "…", function () {
+        return persistOrder(arr, "/api/admin/site/images/").then(function () {
+          renderImages();
+          flash("Ordre des images mis à jour.", "success");
+        });
+      }).catch(function () { /* message déjà affiché */ });
+    }
+
+    function imageEditor(image, indexInSection, sizeOfSection) {
+      var fields = imageFields(image);
+
+      var head = el("div", { class: "editor-head" }, [
+        el("div", { class: "editor-title" }, [
+          el("h3", { text: "Image " + (indexInSection + 1) }),
+          el("span", {
+            class: image.active ? "badge active" : "badge blocked",
+            text: image.active ? "Visible" : "Masquée"
+          })
+        ]),
+        el("div", { class: "actions" }, [
+          el("button", {
+            type: "button", class: "secondary", text: "Monter",
+            disabled: indexInSection === 0,
+            onclick: function () { moveImage(image, -1, this); }
+          }),
+          el("button", {
+            type: "button", class: "secondary", text: "Descendre",
+            disabled: indexInSection === sizeOfSection - 1,
+            onclick: function () { moveImage(image, 1, this); }
+          }),
+          el("button", {
+            type: "button", class: "secondary",
+            text: image.active ? "Masquer" : "Afficher",
+            onclick: function () {
+              var btn = this;
+              clearFlash();
+              withBusy(btn, "…", function () {
+                return api("/api/admin/site/images/" + image.id, {
+                  method: "PUT", body: { active: !image.active }
+                }).then(function (updated) {
+                  image.active = updated && typeof updated.active === "boolean" ? updated.active : !image.active;
+                  renderImages();
+                  flash(image.active ? "Image affichée sur le site." : "Image masquée.", "success");
+                });
+              }).catch(function () { /* message déjà affiché */ });
+            }
+          }),
+          el("button", {
+            type: "button", class: "danger", text: "Supprimer",
+            onclick: function () {
+              var btn = this;
+              if (!window.confirm("Supprimer définitivement cette image du site ?")) return;
+              clearFlash();
+              withBusy(btn, "…", function () {
+                return api("/api/admin/site/images/" + image.id, { method: "DELETE" }).then(function () {
+                  state.images = state.images.filter(function (i) { return i.id !== image.id; });
+                  renderImages();
+                  flash("Image retirée du site.", "success");
+                });
+              }).catch(function () { /* message déjà affiché */ });
+            }
+          })
+        ])
+      ]);
+
+      var saveBtn = el("button", {
+        type: "button", text: "Enregistrer cette image",
+        onclick: function () {
+          var btn = this;
+          var data = fields.read();
+          clearFlash();
+          if (!data.imageUrl) { flash("Choisissez une image avant d'enregistrer.", "error"); return; }
+          if (!data.alt) { flash("Le texte alternatif est obligatoire : il est lu par les personnes aveugles.", "error"); fields.focusAlt(); return; }
+          if (!data.section) { flash("La section est obligatoire.", "error"); return; }
+          withBusy(btn, "Enregistrement…", function () {
+            return api("/api/admin/site/images/" + image.id, { method: "PUT", body: data }).then(function (updated) {
+              state.images = state.images.map(function (i) { return i.id === image.id ? updated : i; });
+              renderImages();
+              flash("Image enregistrée.", "success");
+            });
+          }).catch(function () { /* message déjà affiché */ });
+        }
+      });
+
+      return el("section", { class: "card editor" }, [
+        head,
+        fields.root,
+        el("div", { class: "actions form-actions" }, [saveBtn])
+      ]);
+    }
+
+    function renderImages() {
+      /* L'ordre affiché est celui du site public : section, puis position.
+         Indispensable après un déplacement, qui ne change que les positions. */
+      state.images = state.images.slice().sort(function (a, b) {
+        if (a.section === b.section) return (a.position || 0) - (b.position || 0);
+        return a.section < b.section ? -1 : 1;
+      });
+
+      clear(imagesBox);
+      var counter = byId("count-images");
+      counter.textContent = String(state.images.length);
+      counter.className = state.images.length ? "badge completed queue-count" : "badge pending queue-count";
+
+      if (!state.images.length) {
+        imagesBox.appendChild(el("div", {
+          class: "empty",
+          text: "Aucune image de section enregistrée pour le moment."
+        }));
+        return;
+      }
+
+      sectionsOf(state.images).forEach(function (name) {
+        var group = imagesOfSection(name);
+        imagesBox.appendChild(el("div", { class: "section-title group-title" }, [
+          el("h3", { text: "Section « " + name + " »" }),
+          el("span", { class: "badge", text: group.length + (group.length > 1 ? " images" : " image") })
+        ]));
+        group.forEach(function (img, i) { imagesBox.appendChild(imageEditor(img, i, group.length)); });
+      });
+    }
+
+    function renderImageCreate() {
+      clear(imageCreateBox);
+      var fields = imageFields(null);
+      var addBtn = el("button", { type: "submit", text: "Ajouter l'image" });
+      var form = el("form", {
+        class: "card editor create",
+        onsubmit: function (e) {
+          e.preventDefault();
+          var data = fields.read();
+          clearFlash();
+          if (!data.imageUrl) { flash("Choisissez une image avant de l'ajouter.", "error"); return; }
+          if (!data.alt) { flash("Le texte alternatif est obligatoire : il est lu par les personnes aveugles.", "error"); fields.focusAlt(); return; }
+          if (!data.section) data.section = "gallery";
+          data.active = true;
+          withBusy(addBtn, "Ajout…", function () {
+            return api("/api/admin/site/images", { method: "POST", body: data }).then(function (created) {
+              state.images.push(created);
+              state.images.sort(function (a, b) {
+                if (a.section === b.section) return a.position - b.position;
+                return a.section < b.section ? -1 : 1;
+              });
+              renderImages();
+              fields.reset();
+              flash("Image ajoutée au site.", "success");
+            });
+          }).catch(function () { /* message déjà affiché */ });
+        }
+      }, [
+        el("div", { class: "section-title" }, [el("h3", { text: "Ajouter une image" })]),
+        fields.root,
+        el("div", { class: "actions form-actions" }, [addBtn])
+      ]);
+      imageCreateBox.appendChild(form);
+    }
+
+    /* ======================================================================
+       D. PIED DE PAGE
+       ====================================================================== */
+
+    var footerTextInput = byId("footer-text");
+    var legalNoticeInput = byId("legal-notice");
+    var contactEmailInput = byId("contact-email");
+    var contactPhoneInput = byId("contact-phone");
+    var contactAddressInput = byId("contact-address");
+
+    byId("footer-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      var text = footerTextInput.value.trim();
+      var legal = legalNoticeInput.value.trim();
+      if (!text) { flash("Le texte du pied de page est obligatoire.", "error"); footerTextInput.focus(); return; }
+      if (!legal) { flash("Les mentions légales sont obligatoires.", "error"); legalNoticeInput.focus(); return; }
+      putSettings({
+        footerText: text,
+        legalNotice: legal,
+        contactEmail: contactEmailInput.value.trim(),
+        contactPhone: contactPhoneInput.value.trim(),
+        contactAddress: contactAddressInput.value.trim()
+      }, "Pied de page enregistré.", byId("save-footer"));
+    });
+
+    /* ======================================================================
+       CHARGEMENT
+       ====================================================================== */
+
+    function fillSettings(s) {
+      prefixInput.value = s.brandPrefix || "";
+      suffixInput.value = s.brandSuffix || "";
+      taglineInput.value = s.tagline || "";
+      paintBrandPreview();
+
+      logoField.set(s.logoUrl || "");
+      cardLogoField.set(s.cardLogoUrl || "");
+      faviconField.set(s.faviconUrl || "");
+
+      /* Les deux listes sont peuplées par loadReference(), qui peut répondre
+         avant ou après les réglages : on repose la valeur dans les deux sens. */
+      selectValue(currencySelect, s.defaultCurrency);
+      selectValue(ibanSelect, s.ibanCountry);
+
+      accountPrefixInput.value = s.accountPrefix || "";
+      paintAccountPrefixPreview();
+
+      heroTitleInput.value = s.heroTitle || "";
+      heroSubtitleInput.value = s.heroSubtitle || "";
+
+      footerTextInput.value = s.footerText || "";
+      legalNoticeInput.value = s.legalNotice || "";
+      contactEmailInput.value = s.contactEmail || "";
+      contactPhoneInput.value = s.contactPhone || "";
+      contactAddressInput.value = s.contactAddress || "";
+    }
+
+    function loadSettings() {
+      return api("/api/admin/site/settings").then(function (s) {
+        state.settings = s;
+        fillSettings(s || {});
+      }).catch(function (e) {
+        flash("Réglages du site indisponibles : " + errText(e) + " Les champs restent modifiables mais rien n'a été chargé.", "error");
+      });
+    }
+
+    function loadSlides() {
+      return api("/api/admin/site/slides").then(function (list) {
+        state.slides = Array.isArray(list) ? list : [];
+        renderSlides();
+      }).catch(function (e) {
+        state.slides = [];
+        clear(slidesBox);
+        slidesBox.appendChild(el("div", { class: "empty", text: "Diapositives indisponibles : " + errText(e) }));
+      });
+    }
+
+    function loadImages() {
+      return api("/api/admin/site/images").then(function (list) {
+        state.images = Array.isArray(list) ? list : [];
+        renderImages();
+      }).catch(function (e) {
+        state.images = [];
+        clear(imagesBox);
+        imagesBox.appendChild(el("div", { class: "empty", text: "Images indisponibles : " + errText(e) }));
+      });
+    }
+
+    function loadAll() {
+      loadSettings();
+      loadReference();
+      loadSlides();
+      loadImages();
+      loadMedia(true).catch(function () { /* la médiathèque se recharge à l'ouverture */ });
+    }
+
+    /* Note : paintBrandPreview() n'est PAS appelé ici. Tant que les réglages ne
+       sont pas chargés, l'aperçu conserve le logotype écrit en dur dans le HTML
+       — c'est le repli voulu si l'API est injoignable. */
+    renderSlideCreate();
+    renderImageCreate();
+
+    byId("reload-btn").addEventListener("click", function () {
+      clearFlash();
+      state.media = null;
+      loadAll();
+    });
+
+    loadAll();
+  })();
+  </script>
+</body>
+</html>

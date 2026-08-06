@@ -1,0 +1,758 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../lib/prisma.js";
+import { requireAdmin, hashPassword, verifyPassword } from "../lib/auth.js";
+import { generateAccountNumber, generateCardNumber, generateCvv } from "../lib/identifiers.js";
+import { applyManualAdjustment, updateLedgerEntry, deleteLedgerEntry } from "../lib/ledger.js";
+import { logAdminAction } from "../lib/audit.js";
+import { encryptSecret, decryptSecret, groupPan } from "../lib/crypto.js";
+import { generateUniqueIban, isValidIban, normalizeIban, formatIban } from "../lib/iban.js";
+import { getSiteSetting } from "../lib/siteConfig.js";
+import { notify } from "../lib/notifications.js";
+import { CURRENCY_CODES } from "./adminSite.js";
+
+/**
+ * Notification d'ouverture de compte (point 6 du cahier des charges).
+ * Regroupée ici pour que TOUT chemin de création de compte côté admin
+ * écrive exactement le même message au client.
+ */
+export async function notifyAccountCreated(
+  userId: string,
+  accountNumber: string,
+  iban: string | null,
+  currency: string
+) {
+  const corps = iban
+    ? `Votre compte ${accountNumber} (${currency}) est ouvert. IBAN : ${formatIban(iban)}. ` +
+      `Vous pouvez télécharger votre relevé et votre attestation d'IBAN depuis votre espace.`
+    : `Votre compte ${accountNumber} (${currency}) est ouvert. Son IBAN vous sera communiqué par votre conseiller.`;
+  // /app/accounts.html n'existe pas : c'est le tableau de bord qui liste les comptes.
+  await notify(userId, "ACCOUNT_CREATED", "Votre compte est ouvert", corps, "/app/dashboard.html");
+}
+
+const reasonSchema = z.object({ reason: z.string().min(1).max(280) });
+
+const adminPasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(10, "Le mot de passe administrateur doit faire au moins 10 caractères"),
+});
+const adjustmentSchema = z.object({
+  amount: z.number().refine((n) => n !== 0, "Le montant ne peut pas être nul"),
+  reason: z.string().min(1).max(280),
+});
+
+/** IBAN : soit généré par la banque, soit saisi à la main (et alors vérifié mod-97). */
+const ibanSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("generate") }),
+  z.object({ mode: z.literal("manual"), iban: z.string().min(10).max(42) }),
+]);
+
+const currencySchema = z.object({
+  currency: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((c) => CURRENCY_CODES.includes(c), "Devise non prise en charge"),
+});
+
+/**
+ * Montant d'écriture : jamais un flottant JS côté base. On accepte un nombre ou
+ * une chaîne côté transport, mais on convertit immédiatement en Prisma.Decimal.
+ */
+const decimalAmount = z.union([z.number(), z.string()]).transform((value, ctx) => {
+  let decimal: Prisma.Decimal;
+  try {
+    decimal = new Prisma.Decimal(value);
+  } catch {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Montant invalide" });
+    return z.NEVER;
+  }
+  if (!decimal.isFinite() || decimal.lessThanOrEqualTo(0)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Le montant doit être strictement positif" });
+    return z.NEVER;
+  }
+  return decimal;
+});
+
+const ledgerEditSchema = z
+  .object({
+    type: z.enum(["DEBIT", "CREDIT"]).optional(),
+    amount: decimalAmount.optional(),
+    note: z.string().max(280).nullable().optional(),
+    createdAt: z.coerce.date().optional(),
+  })
+  .refine((data) => Object.values(data).some((v) => v !== undefined), {
+    message: "Aucune modification fournie",
+  });
+
+const cardEditSchema = z
+  .object({
+    holderName: z.string().trim().min(2).max(60).optional(),
+    expiryMonth: z.number().int().min(1).max(12).optional(),
+    expiryYear: z
+      .number()
+      .int()
+      .min(new Date().getFullYear())
+      .max(new Date().getFullYear() + 20)
+      .optional(),
+    /// Numéro et CVV saisis à la main par l'admin : rechiffrés, jamais stockés en clair.
+    cardNumber: z
+      .string()
+      .transform((v) => v.replace(/[\s-]/g, ""))
+      .refine((v) => /^[0-9]{12,19}$/.test(v), "Numéro de carte invalide (12 à 19 chiffres)")
+      .optional(),
+    cvv: z.string().refine((v) => /^[0-9]{3,4}$/.test(v), "CVV invalide (3 ou 4 chiffres)").optional(),
+  })
+  .refine((data) => Object.values(data).some((v) => v !== undefined), {
+    message: "Aucune modification fournie",
+  });
+
+/** Sérialise une écriture pour le journal d'audit (Decimal et Date → chaînes). */
+function ledgerSnapshot(entry: {
+  id: string;
+  accountId: string;
+  transferId: string | null;
+  type: string;
+  amount: Prisma.Decimal;
+  balanceAfter: Prisma.Decimal;
+  note: string | null;
+  createdAt: Date;
+}) {
+  return {
+    id: entry.id,
+    accountId: entry.accountId,
+    transferId: entry.transferId,
+    type: entry.type,
+    amount: entry.amount.toString(),
+    balanceAfter: entry.balanceAfter.toString(),
+    note: entry.note,
+    createdAt: entry.createdAt.toISOString(),
+  };
+}
+
+export async function adminRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", requireAdmin);
+
+  // ── KPI ────────────────────────────────────────────────
+  // ── Compte administrateur ──────────────────────────────
+  /**
+   * Changement du mot de passe de l'administrateur connecté.
+   *
+   * Indispensable au déploiement : le premier admin est créé par le seed avec un
+   * mot de passe issu d'une variable d'environnement, qui traîne donc dans la
+   * configuration de l'hébergeur. Sans cet écran, la consigne « changez-le après
+   * la première connexion » est irréalisable.
+   */
+  app.put("/api/admin/profile/password", async (request, reply) => {
+    const parsed = adminPasswordSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const { currentPassword, newPassword } = parsed.data;
+
+    const admin = await prisma.adminUser.findUnique({ where: { id: request.auth!.sub } });
+    if (!admin) return reply.code(401).send({ error: "Session invalide, reconnectez-vous." });
+
+    if (!(await verifyPassword(currentPassword, admin.passwordHash))) {
+      await logAdminAction(admin.id, "ADMIN_PASSWORD_CHANGE_FAILED", "AdminUser", admin.id);
+      return reply.code(400).send({ error: "Mot de passe actuel incorrect." });
+    }
+    if (await verifyPassword(newPassword, admin.passwordHash)) {
+      return reply.code(400).send({ error: "Le nouveau mot de passe doit être différent de l'actuel." });
+    }
+
+    await prisma.adminUser.update({
+      where: { id: admin.id },
+      data: { passwordHash: await hashPassword(newPassword) },
+    });
+    await logAdminAction(admin.id, "ADMIN_PASSWORD_CHANGED", "AdminUser", admin.id);
+
+    return reply.send({
+      message:
+        "Mot de passe modifié. Les sessions administrateur déjà ouvertes restent valides jusqu'à leur expiration.",
+    });
+  });
+
+  app.get("/api/admin/kpi", async () => {
+    const [pendingUsers, pendingTransfers, pendingCards, activeUsers, accounts] = await Promise.all([
+      prisma.user.count({ where: { status: "PENDING" } }),
+      prisma.transfer.count({ where: { status: "PENDING" } }),
+      prisma.card.count({ where: { status: "PENDING" } }),
+      prisma.user.count({ where: { status: "ACTIVE" } }),
+      prisma.account.findMany({ select: { balance: true, currency: true } }),
+    ]);
+
+    const balanceByCurrency: Record<string, string> = {};
+    for (const acc of accounts) {
+      const current = new Prisma.Decimal(balanceByCurrency[acc.currency] ?? 0);
+      balanceByCurrency[acc.currency] = current.plus(acc.balance).toString();
+    }
+
+    return { pendingUsers, pendingTransfers, pendingCards, activeUsers, balanceByCurrency };
+  });
+
+  // ── Clients ────────────────────────────────────────────
+  app.get("/api/admin/users", async (request) => {
+    const { status } = request.query as { status?: string };
+    return prisma.user.findMany({
+      where: status ? { status: status as never } : undefined,
+      omit: { passwordHash: true },
+      include: { accounts: true },
+      orderBy: { createdAt: "desc" },
+    });
+  });
+
+  app.get("/api/admin/users/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const user = await prisma.user.findUnique({
+      where: { id },
+      omit: { passwordHash: true },
+      include: {
+        accounts: {
+          include: {
+            cards: {
+              select: {
+                id: true,
+                last4: true,
+                expiryMonth: true,
+                expiryYear: true,
+                status: true,
+                requestedAt: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!user) return reply.code(404).send({ error: "Client introuvable" });
+    return user;
+  });
+
+  app.post("/api/admin/users/:id/approve", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const user = await prisma.user.findUnique({ where: { id } });
+    if (!user) return reply.code(404).send({ error: "Client introuvable" });
+    if (user.status !== "PENDING") {
+      return reply.code(409).send({ error: "Ce client n'est pas en attente de validation" });
+    }
+
+    // La devise et le pays d'IBAN viennent des réglages de la banque : le compte
+    // créé maintenant prend la devise en vigueur maintenant (jamais rétroactif).
+    const setting = await getSiteSetting();
+    const accountNumber = await generateAccountNumber();
+
+    let iban: string | null = null;
+    try {
+      iban = await generateUniqueIban(setting.ibanCountry);
+    } catch (err) {
+      // Un IBAN manquant ne doit pas empêcher l'ouverture du compte : l'admin
+      // pourra l'attribuer ensuite via POST /api/admin/accounts/:id/iban.
+      request.log.warn({ err }, "Génération d'IBAN impossible à l'approbation du client");
+    }
+
+    const [, account] = await prisma.$transaction([
+      prisma.user.update({
+        where: { id },
+        data: { status: "ACTIVE", decidedAt: new Date(), decidedById: request.auth!.sub },
+      }),
+      prisma.account.create({
+        data: {
+          userId: id,
+          accountNumber,
+          type: "CHECKING",
+          currency: setting.defaultCurrency,
+          iban,
+        },
+      }),
+    ]);
+
+    await logAdminAction(request.auth!.sub, "APPROVE_USER", "User", id, {
+      accountNumber,
+      currency: setting.defaultCurrency,
+      iban,
+    });
+
+    // Point 6 du cahier des charges : toute création de compte donne lieu à une
+    // notification de la banque au client. notify() n'échoue jamais — un message
+    // perdu ne doit pas annuler une approbation déjà écrite en base.
+    await notifyAccountCreated(id, account.accountNumber, account.iban, account.currency);
+
+    return reply.send({
+      message: "Client approuvé",
+      account: { ...account, ibanFormate: account.iban ? formatIban(account.iban) : null },
+    });
+  });
+
+  app.post("/api/admin/users/:id/reject", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = reasonSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const user = await prisma.user.findUnique({ where: { id } });
+    if (!user) return reply.code(404).send({ error: "Client introuvable" });
+    if (user.status !== "PENDING") {
+      return reply.code(409).send({ error: "Ce client n'est pas en attente de validation" });
+    }
+
+    await prisma.user.update({
+      where: { id },
+      data: { status: "REJECTED", decidedAt: new Date(), decidedById: request.auth!.sub },
+    });
+    await logAdminAction(request.auth!.sub, "REJECT_USER", "User", id, { reason: parsed.data.reason });
+    return reply.send({ message: "Client rejeté" });
+  });
+
+  app.post("/api/admin/users/:id/suspend", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const user = await prisma.user.findUnique({ where: { id } });
+    if (!user) return reply.code(404).send({ error: "Client introuvable" });
+    if (user.status !== "ACTIVE") {
+      return reply.code(409).send({ error: "Seul un client actif peut être suspendu" });
+    }
+    await prisma.user.update({ where: { id }, data: { status: "SUSPENDED" } });
+    await logAdminAction(request.auth!.sub, "SUSPEND_USER", "User", id);
+    return reply.send({ message: "Client suspendu" });
+  });
+
+  // ── Comptes ────────────────────────────────────────────
+  app.get("/api/admin/accounts/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const account = await prisma.account.findUnique({
+      where: { id },
+      include: {
+        user: { omit: { passwordHash: true } },
+        ledgerEntries: { orderBy: { createdAt: "desc" }, take: 100 },
+      },
+    });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+    return account;
+  });
+
+  app.post("/api/admin/accounts/:id/toggle-block", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const account = await prisma.account.findUnique({ where: { id } });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    const nextStatus = account.status === "ACTIVE" ? "BLOCKED" : "ACTIVE";
+    await prisma.account.update({ where: { id }, data: { status: nextStatus } });
+    await logAdminAction(request.auth!.sub, "TOGGLE_ACCOUNT_BLOCK", "Account", id, { nextStatus });
+    return reply.send({ status: nextStatus });
+  });
+
+  app.post("/api/admin/accounts/:id/adjustment", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = adjustmentSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const account = await prisma.account.findUnique({ where: { id } });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    try {
+      await applyManualAdjustment(id, parsed.data.amount, parsed.data.reason);
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+
+    await logAdminAction(request.auth!.sub, "MANUAL_ADJUSTMENT", "Account", id, parsed.data);
+    const updated = await prisma.account.findUnique({ where: { id } });
+    return reply.send({ balance: updated!.balance });
+  });
+
+  // ── IBAN du compte ─────────────────────────────────────
+  app.post("/api/admin/accounts/:id/iban", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = ibanSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const account = await prisma.account.findUnique({ where: { id } });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    let iban: string;
+    if (parsed.data.mode === "manual") {
+      iban = normalizeIban(parsed.data.iban);
+      if (!isValidIban(iban)) {
+        return reply.code(400).send({ error: "IBAN invalide (structure ou clé de contrôle mod-97)" });
+      }
+      const taken = await prisma.account.findUnique({ where: { iban } });
+      if (taken && taken.id !== id) {
+        return reply.code(409).send({ error: "Cet IBAN est déjà attribué à un autre compte" });
+      }
+    } else {
+      const setting = await getSiteSetting();
+      try {
+        iban = await generateUniqueIban(setting.ibanCountry);
+      } catch (err) {
+        return reply.code(400).send({ error: (err as Error).message });
+      }
+    }
+
+    const updated = await prisma.account.update({ where: { id }, data: { iban } });
+    await logAdminAction(request.auth!.sub, "SET_ACCOUNT_IBAN", "Account", id, {
+      mode: parsed.data.mode,
+      ancienIban: account.iban,
+      nouvelIban: iban,
+    });
+
+    // Un compte ouvert sans IBAN n'est réellement utilisable qu'une fois l'IBAN
+    // attribué : le client doit l'apprendre, comme pour une ouverture de compte.
+    if (!account.iban) {
+      await notifyAccountCreated(account.userId, account.accountNumber, iban, account.currency);
+    }
+
+    return reply.send({
+      message: "IBAN attribué",
+      iban: updated.iban,
+      ibanFormate: formatIban(iban),
+    });
+  });
+
+  app.delete("/api/admin/accounts/:id/iban", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const account = await prisma.account.findUnique({ where: { id } });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+    if (!account.iban) return reply.code(409).send({ error: "Ce compte n'a pas d'IBAN" });
+
+    await prisma.account.update({ where: { id }, data: { iban: null } });
+    await logAdminAction(request.auth!.sub, "REMOVE_ACCOUNT_IBAN", "Account", id, {
+      ancienIban: account.iban,
+    });
+    return reply.send({ message: "IBAN retiré", iban: null });
+  });
+
+  // ── Devise du compte ───────────────────────────────────
+  app.put("/api/admin/accounts/:id/currency", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = currencySchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const account = await prisma.account.findUnique({ where: { id } });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    const nouvelleDevise = parsed.data.currency;
+    if (nouvelleDevise === account.currency) {
+      return reply.send({
+        message: "Ce compte est déjà libellé dans cette devise. Aucun montant n'a été converti.",
+        currency: account.currency,
+        balance: account.balance,
+        conversionAppliquee: false,
+      });
+    }
+
+    // Changement d'étiquette UNIQUEMENT : les montants du registre et le solde
+    // restent identiques au centime près. Aucune conversion, jamais.
+    const updated = await prisma.account.update({
+      where: { id },
+      data: { currency: nouvelleDevise },
+    });
+    await logAdminAction(request.auth!.sub, "SET_ACCOUNT_CURRENCY", "Account", id, {
+      ancienneDevise: account.currency,
+      nouvelleDevise,
+      soldeInchange: account.balance.toString(),
+    });
+    return reply.send({
+      message: `Devise du compte changée de ${account.currency} en ${nouvelleDevise}. AUCUN montant n'a été converti : le solde et l'historique gardent exactement les mêmes valeurs, seule l'étiquette de devise change.`,
+      ancienneDevise: account.currency,
+      currency: updated.currency,
+      balance: updated.balance,
+      conversionAppliquee: false,
+    });
+  });
+
+  // ── Écritures du registre (modification / suppression directe) ──
+  // Le client a choisi la correction directe plutôt que la contre-passation :
+  // la ligne d'origine disparaît vraiment, le journal d'audit est donc la SEULE
+  // trace de ce qu'elle contenait. On y consigne l'état complet avant/après.
+  app.put("/api/admin/ledger/:entryId", async (request, reply) => {
+    const { entryId } = request.params as { entryId: string };
+    const parsed = ledgerEditSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const before = await prisma.ledgerEntry.findUnique({ where: { id: entryId } });
+    if (!before) return reply.code(404).send({ error: "Écriture introuvable" });
+
+    let result: { accountId: string; balance: Prisma.Decimal };
+    try {
+      result = await updateLedgerEntry(entryId, parsed.data);
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+
+    const after = await prisma.ledgerEntry.findUnique({ where: { id: entryId } });
+    await logAdminAction(request.auth!.sub, "UPDATE_LEDGER_ENTRY", "LedgerEntry", entryId, {
+      avant: ledgerSnapshot(before),
+      apres: after ? ledgerSnapshot(after) : null,
+      champsModifies: Object.keys(parsed.data),
+      soldeRecalcule: result.balance.toString(),
+    });
+
+    return reply.send({
+      message: "Écriture modifiée. Les soldes suivants et le solde du compte ont été recalculés.",
+      entry: after,
+      accountId: result.accountId,
+      balance: result.balance,
+    });
+  });
+
+  app.delete("/api/admin/ledger/:entryId", async (request, reply) => {
+    const { entryId } = request.params as { entryId: string };
+    const before = await prisma.ledgerEntry.findUnique({ where: { id: entryId } });
+    if (!before) return reply.code(404).send({ error: "Écriture introuvable" });
+
+    let result: { accountId: string; balance: Prisma.Decimal };
+    try {
+      result = await deleteLedgerEntry(entryId);
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+
+    await logAdminAction(request.auth!.sub, "DELETE_LEDGER_ENTRY", "LedgerEntry", entryId, {
+      ecritureSupprimee: ledgerSnapshot(before),
+      soldeRecalcule: result.balance.toString(),
+    });
+
+    return reply.send({
+      message: "Écriture supprimée. Les soldes suivants et le solde du compte ont été recalculés.",
+      accountId: result.accountId,
+      balance: result.balance,
+    });
+  });
+
+  // ── Virements ──────────────────────────────────────────
+  app.get("/api/admin/transfers", async (request) => {
+    const { status } = request.query as { status?: string };
+    return prisma.transfer.findMany({
+      where: status ? { status: status as never } : undefined,
+      include: {
+        fromAccount: { include: { user: { omit: { passwordHash: true } } } },
+        toAccount: { include: { user: { omit: { passwordHash: true } } } },
+      },
+      orderBy: { requestedAt: "desc" },
+      take: 200,
+    });
+  });
+
+  /*
+   * POST /api/admin/transfers/:id/approve A ÉTÉ SUPPRIMÉE.
+   *
+   * Cette route héritée exécutait le virement sur-le-champ sans regarder ni progress
+   * ni requirement, et acceptait même un virement mis en attente : elle contournait
+   * entièrement le parcours en 4 étapes et déplaçait l'argent alors que le client
+   * voyait encore une barre à 10 %. Le rejet vit désormais dans routes/transfers.ts
+   * avec les autres décisions, derrière la garde `loadActionable`.
+   *
+   * Le SEUL chemin d'exécution est POST /api/admin/transfers/:id/advance : l'argent
+   * ne bouge qu'au palier 100 %, dans une transaction gardée.
+   */
+
+  app.post("/api/admin/transfers/:id/block", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = reasonSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    // Garde et écriture en un seul ordre SQL : pas de fenêtre entre la lecture du
+    // statut et sa modification.
+    const claim = await prisma.transfer.updateMany({
+      where: { id, status: "PENDING" },
+      data: { status: "BLOCKED", decisionNote: parsed.data.reason },
+    });
+    if (claim.count === 0) {
+      const exists = await prisma.transfer.findUnique({ where: { id }, select: { id: true } });
+      if (!exists) return reply.code(404).send({ error: "Virement introuvable" });
+      return reply.code(409).send({ error: "Seul un virement en attente peut être bloqué" });
+    }
+
+    await logAdminAction(request.auth!.sub, "BLOCK_TRANSFER", "Transfer", id, { reason: parsed.data.reason });
+    return reply.send({ message: "Virement bloqué" });
+  });
+
+  app.post("/api/admin/transfers/:id/unblock", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const claim = await prisma.transfer.updateMany({
+      where: { id, status: "BLOCKED" },
+      data: { status: "PENDING", decisionNote: null },
+    });
+    if (claim.count === 0) {
+      const exists = await prisma.transfer.findUnique({ where: { id }, select: { id: true } });
+      if (!exists) return reply.code(404).send({ error: "Virement introuvable" });
+      return reply.code(409).send({ error: "Ce virement n'est pas bloqué" });
+    }
+
+    await logAdminAction(request.auth!.sub, "UNBLOCK_TRANSFER", "Transfer", id);
+    return reply.send({ message: "Virement débloqué, remis en attente" });
+  });
+
+  // ── Cartes ─────────────────────────────────────────────
+  app.get("/api/admin/cards", async (request) => {
+    const { status } = request.query as { status?: string };
+    return prisma.card.findMany({
+      where: status ? { status: status as never } : undefined,
+      omit: { panEncrypted: true, cvvEncrypted: true },
+      include: { account: { include: { user: { omit: { passwordHash: true } } } } },
+      orderBy: { requestedAt: "desc" },
+    });
+  });
+
+  app.post("/api/admin/cards/:id/approve", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const card = await prisma.card.findUnique({
+      where: { id },
+      include: { account: { include: { user: true } } },
+    });
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    if (card.status !== "PENDING") {
+      return reply.code(409).send({ error: "Cette carte n'est pas en attente de validation" });
+    }
+
+    const cardNumber = generateCardNumber();
+    const cvv = generateCvv();
+    const now = new Date();
+    const expiry = new Date(now.getFullYear() + 3, now.getMonth());
+    const holder = `${card.account.user.firstName} ${card.account.user.lastName}`.toUpperCase();
+
+    await prisma.card.update({
+      where: { id },
+      data: {
+        status: "ACTIVE",
+        last4: cardNumber.slice(-4),
+        // Chiffré et non haché : le titulaire doit pouvoir consulter sa carte.
+        panEncrypted: encryptSecret(cardNumber),
+        cvvEncrypted: encryptSecret(cvv),
+        holderName: holder,
+        expiryMonth: expiry.getMonth() + 1,
+        expiryYear: expiry.getFullYear(),
+        decidedAt: now,
+        decidedById: request.auth!.sub,
+      },
+    });
+    await logAdminAction(request.auth!.sub, "APPROVE_CARD", "Card", id);
+
+    return reply.send({
+      message: "Carte activée. Le titulaire peut désormais consulter son numéro et son CVV depuis son espace client.",
+      cardNumber: groupPan(cardNumber),
+      cvv,
+      holderName: holder,
+      expiryMonth: expiry.getMonth() + 1,
+      expiryYear: expiry.getFullYear(),
+    });
+  });
+
+  app.post("/api/admin/cards/:id/reject", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = reasonSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const card = await prisma.card.findUnique({ where: { id } });
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    if (card.status !== "PENDING") {
+      return reply.code(409).send({ error: "Cette carte n'est pas en attente de validation" });
+    }
+
+    await prisma.card.update({
+      where: { id },
+      data: {
+        status: "REJECTED",
+        decidedAt: new Date(),
+        decidedById: request.auth!.sub,
+        decisionNote: parsed.data.reason,
+      },
+    });
+    await logAdminAction(request.auth!.sub, "REJECT_CARD", "Card", id, { reason: parsed.data.reason });
+    return reply.send({ message: "Demande de carte rejetée" });
+  });
+
+  app.post("/api/admin/cards/:id/toggle-block", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const card = await prisma.card.findUnique({ where: { id } });
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    if (card.status !== "ACTIVE" && card.status !== "BLOCKED") {
+      return reply.code(409).send({ error: "Seule une carte active ou bloquée peut changer d'état" });
+    }
+
+    const nextStatus = card.status === "ACTIVE" ? "BLOCKED" : "ACTIVE";
+    await prisma.card.update({ where: { id }, data: { status: nextStatus } });
+    await logAdminAction(request.auth!.sub, "TOGGLE_CARD_BLOCK", "Card", id, { nextStatus });
+    return reply.send({ status: nextStatus });
+  });
+
+  /**
+   * Révèle le numéro complet et le CVV d'une carte à l'admin.
+   * Route DÉDIÉE, jamais dans une liste, et chaque appel est journalisé :
+   * une consultation de données de carte doit laisser une trace nominative.
+   */
+  app.get("/api/admin/cards/:id/reveal", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const card = await prisma.card.findUnique({
+      where: { id },
+      include: { account: { include: { user: { omit: { passwordHash: true } } } } },
+    });
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    if (!card.panEncrypted) {
+      return reply.code(409).send({
+        error:
+          "Cette carte n'a pas de numéro conservé (carte antérieure au chiffrement, ou non encore activée). Il faut la réémettre.",
+      });
+    }
+
+    const pan = decryptSecret(card.panEncrypted);
+    const cvv = decryptSecret(card.cvvEncrypted);
+    if (!pan) {
+      return reply.code(409).send({
+        error:
+          "Le numéro de carte est illisible (clé de chiffrement différente ou donnée altérée). Réémettez la carte.",
+      });
+    }
+
+    await logAdminAction(request.auth!.sub, "REVEAL_CARD", "Card", id, {
+      last4: card.last4,
+      clientId: card.account.userId,
+    });
+
+    return reply.send({
+      id: card.id,
+      cardNumber: groupPan(pan),
+      cvv,
+      holderName: card.holderName,
+      expiryMonth: card.expiryMonth,
+      expiryYear: card.expiryYear,
+      status: card.status,
+      titulaire: `${card.account.user.firstName} ${card.account.user.lastName}`,
+    });
+  });
+
+  /** Modifie une carte : identité gravée, expiration, et éventuellement numéro/CVV saisis à la main. */
+  app.put("/api/admin/cards/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = cardEditSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const card = await prisma.card.findUnique({ where: { id } });
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+
+    const { holderName, expiryMonth, expiryYear, cardNumber, cvv } = parsed.data;
+    const data: Prisma.CardUpdateInput = {};
+    if (holderName !== undefined) data.holderName = holderName.toUpperCase();
+    if (expiryMonth !== undefined) data.expiryMonth = expiryMonth;
+    if (expiryYear !== undefined) data.expiryYear = expiryYear;
+    if (cardNumber !== undefined) {
+      data.panEncrypted = encryptSecret(cardNumber);
+      data.last4 = cardNumber.slice(-4);
+    }
+    if (cvv !== undefined) data.cvvEncrypted = encryptSecret(cvv);
+
+    const updated = await prisma.card.update({
+      where: { id },
+      data,
+      omit: { panEncrypted: true, cvvEncrypted: true },
+    });
+
+    // On journalise les CHAMPS touchés, jamais les valeurs secrètes elles-mêmes.
+    await logAdminAction(request.auth!.sub, "UPDATE_CARD", "Card", id, {
+      champsModifies: Object.keys(parsed.data),
+      numeroRemplace: cardNumber !== undefined,
+      cvvRemplace: cvv !== undefined,
+      ancienLast4: card.last4,
+      nouveauLast4: updated.last4,
+    });
+
+    return reply.send({ message: "Carte mise à jour", card: updated });
+  });
+}
