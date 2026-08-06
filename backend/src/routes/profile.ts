@@ -6,6 +6,8 @@ import { requireClient, hashPassword, verifyPassword, signToken } from "../lib/a
 import { notify } from "../lib/notifications.js";
 import { formatIban } from "../lib/iban.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
+import { emettreEtEnvoyerVerification } from "./verify.js";
+import { smtpEstConfigure } from "../lib/mailer.js";
 
 /**
  * Profil du client : ce qu'il voit de lui-même, et le peu qu'il peut changer seul.
@@ -69,6 +71,87 @@ async function logClientAction(
     });
   } catch (err) {
     app.log.error({ err, action, userId }, "Écriture du journal d'audit impossible");
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   TRACE DES ÉCHECS DE VÉRIFICATION DU MOT DE PASSE ACTUEL
+
+   Ces deux routes (mot de passe, email) exigent le mot de passe en cours : ce
+   sont les seuls endroits où, JETON EN MAIN, on peut encore éprouver le secret
+   du titulaire. Un intrus ayant volé un jeton y essaie donc ses hypothèses —
+   et jusqu'ici seuls les SUCCÈS laissaient une trace : l'attaque était
+   parfaitement invisible, dans le journal comme pour le client.
+
+   Le compteur d'échecs « consécutifs » se lit dans le journal lui-même plutôt
+   que dans une colonne dédiée : pas de migration, et l'historique reste
+   consultable. Consécutif = depuis la dernière vérification réussie, et au plus
+   sur 24 h — cinq échecs étalés sur un an ne sont pas une attaque.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const ACTION_ECHEC = "CLIENT_PASSWORD_VERIFY_FAILED";
+/** Toute action qui prouve que le titulaire connaissait son mot de passe. */
+const ACTIONS_SUCCES = [
+  "CLIENT_PASSWORD_VERIFY_OK",
+  "CLIENT_PASSWORD_CHANGED",
+  "CLIENT_EMAIL_CHANGED",
+];
+const SEUIL_ALERTE = 5;
+const FENETRE_ALERTE_MS = 24 * 60 * 60 * 1000;
+
+/** Marque une vérification réussie : c'est elle qui remet la série d'échecs à zéro. */
+async function tracerVerificationReussie(app: FastifyInstance, userId: string, contexte: string) {
+  await logClientAction(app, userId, "CLIENT_PASSWORD_VERIFY_OK", { contexte });
+}
+
+/**
+ * Journalise un échec et, au 5e consécutif (puis tous les 5), prévient le client.
+ * Entièrement défensive : la réponse HTTP de la route ne dépend jamais d'elle.
+ */
+async function tracerEchecMotDePasse(app: FastifyInstance, userId: string, contexte: string) {
+  await logClientAction(app, userId, ACTION_ECHEC, { contexte });
+
+  try {
+    const depuis = new Date(Date.now() - FENETRE_ALERTE_MS);
+    const dernierSucces = await prisma.auditLog.findFirst({
+      where: {
+        entityType: "User",
+        entityId: userId,
+        action: { in: ACTIONS_SUCCES },
+        createdAt: { gte: depuis },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+
+    // Point de départ de la série : la dernière réussite, ou 24 h en arrière.
+    const debutSerie =
+      dernierSucces && dernierSucces.createdAt > depuis ? dernierSucces.createdAt : depuis;
+
+    const echecs = await prisma.auditLog.count({
+      where: {
+        entityType: "User",
+        entityId: userId,
+        action: ACTION_ECHEC,
+        createdAt: { gt: debutSerie },
+      },
+    });
+
+    // Au 5e, au 10e, au 15e… : on alerte sans inonder la boîte du client.
+    if (echecs >= SEUIL_ALERTE && echecs % SEUIL_ALERTE === 0) {
+      await notify(
+        userId,
+        "SECURITY",
+        "Tentatives répétées sur votre mot de passe",
+        `${echecs} tentatives de vérification de votre mot de passe ont échoué depuis votre espace client. ` +
+          "Si vous n'êtes pas à l'origine de ces essais, changez votre mot de passe sans attendre — " +
+          "cela déconnectera toutes les autres sessions — puis contactez votre conseiller.",
+        "/app/profile.html"
+      );
+    }
+  } catch (err) {
+    // L'échec est déjà journalisé : l'alerte est un bonus, jamais un point de rupture.
+    app.log.error({ err, userId }, "Comptage des échecs de mot de passe impossible");
   }
 }
 
@@ -143,8 +226,10 @@ export async function profileRoutes(app: FastifyInstance) {
     if (!user) return reply.code(401).send({ error: "Session expirée ou compte inactif" });
 
     if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+      await tracerEchecMotDePasse(app, user.id, "changement de mot de passe");
       return reply.code(400).send({ error: "Mot de passe actuel incorrect" });
     }
+    await tracerVerificationReussie(app, user.id, "changement de mot de passe");
     if (await verifyPassword(newPassword, user.passwordHash)) {
       return reply
         .code(400)
@@ -190,8 +275,10 @@ export async function profileRoutes(app: FastifyInstance) {
     if (!user) return reply.code(401).send({ error: "Session expirée ou compte inactif" });
 
     if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+      await tracerEchecMotDePasse(app, user.id, "changement d'adresse email");
       return reply.code(400).send({ error: "Mot de passe actuel incorrect" });
     }
+    await tracerVerificationReussie(app, user.id, "changement d'adresse email");
     if (newEmail === user.email.trim().toLowerCase()) {
       return reply.code(400).send({ error: "Cette adresse est déjà la vôtre" });
     }
@@ -208,7 +295,26 @@ export async function profileRoutes(app: FastifyInstance) {
 
     const previousEmail = user.email;
     try {
-      await prisma.user.update({ where: { id: user.id }, data: { email: newEmail } });
+      /**
+       * La preuve de possession ne se transporte PAS d'une boîte à l'autre.
+       *
+       * En n'écrivant que `email`, on transférait le `emailVerifiedAt` acquis sur
+       * l'ANCIENNE adresse à la nouvelle, qui n'a jamais rien prouvé : le
+       * back-office affichait « email vérifié » pour une adresse quelconque, et
+       * tout le courrier de la banque y partait. Le dossier repasse donc en « non
+       * vérifié » DANS LA MÊME écriture que le changement, et l'ancien jeton est
+       * effacé (il visait l'ancienne adresse).
+       */
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          email: newEmail,
+          emailVerifiedAt: null,
+          verificationTokenHash: null,
+          verificationSentAt: null,
+          verificationExpiresAt: null,
+        },
+      });
     } catch (err) {
       // Course entre la vérification et l'écriture : la contrainte unique tranche.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -228,7 +334,18 @@ export async function profileRoutes(app: FastifyInstance) {
     );
     await logClientAction(app, user.id, "CLIENT_EMAIL_CHANGED", { from: previousEmail, to: newEmail });
 
-    return reply.send({ ok: true, email: newEmail, message: "Adresse email modifiée." });
+    // Nouveau lien de confirmation vers la NOUVELLE boîte. Ne lève jamais : un
+    // courrier qui ne part pas n'annule pas le changement d'adresse (le filet
+    // reste le lien que l'administrateur transmet depuis le back-office).
+    await emettreEtEnvoyerVerification({ id: user.id, email: newEmail, firstName: user.firstName });
+
+    return reply.send({
+      ok: true,
+      email: newEmail,
+      message: smtpEstConfigure()
+        ? "Adresse email modifiée. Un lien de confirmation vient d'être envoyé à cette nouvelle adresse : ouvrez-le pour la confirmer."
+        : "Adresse email modifiée. Elle reste à confirmer : votre conseiller vous transmettra le lien de confirmation.",
+    });
   });
 
   /** Téléphone : seule coordonnée que le client tient à jour lui-même. */

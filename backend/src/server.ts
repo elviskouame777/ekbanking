@@ -5,7 +5,9 @@ import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import multipart from "@fastify/multipart";
 import { env } from "./lib/env.js";
+import { authRateLimitPlugin } from "./lib/authRateLimit.js";
 import { authRoutes } from "./routes/auth.js";
+import { verifyRoutes } from "./routes/verify.js";
 import { clientRoutes } from "./routes/client.js";
 import { adminRoutes } from "./routes/admin.js";
 import { transferRoutes } from "./routes/transfers.js";
@@ -21,14 +23,54 @@ import { CODE_ROOT } from "./lib/storage.js";
 // Identique que l'on tourne depuis src/ (tsx) ou depuis dist/ (production).
 const projectRoot = CODE_ROOT;
 
+/**
+ * Journal des requêtes SANS la chaîne de requête.
+ *
+ * Le sérialiseur `req` par défaut de pino écrit l'URL COMPLÈTE. Or le lien de
+ * vérification d'adresse porte son jeton en paramètre
+ * (`/api/auth/verify?token=…`) : ce jeton — que le code prend soin de ne stocker
+ * qu'en empreinte SHA-256 — se retrouvait alors écrit EN CLAIR dans les journaux,
+ * valable 24 h et rejouable tel quel par quiconque lit le tableau de bord Render.
+ * On ne journalise donc que le chemin ; tout ce qui suit « ? » est retiré.
+ */
+function reqSansQuery(req: {
+  method?: string;
+  url?: string;
+  host?: string;
+  ip?: string;
+  socket?: { remoteAddress?: string; remotePort?: number };
+}) {
+  return {
+    method: req.method,
+    url: (req.url ?? "").split("?")[0],
+    host: req.host,
+    remoteAddress: req.ip ?? req.socket?.remoteAddress,
+    remotePort: req.socket?.remotePort,
+  };
+}
+
 const app = Fastify({
   // Derrière le routeur de Render, TOUTES les requêtes arrivent de l'IP interne du
   // proxy. Sans trustProxy, request.ip vaut cette IP unique : le compteur du
   // rate-limit devient alors commun à tous les visiteurs, et le premier utilisateur
-  // un peu actif ferme la porte à tous les autres. Avec trustProxy, request.ip lit
-  // le X-Forwarded-For posé par Render, donc l'IP réelle du visiteur.
-  trustProxy: true,
-  logger: env.nodeEnv === "development" ? { transport: { target: "pino-pretty" } } : true,
+  // un peu actif ferme la porte à tous les autres.
+  //
+  // ⚠️ Un NOMBRE, jamais `true`. Avec `true`, proxy-addr fait confiance à TOUTE la
+  // chaîne X-Forwarded-For et retient l'entrée la plus à GAUCHE — celle que le
+  // client écrit lui-même : request.ip devenait entièrement falsifiable, et TOUS
+  // les compteurs qui en dérivent (seaux « ip: » et « ip+mail: » du plugin
+  // authRateLimit, quota de @fastify/rate-limit) s'effondraient — il suffisait de
+  // changer d'en-tête à chaque essai pour forcer un mot de passe sans plafond.
+  // Avec un nombre n, proxy-addr parcourt [socket.remoteAddress, ...XFF inversé]
+  // et s'arrête après n sauts : n = 1 retient la DERNIÈRE valeur du
+  // X-Forwarded-For, celle que Render vient d'ajouter, donc non falsifiable.
+  // Si l'hébergeur intercalait un jour deux couches de proxy, passer à 2 — jamais
+  // à `true`.
+  trustProxy: 1,
+  logger:
+    env.nodeEnv === "development"
+      ? { transport: { target: "pino-pretty" }, serializers: { req: reqSansQuery } }
+      : { serializers: { req: reqSansQuery } },
 });
 
 await app.register(cors, { origin: true });
@@ -60,6 +102,16 @@ app.addHook("onRoute", (routeOptions) => {
 
 await app.register(rateLimit, { global: false });
 
+/**
+ * Freinage ciblé de l'authentification (échecs de connexion, inscriptions
+ * en rafale), par-dessus le quota par IP posé ci-dessus.
+ *
+ * L'ordre compte : APRÈS @fastify/rate-limit, dont il complète le compteur,
+ * et AVANT toute route, sinon ses hooks ne s'appliqueraient qu'à celles
+ * enregistrées ensuite.
+ */
+await app.register(authRateLimitPlugin);
+
 // Beaucoup d'actions admin (approuver, suspendre, bloquer/débloquer) sont des POST sans corps.
 // Par défaut Fastify renvoie 400 si le Content-Type est JSON et le corps vide : on tolère ce cas
 // en le traitant comme un objet vide. La validation zod de chaque route reste seule juge du contenu requis.
@@ -78,6 +130,9 @@ app.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body,
 await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
 
 await app.register(authRoutes);
+// Vérification de l'adresse email (lien reçu à l'inscription, renvoi, et
+// récupération du lien côté administration quand le courrier n'est pas parti).
+await app.register(verifyRoutes);
 await app.register(clientRoutes);
 await app.register(adminRoutes);
 // Cycle de vie du virement (client + admin) et carnet de bénéficiaires.

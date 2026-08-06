@@ -94,6 +94,24 @@ model User {
   decidedById  String?
   decidedBy    AdminUser? @relation(fields: [decidedById], references: [id])
 
+  // ── Vérification de l'adresse email (double opt-in à l'inscription) ──────
+  /// Instant où le demandeur a prouvé qu'il possède bien l'adresse déclarée.
+  /// Null tant qu'il n'a pas cliqué le lien reçu.
+  /// ⚠️ Les comptes antérieurs à cette fonction ont été marqués vérifiés par la
+  /// migration 20260806180000 (emailVerifiedAt = createdAt) : sans cela, toute la
+  /// clientèle existante se serait retrouvée « non vérifiée » du jour au lendemain.
+  emailVerifiedAt DateTime?
+  /// Empreinte SHA-256 du jeton de vérification. Le jeton lui-même (32 octets
+  /// aléatoires) n'est JAMAIS stocké : une lecture de la base ne permet donc pas
+  /// de valider une adresse à la place d'un tiers. SHA-256 suffit — c'est un
+  /// secret à haute entropie, pas un mot de passe devinable, donc rien à ralentir.
+  /// Conservée APRÈS vérification : c'est ce qui permet de répondre « déjà
+  /// vérifié » plutôt que « lien inconnu » à quelqu'un qui reclique son lien.
+  /// Le jeton reste inopérant dans ce cas, emailVerifiedAt étant testé d'abord.
+  verificationTokenHash String?   @unique
+  verificationSentAt    DateTime?
+  verificationExpiresAt DateTime?
+
   accounts      Account[]
   beneficiaries Beneficiary[]
   notifications Notification[]

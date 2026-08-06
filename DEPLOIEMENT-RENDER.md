@@ -164,6 +164,14 @@ Toutes les autres variables sont posées automatiquement par le Blueprint :
 | `JWT_SECRET` | Render | généré aléatoirement (`generateValue`) |
 | `CARD_ENCRYPTION_KEY` | Render | généré aléatoirement (`generateValue`) |
 | `SEED_ADMIN_NAME` | Blueprint | `Administrateur EKBANKING` |
+| `PUBLIC_BASE_URL` | Blueprint | `https://ekbanking.onrender.com` |
+
+> **`PUBLIC_BASE_URL` sert à fabriquer les liens envoyés aux clients** (aujourd'hui le
+> lien de confirmation d'adresse e-mail). Si elle est absente, l'application retombe sur
+> `http://localhost:10000` : le lien que vous transmettez au client depuis le back-office
+> pointe alors sur la machine du serveur et **ne fonctionne pas**. Si vous branchez un nom
+> de domaine (§ « Je veux ajouter un nom de domaine »), **changez cette variable en même
+> temps**.
 
 > **Ne régénérez jamais ces deux secrets sur un service en production.**
 > Changer `JWT_SECRET` déconnecte immédiatement tous les utilisateurs.
@@ -375,3 +383,27 @@ automatiquement.
 | `NODE_ENV` | `render.yaml` | `production` |
 | `PORT` | `render.yaml` | `10000` |
 | `SEED_ADMIN_NAME` | `render.yaml` | `Administrateur EKBANKING` |
+| `PUBLIC_BASE_URL` | `render.yaml` | `https://ekbanking.onrender.com` — à changer si vous branchez un domaine |
+
+### Envoi d'e-mails (facultatif)
+
+**L'application fonctionne sans serveur d'envoi.** Dans ce cas aucun courrier ne part :
+c'est vous qui transmettez au client son lien de confirmation, depuis sa fiche dans le
+back-office (bouton **Lien de confirmation**). Les messages affichés au client le disent
+clairement — ils ne lui promettent pas un e-mail qui n'arrivera jamais.
+
+Pour activer l'envoi, ajoutez ces variables dans **Service → Environment**, puis
+redémarrez le service. Elles ne sont volontairement **pas** dans `render.yaml` : ce sont
+des secrets, ils n'ont rien à faire dans le dépôt.
+
+| Variable | Obligatoire | Valeur |
+|---|---|---|
+| `SMTP_HOST` | oui | serveur d'envoi, ex. `smtp.votrefournisseur.com` |
+| `SMTP_FROM` | oui | expéditeur affiché, ex. `EKBANKING <noreply@votredomaine.com>` |
+| `SMTP_PORT` | non | `587` par défaut, `465` si `SMTP_SECURE=true` |
+| `SMTP_SECURE` | non | `true` pour du TLS implicite (port 465) |
+| `SMTP_USER` | non | identifiant — **avec** `SMTP_PASS`, ou aucun des deux |
+| `SMTP_PASS` | non | mot de passe — **avec** `SMTP_USER`, ou aucun des deux |
+
+Un e-mail qui ne part pas n'annule jamais l'opération en cours (inscription, changement
+d'adresse) : l'échec est écrit dans les logs du service, préfixé `[mailer]`.

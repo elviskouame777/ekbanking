@@ -78,6 +78,28 @@ services:
       - key: PORT
         value: 10000
 
+      # Racine publique utilisée pour FABRIQUER les liens cliquables (aujourd'hui
+      # le lien de confirmation d'adresse email). Sans elle, le code retombe sur
+      # http://localhost:10000 : le lien que l'administrateur transmet au client
+      # depuis le back-office pointe alors sur la machine du serveur et ne sert à
+      # rien. ⚠️ À changer en même temps que le domaine si un domaine propre est
+      # branché sur le service.
+      - key: PUBLIC_BASE_URL
+        value: https://ekbanking.onrender.com
+
+      # ── Envoi d'e-mails (FACULTATIF) ────────────────────────────────────────
+      # Sans SMTP, l'application reste pleinement fonctionnelle : aucun courrier
+      # ne part, et l'administrateur transmet lui-même le lien de confirmation
+      # depuis la fiche du client. Pour activer l'envoi, ajouter ces variables
+      # dans l'interface Render (Environment) puis redémarrer :
+      #   SMTP_HOST    (obligatoire)  ex. smtp.example.com
+      #   SMTP_FROM    (obligatoire)  ex. "EKBANKING <noreply@ekbanking.com>"
+      #   SMTP_PORT    (défaut 587, ou 465 si SMTP_SECURE=true)
+      #   SMTP_SECURE  ("true" pour TLS implicite sur 465)
+      #   SMTP_USER / SMTP_PASS  (les deux ensemble, ou aucun des deux)
+      # Elles ne sont PAS déclarées ici : ce sont des secrets, et le Blueprint
+      # ne doit pas les figer dans le dépôt.
+
       # Secrets générés par Render à la création du Blueprint, puis figés.
       # Ne jamais les régénérer sur un service en production :
       #   - changer JWT_SECRET déconnecte tout le monde ;

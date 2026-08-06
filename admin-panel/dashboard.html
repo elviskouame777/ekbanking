@@ -60,6 +60,114 @@
 
     function statusLabel(map, s) { return map[s] || s; }
 
+    /* ── Vérification de l'adresse email ────────────────────────────────────
+       Un dossier dont l'adresse n'est pas confirmée n'est PAS bloqué : la banque
+       valide à la main, et aucun serveur SMTP n'est branché pour l'instant. Mais
+       l'administrateur doit le voir AVANT d'approuver, parce que rien ne prouve
+       alors que le demandeur possède l'adresse qu'il a déclarée. */
+    function emailBadge(user) {
+      return user && user.emailVerifiedAt
+        ? `<span class="badge active">Email vérifié</span>`
+        : `<span class="badge pending" title="Le demandeur n'a pas encore ouvert le lien de confirmation">Email NON vérifié</span>`;
+    }
+
+    /* Fiche « lien de confirmation » : filet de sécurité quand l'email n'est pas
+       parti. Construite en DOM/textContent — le lien contient un jeton et ne doit
+       jamais transiter par innerHTML. */
+    function showLinkModal(titre, lien, note) {
+      const backdrop = document.createElement("div");
+      backdrop.className = "modal-backdrop";
+      const modal = document.createElement("div");
+      modal.className = "modal";
+      modal.setAttribute("role", "dialog");
+      modal.setAttribute("aria-modal", "true");
+
+      const h = document.createElement("h3");
+      h.textContent = titre;
+      modal.appendChild(h);
+
+      if (lien) {
+        const champ = document.createElement("input");
+        champ.type = "text";
+        champ.readOnly = true;
+        champ.value = lien;
+        champ.setAttribute("aria-label", "Lien de confirmation");
+        modal.appendChild(champ);
+      }
+
+      if (note) {
+        const p = document.createElement("p");
+        p.className = "hint";
+        p.textContent = note;
+        modal.appendChild(p);
+      }
+
+      const retour = document.createElement("p");
+      retour.className = "hint";
+      retour.style.margin = "4px 0 0";
+      modal.appendChild(retour);
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      actions.style.marginTop = "var(--ek-sp-5)";
+      actions.style.justifyContent = "flex-end";
+
+      if (lien) {
+        const copier = document.createElement("button");
+        copier.type = "button";
+        copier.className = "secondary";
+        copier.textContent = "Copier le lien";
+        copier.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(lien);
+            retour.textContent = "Lien copié dans le presse-papiers.";
+          } catch {
+            /* Presse-papiers refusé (contexte non sécurisé) : le champ reste
+               sélectionnable à la main, on ne laisse pas l'admin sans solution. */
+            const champ = modal.querySelector("input");
+            if (champ) { champ.focus(); champ.select(); }
+            retour.textContent = "Copie automatique refusée par le navigateur : le lien est sélectionné, copiez-le avec Ctrl+C.";
+          }
+        });
+        actions.appendChild(copier);
+      }
+
+      const fermer = document.createElement("button");
+      fermer.type = "button";
+      fermer.textContent = "Fermer";
+      actions.appendChild(fermer);
+      modal.appendChild(actions);
+      backdrop.appendChild(modal);
+
+      function close() {
+        document.removeEventListener("keydown", onKey, true);
+        if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      }
+      function onKey(e) { if (e.key === "Escape") { e.preventDefault(); close(); } }
+      fermer.addEventListener("click", close);
+      backdrop.addEventListener("mousedown", (e) => { if (e.target === backdrop) close(); });
+      document.addEventListener("keydown", onKey, true);
+      document.body.appendChild(backdrop);
+      try { fermer.focus(); } catch { /* ignoré */ }
+    }
+
+    async function demanderLienVerification(userId, nom) {
+      try {
+        const data = await api(`/api/admin/users/${encodeURIComponent(userId)}/verification-link`);
+        if (data.verifie) {
+          showLinkModal(`Adresse de ${nom}`, null, data.message);
+        } else {
+          showLinkModal(
+            `Lien de confirmation — ${nom}`,
+            data.link,
+            `${data.message} Adresse concernée : ${data.email}.`
+          );
+        }
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
     /* Compteur de file — purement visuel : ambre tant qu'il reste du travail. */
     function setQueueCount(id, n) {
       const el = document.getElementById(id);
@@ -91,18 +199,38 @@
           <tbody>${users.map(u => `
             <tr>
               <td>${esc(u.firstName)} ${esc(u.lastName)}</td>
-              <td>${esc(u.email)}</td>
+              <td>
+                ${esc(u.email)}
+                <div style="margin-top:6px;">${emailBadge(u)}</div>
+              </td>
               <td>${esc(formatDate(u.createdAt))}</td>
               <td class="actions">
-                <button class="success" data-approve="${esc(u.id)}">Approuver</button>
+                <button class="success" data-approve="${esc(u.id)}" data-verified="${u.emailVerifiedAt ? "1" : "0"}" data-nom="${esc(u.firstName + " " + u.lastName)}">Approuver</button>
                 <button class="danger" data-reject="${esc(u.id)}">Rejeter</button>
+                ${u.emailVerifiedAt ? "" : `<button class="secondary" data-verif-link="${esc(u.id)}" data-nom="${esc(u.firstName + " " + u.lastName)}">Lien de confirmation</button>`}
               </td>
             </tr>`).join("")}
           </tbody>
         </table>`;
       el.querySelectorAll("[data-approve]").forEach(btn => btn.addEventListener("click", async () => {
+        /* L'approbation reste POSSIBLE sans adresse confirmée — la banque valide
+           à la main. Mais elle n'est plus SILENCIEUSE : l'administrateur doit
+           savoir, à l'instant du clic, que rien ne prouve que le demandeur
+           possède l'adresse qu'il a déclarée. */
+        if (btn.dataset.verified !== "1") {
+          const ok = confirm(
+            `L'adresse email de ${btn.dataset.nom} n'a PAS été confirmée.\n\n` +
+            `Rien ne prouve que le demandeur possède cette boîte mail. ` +
+            `Vous pouvez lui transmettre le lien de confirmation (bouton « Lien de confirmation ») ` +
+            `avant de décider.\n\nApprouver quand même l'ouverture du compte ?`
+          );
+          if (!ok) return;
+        }
         try { await api(`/api/admin/users/${btn.dataset.approve}/approve`, { method: "POST" }); refresh(); }
         catch (e) { alert(e.message); }
+      }));
+      el.querySelectorAll("[data-verif-link]").forEach(btn => btn.addEventListener("click", () => {
+        demanderLienVerification(btn.dataset.verifLink, btn.dataset.nom);
       }));
       el.querySelectorAll("[data-reject]").forEach(btn => btn.addEventListener("click", async () => {
         const reason = await promptReason("Rejeter la demande de compte");

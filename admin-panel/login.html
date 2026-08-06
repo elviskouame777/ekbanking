@@ -37,21 +37,170 @@
 
   <script src="app.js"></script>
   <script>
-    document.getElementById("login-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const msg = document.getElementById("msg");
-      showMsg(msg, "", "info");
-      try {
-        const data = await api("/api/auth/admin/login", {
-          method: "POST",
-          body: { email: email.value.trim(), password: password.value },
-        });
+    /* ═══════════════════════════════════════════════════════════════════════
+       CONNEXION ADMINISTRATEUR
+
+       Même traitement que la connexion client, pour la même raison : api() ne
+       remonte que le texte de l'erreur, et un refus 429 doit s'accompagner du
+       délai d'attente (en-tête Retry-After / champ retryAfter). Un
+       administrateur qui lirait « Erreur 429 » appellerait l'exploitant.
+
+       Le verrou d'interface n'est qu'un confort : la limitation qui compte est
+       celle du serveur (backend/src/lib/authRateLimit.ts).
+
+       Il SUIT L'ADRESSE saisie, parce que le serveur compte par IP + email :
+       un verrou global à la page interdisait au conseiller toute tentative
+       pendant quinze minutes alors que seule l'adresse mal tapée était refusée.
+       ═══════════════════════════════════════════════════════════════════════ */
+    (function () {
+      var CLE_BLOCAGE = "ek_admin_login_bloque_jusqua";
+      var form = document.getElementById("login-form");
+      var msg = document.getElementById("msg");
+      var champEmail = document.getElementById("email");
+      var bouton = form.querySelector("button[type=submit]");
+      var libelleInitial = bouton.textContent;
+      var minuteur = null;
+      /** Blocage en cours : { jusqua: horodatage, email: adresse refusée }. */
+      var blocage = null;
+
+      function chrono(secondes) {
+        var m = Math.floor(secondes / 60);
+        var s = secondes % 60;
+        return m + " min " + (s < 10 ? "0" : "") + s + " s";
+      }
+
+      /** Adresse saisie, sous la même forme canonique que celle du serveur. */
+      function emailCourant() {
+        return (champEmail.value || "").trim().toLowerCase();
+      }
+
+      /** Relit le blocage mémorisé. Tolère l'ancien format (un simple nombre). */
+      function lireBlocage() {
+        try {
+          var brut = localStorage.getItem(CLE_BLOCAGE);
+          if (!brut) return null;
+          var v = brut.charAt(0) === "{" ? JSON.parse(brut) : { jusqua: Number(brut), email: "" };
+          var jusqua = Number(v && v.jusqua);
+          if (!(jusqua > Date.now())) return null;
+          return { jusqua: jusqua, email: String((v && v.email) || "") };
+        } catch (e) { return null; /* mode privé, ou valeur illisible */ }
+      }
+
+      /** Rend le bouton, sans oublier le blocage : il vise peut-être une autre adresse. */
+      function relacherBouton() {
+        if (minuteur) { clearInterval(minuteur); minuteur = null; }
+        bouton.disabled = false;
+        bouton.textContent = libelleInitial;
+      }
+
+      function deverrouiller() {
+        blocage = null;
+        try { localStorage.removeItem(CLE_BLOCAGE); } catch (e) { /* mode privé */ }
+        relacherBouton();
+        showMsg(msg, "Vous pouvez réessayer de vous connecter.", "info");
+      }
+
+      /** Ferme ou rouvre le bouton selon l'adresse actuellement saisie. */
+      function appliquerVerrou() {
+        if (minuteur) { clearInterval(minuteur); minuteur = null; }
+        if (!blocage) return;
+        if (blocage.jusqua <= Date.now()) return deverrouiller();
+
+        /* Le refus visait une AUTRE adresse : rien n'empêche d'essayer celle-ci. */
+        if (blocage.email && blocage.email !== emailCourant()) {
+          relacherBouton();
+          if (msg.classList.contains("error")) showMsg(msg, "", "info");
+          return;
+        }
+
+        bouton.disabled = true;
+
+        function afficher() {
+          var reste = Math.ceil((blocage.jusqua - Date.now()) / 1000);
+          if (reste <= 0) return deverrouiller();
+          bouton.textContent = "Réessayez dans " + chrono(reste);
+          showMsg(
+            msg,
+            "Trop de tentatives de connexion sur cette adresse. L'accès au back-office est " +
+              "suspendu pour elle pendant " + chrono(reste) + ". Cette tentative est enregistrée ; " +
+              "en cas de doute, prévenez le responsable de la sécurité.",
+            "error"
+          );
+        }
+        afficher();
+        minuteur = setInterval(afficher, 1000);
+      }
+
+      function verrouiller(jusqua, email) {
+        blocage = { jusqua: jusqua, email: email };
+        try { localStorage.setItem(CLE_BLOCAGE, JSON.stringify(blocage)); } catch (e) { /* mode privé */ }
+        appliquerVerrou();
+      }
+
+      /* Blocage encore en cours au chargement ? On le réarme — mais il ne se
+         refermera que lorsque l'adresse concernée sera de nouveau saisie. */
+      blocage = lireBlocage();
+      appliquerVerrou();
+      champEmail.addEventListener("input", appliquerVerrou);
+
+      function messageErreur(data, statut) {
+        var e = data && data.error;
+        if (typeof e === "string" && e) return e;
+        if (e && e.formErrors && e.formErrors[0]) return e.formErrors[0];
+        if (e && e.fieldErrors) {
+          for (var champ in e.fieldErrors) {
+            if (e.fieldErrors[champ] && e.fieldErrors[champ][0]) return e.fieldErrors[champ][0];
+          }
+        }
+        if (statut >= 500) return "Le service est momentanément indisponible. Réessayez dans quelques instants.";
+        return "Connexion impossible. Vérifiez vos identifiants.";
+      }
+
+      form.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        if (bouton.disabled) return;
+        showMsg(msg, "", "info");
+
+        var res, data;
+        bouton.disabled = true;
+        bouton.textContent = "Connexion…";
+        try {
+          res = await fetch("/api/auth/admin/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: document.getElementById("email").value.trim(),
+              password: document.getElementById("password").value,
+            }),
+          });
+          data = await res.json().catch(function () { return {}; });
+        } catch (err) {
+          bouton.disabled = false;
+          bouton.textContent = libelleInitial;
+          showMsg(msg, "Serveur injoignable. Vérifiez votre connexion réseau, puis réessayez.", "error");
+          return;
+        }
+
+        if (res.status === 429) {
+          var secondes = Number(data && data.retryAfter);
+          if (!secondes || secondes < 0) secondes = Number(res.headers.get("Retry-After"));
+          if (!secondes || secondes < 0) secondes = 15 * 60;
+          verrouiller(Date.now() + secondes * 1000, emailCourant());
+          return;
+        }
+
+        bouton.disabled = false;
+        bouton.textContent = libelleInitial;
+
+        if (!res.ok) {
+          showMsg(msg, messageErreur(data, res.status), "error");
+          return;
+        }
+
         setSession(data.token, data.admin);
         window.location.href = "/admin/dashboard.html";
-      } catch (err) {
-        showMsg(msg, err.message, "error");
-      }
-    });
+      });
+    })();
   </script>
 </body>
 </html>

@@ -3,6 +3,8 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { hashPassword, signToken, verifyPassword } from "../lib/auth.js";
+import { emettreEtEnvoyerVerification } from "./verify.js";
+import { smtpEstConfigure } from "../lib/mailer.js";
 
 /**
  * Adresse email CANONIQUE : espaces retirés, casse normalisée, AVANT toute
@@ -63,8 +65,37 @@ export async function authRoutes(app: FastifyInstance) {
       throw err;
     }
 
+    /**
+     * Preuve de possession de l'adresse.
+     *
+     * L'envoi est « au mieux » : sans serveur SMTP configuré — l'état actuel de
+     * la banque — il n'aboutit pas, et ce n'est PAS une erreur d'inscription.
+     * Le dossier existe, l'administrateur le voit signalé « email non vérifié »
+     * dans sa file et peut lui transmettre le lien par un autre canal.
+     */
+    await emettreEtEnvoyerVerification(user);
+
+    /**
+     * Réponse identique pour TOUS les demandeurs — mais pas identique dans tous
+     * les états du serveur.
+     *
+     * Ce qu'il ne faut pas révéler, c'est ce qui distingue UN dossier d'un autre
+     * (compte existant ou non, adresse valide ou non) : le libellé ci-dessous n'en
+     * dit rien. La présence d'un serveur d'envoi, elle, est un fait GLOBAL,
+     * le même pour tout le monde ; l'annoncer ne renseigne sur aucun compte.
+     *
+     * Tant qu'aucun SMTP n'est branché, promettre un courrier qui ne partira
+     * jamais laisse le demandeur surveiller une boîte vide, puis « demander un
+     * nouveau lien » qui n'arrivera pas davantage. On lui dit donc la vérité :
+     * la confirmation passera par son conseiller.
+     */
     return reply.code(201).send({
-      message: "Inscription reçue. Votre compte sera activé après validation par un administrateur.",
+      message: smtpEstConfigure()
+        ? "Inscription reçue. Un email de confirmation vient de vous être envoyé : ouvrez le lien " +
+          "qu'il contient pour confirmer votre adresse. Votre compte sera ensuite activé après " +
+          "validation par un administrateur."
+        : "Inscription reçue. La confirmation de votre adresse vous sera transmise par votre " +
+          "conseiller ; votre compte sera activé après validation par un administrateur.",
       userId: user.id,
       status: user.status,
     });

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Confirmation de votre adresse — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body class="auth-page">
+  <main class="auth-split">
+
+    <aside class="auth-aside">
+      <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+      <p class="auth-tagline" data-ek="tagline">La banque en ligne à validation manuelle</p>
+      <h2>Une adresse confirmée, un dossier qui avance.</h2>
+      <p>
+        Confirmer votre adresse email prouve qu'elle vous appartient. C'est ce
+        qui empêche qu'un dossier soit ouvert à votre nom sans vous.
+      </p>
+      <ul class="auth-points">
+        <li>Le lien reçu est valable 24 heures</li>
+        <li>Un nouveau lien annule le précédent</li>
+        <li>La confirmation ne remplace pas la validation par un conseiller</li>
+      </ul>
+      <p class="auth-legal">
+        <span data-ek="brand-full">EKBANKING</span> — Nous ne vous demanderons
+        jamais votre mot de passe par email ou par téléphone.
+      </p>
+    </aside>
+
+    <div class="auth-panel">
+      <div class="auth-container">
+        <h1>Confirmation de votre adresse</h1>
+        <p class="auth-sub" id="sub">Vérification du lien en cours…</p>
+
+        <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+        <!-- Renvoi : révélé seulement quand il sert (lien expiré, inconnu ou absent). -->
+        <form id="resend-form" hidden>
+          <label for="email">Votre adresse email</label>
+          <input type="email" id="email" required autocomplete="email" />
+          <p class="hint" style="margin-top:4px;">
+            Nous vous renverrons un lien de confirmation si un dossier est associé
+            à cette adresse et qu'elle n'est pas déjà confirmée.
+          </p>
+          <button type="submit" id="resend-btn">Renvoyer l'email de confirmation</button>
+        </form>
+
+        <p class="hint auth-alt" id="alt-links">
+          <a href="/app/login.html">Se connecter</a> ·
+          <a href="/app/register.html">Ouvrir un compte</a>
+        </p>
+      </div>
+    </div>
+
+  </main>
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+    /* Cette page est publique : aucun jeton de session n'est requis, et rien de
+       ce qu'elle affiche ne dépend d'un appel réussi. Toute erreur — réseau,
+       API éteinte, réponse illisible — se termine par un message lisible et le
+       formulaire de renvoi, jamais par un écran blanc. */
+    (function () {
+      var msg = document.getElementById("msg");
+      var sub = document.getElementById("sub");
+      var form = document.getElementById("resend-form");
+      var champEmail = document.getElementById("email");
+      var bouton = document.getElementById("resend-btn");
+
+      function afficher(texte, type) {
+        showMsg(msg, texte, type || "info");
+      }
+
+      function proposerRenvoi() {
+        form.hidden = false;
+      }
+
+      /* Appel bas niveau : on a besoin du corps ET du code HTTP, alors que le
+         helper api() jette une exception qui les perd tous les deux. */
+      function appeler(url, options) {
+        return fetch(url, options).then(function (res) {
+          return res
+            .json()
+            .catch(function () { return {}; })
+            .then(function (data) { return { ok: res.ok, status: res.status, data: data || {} }; });
+        });
+      }
+
+      function lireJeton() {
+        try {
+          return new URLSearchParams(window.location.search).get("token");
+        } catch (e) {
+          return null;
+        }
+      }
+
+      // ── 1. Le lien porte-t-il un jeton ? ────────────────────────────────
+      var token = lireJeton();
+      if (!token) {
+        sub.textContent = "Aucun lien de confirmation détecté.";
+        afficher(
+          "Cette page s'ouvre normalement depuis le lien reçu par email. " +
+            "Saisissez votre adresse ci-dessous pour recevoir un nouveau lien.",
+          "info"
+        );
+        proposerRenvoi();
+      } else {
+        // ── 2. Vérification auprès de l'API ──────────────────────────────
+        afficher("Vérification en cours…", "info");
+        appeler("/api/auth/verify?token=" + encodeURIComponent(token))
+          .then(function (r) {
+            var statut = r.data && r.data.statut;
+            /* Les textes viennent de l'API et sont posés en textContent par
+               showMsg() : jamais interprétés comme du balisage. */
+            var texte = (r.data && (r.data.message || r.data.error)) || "";
+
+            if (r.ok && statut === "verifie") {
+              sub.textContent = "Adresse confirmée.";
+              afficher(texte || "Votre adresse email est confirmée.", "success");
+              return;
+            }
+            if (r.ok && statut === "deja_verifie") {
+              sub.textContent = "Adresse déjà confirmée.";
+              afficher(texte || "Cette adresse est déjà confirmée.", "info");
+              return;
+            }
+            if (statut === "expire") {
+              sub.textContent = "Lien expiré.";
+              afficher(texte || "Ce lien a expiré.", "error");
+              proposerRenvoi();
+              return;
+            }
+            if (statut === "inconnu" || statut === "invalide") {
+              sub.textContent = "Lien inutilisable.";
+              afficher(texte || "Ce lien de confirmation n'est pas valide.", "error");
+              proposerRenvoi();
+              return;
+            }
+            // Cas non prévu (500, réponse vide…) : on reste utile.
+            sub.textContent = "Confirmation impossible pour le moment.";
+            afficher(
+              texte || "La confirmation n'a pas pu aboutir (erreur " + r.status + "). Réessayez plus tard.",
+              "error"
+            );
+            proposerRenvoi();
+          })
+          .catch(function () {
+            sub.textContent = "Service momentanément injoignable.";
+            afficher(
+              "Impossible de contacter la banque pour confirmer votre adresse. " +
+                "Vérifiez votre connexion, puis rouvrez le lien reçu par email.",
+              "error"
+            );
+            proposerRenvoi();
+          });
+      }
+
+      // ── 3. Renvoi d'un lien ────────────────────────────────────────────
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var adresse = champEmail.value.trim();
+        if (!adresse) return;
+
+        bouton.disabled = true;
+        var initial = bouton.textContent;
+        bouton.textContent = "Envoi…";
+
+        appeler("/api/auth/verify/resend", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: adresse }),
+        })
+          .then(function (r) {
+            var texte = (r.data && (r.data.message || r.data.error)) || "";
+            if (r.ok) {
+              sub.textContent = "Demande enregistrée.";
+              afficher(texte || "Si un dossier existe, un email vient d'être envoyé.", "success");
+            } else {
+              afficher(texte || "Envoi impossible (erreur " + r.status + "). Réessayez dans un instant.", "error");
+            }
+          })
+          .catch(function () {
+            afficher("Envoi impossible : la banque est momentanément injoignable.", "error");
+          })
+          .then(function () {
+            bouton.disabled = false;
+            bouton.textContent = initial;
+          });
+      });
+    })();
+  </script>
+</body>
+</html>

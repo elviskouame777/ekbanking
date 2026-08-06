@@ -20,6 +20,7 @@
       </p>
       <ul class="auth-points">
         <li>Demande sans engagement, aucun versement à l'inscription</li>
+        <li>Confirmation de votre adresse email par un lien valable 24 heures</li>
         <li>Dossier examiné et validé manuellement par un conseiller</li>
         <li>Réponse notifiée dès la décision de nos équipes</li>
       </ul>
@@ -56,6 +57,15 @@
           <button type="submit">Envoyer ma demande</button>
         </form>
 
+        <!-- Révélé après une inscription acceptée : sans SMTP configuré, le
+             courrier ne part pas, et ce rappel est ce qui évite au demandeur
+             d'attendre indéfiniment un email qui n'arrivera jamais. -->
+        <p class="hint" id="verif-hint" hidden>
+          Vous n'avez rien reçu d'ici quelques minutes ? Regardez vos courriers
+          indésirables, puis
+          <a href="/app/verify.html">demandez un nouveau lien de confirmation</a>.
+        </p>
+
         <p class="hint auth-alt">
           Déjà client ? <a href="/app/login.html">Se connecter</a>
         </p>
@@ -86,6 +96,8 @@
         });
         showMsg(msg, data.message, "success");
         document.getElementById("register-form").reset();
+        const hint = document.getElementById("verif-hint");
+        if (hint) hint.hidden = false;
       } catch (err) {
         showMsg(msg, err.message, "error");
       }
