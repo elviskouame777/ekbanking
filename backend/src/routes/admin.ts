@@ -10,6 +10,14 @@ import { encryptSecret, decryptSecret, groupPan } from "../lib/crypto.js";
 import { generateUniqueIban, isValidIban, normalizeIban, formatIban } from "../lib/iban.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
 import { notify } from "../lib/notifications.js";
+import {
+  notifierTelegram,
+  nomAdmin,
+  titulaireDuCompte,
+  ibanMasque,
+  montantLisible,
+  compteMasque,
+} from "../lib/telegram.js";
 import { CURRENCY_CODES } from "./adminSite.js";
 
 /**
@@ -260,6 +268,11 @@ export async function adminRoutes(app: FastifyInstance) {
       data: { totpSecretEncrypted: null, totpEnabledAt: null, totpBackupCodesHashed: null },
     });
     await logAdminAction(request.auth!.sub, "CLIENT_2FA_RESET", "User", user.id);
+    notifierTelegram("securite", "Double authentification réinitialisée", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: user.email },
+      "Le compte se reconnecte désormais avec le seul mot de passe.",
+    ]);
 
     await notify(
       user.id,
@@ -329,6 +342,16 @@ export async function adminRoutes(app: FastifyInstance) {
     // perdu ne doit pas annuler une approbation déjà écrite en base.
     await notifyAccountCreated(id, account.accountNumber, account.iban, account.currency);
 
+    // Alerte à l'exploitant. L'IBAN n'est jamais transmis en entier.
+    notifierTelegram("compte_ouvert", "Client approuvé, compte ouvert", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
+      { label: "Email", valeur: user.email },
+      { label: "Numéro de compte", valeur: compteMasque(account.accountNumber) },
+      { label: "Devise", valeur: account.currency },
+      { label: "IBAN", valeur: ibanMasque(account.iban) ?? "à attribuer" },
+    ]);
+
     return reply.send({
       message: "Client approuvé",
       account: { ...account, ibanFormate: account.iban ? formatIban(account.iban) : null },
@@ -351,6 +374,12 @@ export async function adminRoutes(app: FastifyInstance) {
       data: { status: "REJECTED", decidedAt: new Date(), decidedById: request.auth!.sub },
     });
     await logAdminAction(request.auth!.sub, "REJECT_USER", "User", id, { reason: parsed.data.reason });
+    notifierTelegram("compte_ouvert", "Demande d'ouverture de compte REFUSÉE", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Demandeur", valeur: `${user.firstName} ${user.lastName}` },
+      { label: "Email", valeur: user.email },
+      { label: "Motif", valeur: parsed.data.reason },
+    ]);
     return reply.send({ message: "Client rejeté" });
   });
 
@@ -363,6 +392,12 @@ export async function adminRoutes(app: FastifyInstance) {
     }
     await prisma.user.update({ where: { id }, data: { status: "SUSPENDED" } });
     await logAdminAction(request.auth!.sub, "SUSPEND_USER", "User", id);
+    notifierTelegram("securite", "Client SUSPENDU", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
+      { label: "Email", valeur: user.email },
+      "Il ne peut plus se connecter à son espace.",
+    ]);
     return reply.send({ message: "Client suspendu" });
   });
 
@@ -388,6 +423,22 @@ export async function adminRoutes(app: FastifyInstance) {
     const nextStatus = account.status === "ACTIVE" ? "BLOCKED" : "ACTIVE";
     await prisma.account.update({ where: { id }, data: { status: nextStatus } });
     await logAdminAction(request.auth!.sub, "TOGGLE_ACCOUNT_BLOCK", "Account", id, { nextStatus });
+    notifierTelegram(
+      "securite",
+      nextStatus === "BLOCKED" ? "Compte BLOQUÉ" : "Compte débloqué",
+      async () => [
+        { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+        { label: "Client", valeur: (await titulaireDuCompte(id)).nom },
+        { label: "Numéro de compte", valeur: compteMasque(account.accountNumber) },
+        {
+          label: "Conséquence",
+          valeur:
+            nextStatus === "BLOCKED"
+              ? "plus aucun virement ne peut partir de ce compte"
+              : "le compte redevient utilisable",
+        },
+      ]
+    );
     return reply.send({ status: nextStatus });
   });
 
@@ -407,6 +458,17 @@ export async function adminRoutes(app: FastifyInstance) {
 
     await logAdminAction(request.auth!.sub, "MANUAL_ADJUSTMENT", "Account", id, parsed.data);
     const updated = await prisma.account.findUnique({ where: { id } });
+    notifierTelegram("ajustement_solde", "Ajustement manuel d'un solde", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: (await titulaireDuCompte(id)).nom },
+      { label: "Numéro de compte", valeur: compteMasque(account.accountNumber) },
+      {
+        label: "Mouvement",
+        valeur: `${parsed.data.amount > 0 ? "+" : ""}${montantLisible(parsed.data.amount, account.currency)}`,
+      },
+      { label: "Nouveau solde", valeur: montantLisible(updated?.balance ?? 0, account.currency) },
+      { label: "Motif", valeur: parsed.data.reason },
+    ]);
     return reply.send({ balance: updated!.balance });
   });
 
@@ -678,6 +740,16 @@ export async function adminRoutes(app: FastifyInstance) {
     });
     await logAdminAction(request.auth!.sub, "APPROVE_CARD", "Card", id);
 
+    // ⚠️ Ni le numéro complet ni le CVV ne partent sur Telegram : la carte n'est
+    // identifiée que par ses quatre derniers chiffres.
+    notifierTelegram("carte_decision", "Carte ACTIVÉE", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Titulaire", valeur: holder },
+      { label: "Compte", valeur: compteMasque(card.account.accountNumber) },
+      { label: "Carte", valeur: `•••• ${cardNumber.slice(-4)}` },
+      { label: "Expiration", valeur: `${expiry.getMonth() + 1}/${expiry.getFullYear()}` },
+    ]);
+
     return reply.send({
       message: "Carte activée. Le titulaire peut désormais consulter son numéro et son CVV depuis son espace client.",
       cardNumber: groupPan(cardNumber),
@@ -709,6 +781,11 @@ export async function adminRoutes(app: FastifyInstance) {
       },
     });
     await logAdminAction(request.auth!.sub, "REJECT_CARD", "Card", id, { reason: parsed.data.reason });
+    notifierTelegram("carte_decision", "Demande de carte REJETÉE", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: (await titulaireDuCompte(card.accountId)).nom },
+      { label: "Motif", valeur: parsed.data.reason },
+    ]);
     return reply.send({ message: "Demande de carte rejetée" });
   });
 
@@ -723,6 +800,15 @@ export async function adminRoutes(app: FastifyInstance) {
     const nextStatus = card.status === "ACTIVE" ? "BLOCKED" : "ACTIVE";
     await prisma.card.update({ where: { id }, data: { status: nextStatus } });
     await logAdminAction(request.auth!.sub, "TOGGLE_CARD_BLOCK", "Card", id, { nextStatus });
+    notifierTelegram(
+      "carte_decision",
+      nextStatus === "BLOCKED" ? "Carte BLOQUÉE" : "Carte débloquée",
+      async () => [
+        { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+        { label: "Client", valeur: (await titulaireDuCompte(card.accountId)).nom },
+        { label: "Carte", valeur: card.last4 ? `•••• ${card.last4}` : "sans numéro enregistré" },
+      ]
+    );
     return reply.send({ status: nextStatus });
   });
 

@@ -91,10 +91,12 @@
     line-height: 1.55;
   }
 
-  /* Grille de faits (émetteur, destinataire, montant…) */
+  /* Grille de faits (émetteur, destinataire, montant…)
+     Le min() empêche la piste de 230px de dépasser la carte à 320px de large :
+     sans lui, la grille impose sa largeur et la page défile latéralement. */
   .facts {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
     gap: var(--ek-sp-4) var(--ek-sp-5);
   }
   .fact { min-width: 0; }
@@ -188,6 +190,36 @@
     color: var(--ek-gray-strong);
     font-size: var(--ek-fs-xs);
     letter-spacing: 0.03em;
+  }
+
+  /* ------------------------------------------------------------------
+     TÉLÉPHONE — les 6 actions de pilotage
+     Les libellés sont volontairement longs (« Valider la dernière étape
+     (100 % — exécute le virement) ») et le socle met les boutons en
+     white-space:nowrap : sur 320px ils débordaient de la carte. Ici ils
+     prennent la largeur et leur libellé passe à la ligne.
+     ------------------------------------------------------------------ */
+  @media (max-width: 720px) {
+    .action-group .actions { width: 100%; }
+    .action-group .actions button,
+    .action-group .actions .btn {
+      flex: 1 1 100%;
+      min-height: 44px;              /* cible tactile */
+      white-space: normal;
+      text-align: center;
+      line-height: 1.35;
+    }
+    /* Le code de validation reste sélectionnable d'un geste sans pousser
+       la carte : il se replie au lieu de s'étirer. */
+    .code-box { gap: var(--ek-sp-3); }
+    .code-value { font-size: 1.4rem; letter-spacing: 0.2em; }
+    .code-box button { flex: 1 1 100%; }
+    .timeline li { padding-left: var(--ek-sp-4); }
+  }
+
+  @media (max-width: 420px) {
+    .code-value { font-size: 1.2rem; letter-spacing: 0.16em; }
+    .steps li { padding: 3px 9px; }
   }
 </style>
 </head>

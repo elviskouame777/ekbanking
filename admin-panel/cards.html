@@ -40,7 +40,9 @@
     </p>
 
     <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
-    <div id="cards" class="card" tabindex="0" role="region" aria-label="Demandes de cartes"></div>
+    <!-- Le défilement horizontal (et l'arrêt de tabulation qui va avec) est
+         porté par le .table-scroll posé AUTOUR du tableau, jamais par la carte. -->
+    <div id="cards" class="card"></div>
   </div>
 
   <script src="app.js"></script>
@@ -141,11 +143,30 @@
       if (after && !skipAfter) after();
     }
 
+    /* Le panneau déplié vit dans une <tr> À L'INTÉRIEUR du conteneur de
+       défilement horizontal du tableau. Sans réglage, il prendrait la largeur
+       du TABLEAU (jusqu'à 900px) : sur un téléphone de 320px, la moitié du
+       formulaire — dont le bouton « Enregistrer » — se retrouvait hors écran,
+       accessible seulement en faisant défiler le tableau.
+       On le colle donc au bord gauche du scrollport (position:sticky, posé en
+       CSS) et on lui donne exactement la largeur VISIBLE de ce scrollport. */
+    function panelHost() { return listEl.querySelector(".table-scroll"); }
+
+    function sizePanel() {
+      if (!openPanel || !openPanel.body) return;
+      var host = panelHost();
+      if (!host) return;
+      openPanel.body.style.width = Math.max(220, host.clientWidth - 24) + "px";
+    }
+    window.addEventListener("resize", sizePanel);
+
     function openPanelUnder(tr, colspan, content, timer, afterClose) {
       closePanel(true);
-      var row = el("tr", { class: "row-editor" }, [el("td", { colspan: colspan }, [content])]);
+      var body = el("div", { class: "row-editor-body" }, [content]);
+      var row = el("tr", { class: "row-editor" }, [el("td", { colspan: colspan }, [body])]);
       if (tr.parentNode) tr.parentNode.insertBefore(row, tr.nextSibling);
-      openPanel = { row: row, timer: timer || null, afterClose: afterClose || null };
+      openPanel = { row: row, body: body, timer: timer || null, afterClose: afterClose || null };
+      sizePanel();
       return row;
     }
 
@@ -393,7 +414,7 @@
         }
         var tbody = el("tbody");
         cards.forEach(function (c) { tbody.appendChild(cardRow(c)); });
-        listEl.appendChild(el("table", {}, [
+        var table = el("table", {}, [
           el("thead", {}, [el("tr", {}, [
             el("th", { text: "Client" }),
             el("th", { text: "Compte" }),
@@ -403,7 +424,13 @@
             el("th", { class: "col-actions" }, [el("span", { class: "visually-hidden", text: "Actions" })])
           ])]),
           tbody
-        ]));
+        ]);
+        /* Défilement horizontal focalisable au clavier (WCAG 2.1.1) :
+           même enveloppe sur les 5 tableaux du back-office. */
+        listEl.appendChild(el("div", {
+          class: "table-scroll", tabindex: "0", role: "region",
+          "aria-label": "Demandes de cartes"
+        }, [table]));
       }).catch(function (e) {
         clear(listEl);
         listEl.appendChild(el("div", { class: "empty", text: "Liste des cartes indisponible : " + errText(e) }));

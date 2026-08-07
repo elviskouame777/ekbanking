@@ -125,13 +125,20 @@
     border-radius: var(--ek-r-pill);
     overflow: hidden;
   }
+  /* La barre occupe TOUTE la piste et n'est réduite que par son échelle
+     horizontale, posée en style en ligne par le script. On n'anime jamais
+     `width` : c'est une propriété de mise en page, elle relance le calcul de
+     tout le bloc à chaque image. `transform` est composé par le GPU.
+     Le rayon vient de la piste (overflow: hidden) : la barre reste carrée,
+     sinon la mise à l'échelle déformerait ses extrémités arrondies. */
   .tr-fill {
     display: block;
     height: 100%;
-    width: 0;
+    width: 100%;
+    transform: scaleX(0);
+    transform-origin: left center;
     background: var(--ek-ok-solid);
-    border-radius: var(--ek-r-pill);
-    transition: width var(--ek-t);
+    transition: transform var(--ek-t);
   }
   .tr-card.is-blocked .tr-fill { background: var(--ek-gold-warm); }
   .tr-card.is-rejected .tr-fill, .tr-card.is-cancelled .tr-fill { background: var(--ek-red); }
@@ -653,7 +660,11 @@
       track.setAttribute("aria-valuenow", String(progress));
       track.setAttribute("aria-valuetext", progress + " % — " + STEPS[index].label);
       var fill = el("span", "tr-fill");
-      fill.style.width = progress + "%";
+      /* La progression est portée par une TRANSFORMATION, jamais par la
+         largeur : animer `width` force un recalcul de mise en page à chaque
+         image, alors qu'un scaleX est composé par le GPU. La barre occupe
+         donc toute la piste et n'est réduite que par son échelle. */
+      fill.style.transform = "scaleX(" + (Number(progress) || 0) / 100 + ")";
       track.appendChild(fill);
       box.appendChild(track);
 

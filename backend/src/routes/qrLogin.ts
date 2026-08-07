@@ -7,6 +7,7 @@ import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
 import { requireClient, signToken, verifyPassword } from "../lib/auth.js";
 import { notify } from "../lib/notifications.js";
+import { notifierTelegram } from "../lib/telegram.js";
 
 /* ═══════════════════════════════════════════════════════════════════════════════
    CONNEXION PAR QR CODE — « façon WhatsApp Web »
@@ -688,6 +689,20 @@ export async function qrLoginRoutes(app: FastifyInstance) {
       firstName: user.firstName,
       lastName: user.lastName,
     };
+
+    // La voie QR délivre une session client COMPLÈTE : elle doit alerter
+    // l'exploitant comme les deux autres chemins de connexion (auth.ts), sans
+    // quoi « Connexion d'un client » laisserait invisible précisément la voie
+    // qu'emprunte qui a mis la main sur le téléphone du client.
+    // Jamais attendue : le téléphone reçoit sa réponse immédiatement.
+    notifierTelegram("connexion_client", "Connexion d'un client (par QR code)", [
+      { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
+      { label: "Email", valeur: user.email },
+      { label: "Adresse IP de l'ordinateur", valeur: session.ip },
+      { label: "Navigateur", valeur: navigateurDeclare(session.userAgent) },
+      { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+      { label: "Second facteur", valeur: "approbation par QR code + code PIN" },
+    ]);
 
     await notify(
       user.id,

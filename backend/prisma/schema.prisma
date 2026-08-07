@@ -380,6 +380,26 @@ model SiteSetting {
   contactPhone   String?
   contactAddress String?
 
+  // ── Notifications Telegram (branchées par l'administrateur) ──────────────
+  // Les quatre colonnes sont NULLABLES ou ont un défaut : la ligne singleton
+  // existe déjà en production et la fonction est facultative — sans jeton, la
+  // banque se comporte exactement comme avant.
+
+  /// Jeton du bot Telegram, CHIFFRÉ au repos (lib/crypto.ts, AES-256-GCM), comme
+  /// le sont le numéro de carte et le secret TOTP. Ce jeton donne le contrôle
+  /// TOTAL du bot à qui le détient : il n'est jamais renvoyé par l'API (adminSite
+  /// le retire de la réponse), jamais écrit dans un journal, jamais dans un meta
+  /// d'audit. Seule lib/telegram.ts le déchiffre, au moment de l'appel HTTP.
+  telegramBotTokenEncrypted String?
+  /// Identifiant de la conversation destinataire (« chat id » numérique, ou
+  /// « @nomducanal »). Ce n'est pas un secret, mais sans lui rien n'est envoyé.
+  telegramChatId String?
+  /// Interrupteur général. À false, lib/telegram.ts ne fait strictement rien.
+  telegramEnabled Boolean @default(false)
+  /// Interrupteur par type d'événement : { "connexion_client": false, ... }.
+  /// Clé absente = événement ACTIF (le défaut, cf. TELEGRAM_EVENEMENTS).
+  telegramEvents Json?
+
   updatedAt   DateTime   @updatedAt
   updatedById String?
   updatedBy   AdminUser? @relation(fields: [updatedById], references: [id])

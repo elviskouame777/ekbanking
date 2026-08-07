@@ -40,24 +40,41 @@
 
   .qr-contexte { margin: var(--ek-sp-4) 0; }
   .qr-contexte dl { margin: 0; }
+  /* Une ligne de contexte tient sur DEUX colonnes tant que la place le
+     permet, puis s'empile — un nom de navigateur complet ne doit jamais
+     élargir la page sur un téléphone de 320px. flex-wrap + min-width:0 sont
+     les deux conditions pour qu'un élément flex accepte de rétrécir. */
   .qr-ligne {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 16px;
+    gap: 4px 16px;
     padding: 12px 0;
     border-bottom: 1px solid var(--ek-line);
   }
   .qr-ligne:last-child { border-bottom: 0; }
-  .qr-ligne dt { margin: 0; color: var(--ek-gray); font-size: 0.9rem; }
-  .qr-ligne dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+  .qr-ligne dt { margin: 0; min-width: 0; color: var(--ek-gray); font-size: 0.9rem; }
+  .qr-ligne dd {
+    margin: 0;
+    min-width: 0;
+    flex: 1 1 auto;
+    text-align: right;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
 
   .qr-page label { display: block; margin-top: var(--ek-sp-4); font-weight: 600; }
+  /* Le champ du PIN : chiffres très espacés pour se relire au doigt, mais
+     l'espacement et le corps sont FLUIDES — à 320px, 1,5rem + 0,35em de
+     chasse débordaient du champ dès le 8e chiffre.
+     `padding-right` compense la chasse ajoutée après le DERNIER caractère,
+     qui décentre visuellement la saisie. */
   #pin {
     width: 100%;
     margin-top: 8px;
     padding: 14px 16px;
-    font-size: 1.5rem;
-    letter-spacing: 0.35em;
+    font-size: clamp(1.2rem, 5.5vw, 1.5rem);
+    letter-spacing: clamp(0.18em, 1.6vw, 0.35em);
     text-align: center;
   }
 
@@ -73,6 +90,14 @@
   }
   .qr-chrono { text-align: center; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
   .qr-retour { margin-top: var(--ek-sp-6); text-align: center; }
+  /* Cible tactile : le seul lien de sortie de la page doit se viser au doigt. */
+  .qr-retour a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 var(--ek-sp-3);
+  }
 </style>
 </head>
 <body>

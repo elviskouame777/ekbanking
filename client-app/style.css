@@ -45,6 +45,10 @@ body.auth-page {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   min-height: 100vh;
+  /* 100dvh suit la barre d'adresse mobile qui se rétracte : sans elle, le
+     panneau vert déborde de la fenêtre au premier défilement sur téléphone.
+     Déclaration doublée : un navigateur sans dvh garde la ligne précédente. */
+  min-height: 100dvh;
 }
 
 
@@ -201,6 +205,18 @@ body.auth-page {
   border-top: 1px solid var(--ek-line);
 }
 
+/* Ces renvois (« Ouvrir un compte », « Se connecter ») sont la seule issue de
+   la page pour qui s'est trompé d'écran : au doigt, ils doivent se viser.
+   inline-flex + min-height plutôt qu'un padding sur un lien en ligne, dont la
+   zone cliquable ne suit pas la boîte de padding verticale. */
+@media (pointer: coarse) {
+  .auth-alt a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
 
 /* ==========================================================================
    4. CARTE DE SOLDE — nuances propres à l'espace client
@@ -208,9 +224,13 @@ body.auth-page {
    ici que la mise en grille des comptes et un liseré or de lecture.
    ========================================================================== */
 
+/* minmax(min(300px, 100%), 1fr) et non minmax(300px, 1fr) : le plancher de
+   300px est un MINIMUM DUR. Dans la colonne de 288px d'un téléphone de 320px,
+   il produisait une piste de 300px — 32px de trop — et c'est la PAGE entière
+   qui se mettait à défiler horizontalement, pas la grille. */
 #accounts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: var(--ek-sp-4);
   margin-bottom: var(--ek-sp-5);
 }
@@ -276,7 +296,7 @@ body.auth-page {
 
 #cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: var(--ek-sp-4);
 }
 #cards > .card { margin-bottom: 0; gap: var(--ek-sp-4); }
@@ -332,6 +352,7 @@ body.auth-page {
 /* Bouton fantôme dessiné pour le fond vert : le .btn du thème y perdrait son
    contraste. Aucun token n'est redéfini, seuls des voiles blancs sont posés. */
 .iban-copy {
+  position: relative;
   flex: 0 0 auto;
   padding: 3px 12px;
   background: rgba(255, 255, 255, 0.12);
@@ -351,6 +372,16 @@ body.auth-page {
   border-color: rgba(255, 255, 255, 0.5);
 }
 .iban-copy:active { background: rgba(255, 255, 255, 0.3); }
+
+/* Cible tactile : au repos la pilule fait 23px de haut — un doigt la rate.
+   Sur écran tactile elle passe au plancher de 44px. Le `min-height` du
+   thème (§15 bis, `@media (pointer: coarse) button`) s'applique déjà à ce
+   <button> ; on ne fixe ici que la largeur minimale et l'espacement, pour
+   que la pilule ne devienne pas un rectangle étiré dans l'aplat vert. */
+@media (pointer: coarse) {
+  .iban-copy { min-width: 44px; padding: 3px 16px; }
+  .account-iban { gap: var(--ek-sp-2) var(--ek-sp-3); }
+}
 
 
 /* ==========================================================================

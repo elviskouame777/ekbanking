@@ -48,6 +48,11 @@
   #transfers td.actions,
   #transfers th.col-actions { min-width: 205px; max-width: 230px; }
   #transfers td.actions { white-space: normal; }
+  /* La date est la colonne la plus étroite : sans nowrap, « 6 août 2026,
+     10:33 » se replie sur quatre lignes et fait grandir toutes les rangées.
+     Le tableau défile déjà dans son conteneur, quelques pixels de plus ne
+     coûtent rien. */
+  #transfers tbody td:first-child { white-space: nowrap; }
 </style>
 </head>
 <body class="admin">
@@ -76,7 +81,9 @@
     </div>
 
     <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
-    <div id="transfers" class="card" tabindex="0" role="region" aria-label="File de validation des virements"></div>
+    <!-- Le défilement horizontal (et l'arrêt de tabulation qui va avec) est
+         porté par le .table-scroll posé AUTOUR du tableau, jamais par la carte. -->
+    <div id="transfers" class="card"></div>
   </div>
 
   <script src="app.js"></script>
@@ -283,6 +290,16 @@
       return table;
     }
 
+    /** Conteneur de défilement horizontal, focalisable au clavier (WCAG 2.1.1).
+        Même enveloppe sur les 5 tableaux du back-office. */
+    function scroller(table, label) {
+      return make("div", {
+        class: "table-scroll",
+        attrs: { tabindex: "0", role: "region", "aria-label": label },
+        children: [table],
+      });
+    }
+
     /** Câble une action de la file : POST, puis rechargement. */
     function wireAction(attribute, buildRequest) {
       listEl.querySelectorAll("[" + attribute + "]").forEach((btn) => {
@@ -329,7 +346,7 @@
         return;
       }
 
-      listEl.replaceChildren(buildTable(transfers));
+      listEl.replaceChildren(scroller(buildTable(transfers), "File de validation des virements"));
 
       wireAction("data-reject", { path: "/reject", reasonTitle: "Rejeter le virement", done: "Virement rejeté." });
       wireAction("data-block", { path: "/block", reasonTitle: "Bloquer le virement", done: "Virement bloqué." });

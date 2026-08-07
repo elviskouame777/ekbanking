@@ -15,9 +15,11 @@
   .page-head h1 { margin-bottom: var(--ek-sp-3); }
   .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
 
+  /* min(340px, 100%) : un plancher de piste rigide à 340px déborde de toute
+     colonne plus étroite et fait défiler la PAGE horizontalement. */
   .profile-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
     gap: var(--ek-sp-5);
     align-items: start;
   }
@@ -42,7 +44,10 @@
     text-transform: uppercase;
     color: var(--ek-gray);
   }
-  .info-val { text-align: right; word-break: break-word; }
+  /* min-width:0 : sans lui, un élément flex refuse de descendre sous la
+     largeur de son plus long mot — une adresse email sans espace élargit
+     alors la carte, puis la page. C'est ce qui permet à `word-break` d'agir. */
+  .info-val { min-width: 0; text-align: right; word-break: break-word; }
 
   /* Un compte du client : numéro, IBAN et documents à éditer. */
   .account-block {
@@ -99,8 +104,12 @@
   .contact-list li {
     display: flex;
     align-items: baseline;
+    flex-wrap: wrap;
     gap: var(--ek-sp-2);
     padding: 2px 0;
+    /* Une adresse email ou un numéro long ne doit pas élargir la carte. */
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   /* display:flex l'emporterait sur l'attribut hidden : on le rétablit. */
   .contact-list li[hidden] { display: none; }
@@ -136,14 +145,18 @@
     border: 1px solid var(--ek-line);
     border-radius: var(--ek-r-field);
   }
+  /* Le QR ne doit jamais être plus large que son encadré : sur un téléphone
+     de 320px la place utile tombe sous 180px. width/height liés pour rester
+     carré, et `height: auto` sur la contrainte de largeur. */
   .qr-box img {
     flex: none;
-    width: 180px;
-    height: 180px;
+    width: min(180px, 100%);
+    height: auto;
+    aspect-ratio: 1;
     background: #fff;
     border-radius: var(--ek-r-field);
   }
-  .qr-box .qr-side { flex: 1 1 220px; min-width: 200px; }
+  .qr-box .qr-side { flex: 1 1 220px; min-width: min(200px, 100%); }
   .secret-line {
     display: flex;
     flex-wrap: wrap;
@@ -153,6 +166,7 @@
   }
   .secret-value {
     flex: 1 1 auto;
+    min-width: 0;
     padding: 8px 10px;
     border: 1px solid var(--ek-line);
     border-radius: var(--ek-r-field);

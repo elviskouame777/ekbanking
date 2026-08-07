@@ -194,6 +194,7 @@
       setQueueCount("count-users", users.length);
       if (!users.length) { el.innerHTML = `<div class="empty">Aucune demande en attente.</div>`; return; }
       el.innerHTML = `
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Comptes en attente de validation">
         <table>
           <thead><tr><th>Client</th><th>Email</th><th>Demandé le</th><th class="col-actions">Actions</th></tr></thead>
           <tbody>${users.map(u => `
@@ -211,7 +212,8 @@
               </td>
             </tr>`).join("")}
           </tbody>
-        </table>`;
+        </table>
+        </div>`;
       el.querySelectorAll("[data-approve]").forEach(btn => btn.addEventListener("click", async () => {
         /* L'approbation reste POSSIBLE sans adresse confirmée — la banque valide
            à la main. Mais elle n'est plus SILENCIEUSE : l'administrateur doit
@@ -246,6 +248,7 @@
       setQueueCount("count-transfers", transfers.length);
       if (!transfers.length) { el.innerHTML = `<div class="empty">Aucun virement en attente.</div>`; return; }
       el.innerHTML = `
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Virements en attente">
         <table>
           <thead><tr><th>De</th><th>Vers</th><th>Montant</th><th>Motif</th><th class="col-actions">Actions</th></tr></thead>
           <tbody>${transfers.map(t => `
@@ -261,7 +264,8 @@
               </td>
             </tr>`).join("")}
           </tbody>
-        </table>`;
+        </table>
+        </div>`;
       /* Il n'y a PLUS de bouton « Approuver » ici : valider un virement d'un clic
          exécutait l'argent sans regarder l'avancement ni la pièce réclamée au client.
          La validation passe désormais par la fiche (transfer-detail.html → /advance),
@@ -286,6 +290,7 @@
       setQueueCount("count-cards", cards.length);
       if (!cards.length) { el.innerHTML = `<div class="empty">Aucune demande de carte en attente.</div>`; return; }
       el.innerHTML = `
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Cartes en attente">
         <table>
           <thead><tr><th>Client</th><th>Compte</th><th>Demandé le</th><th class="col-actions">Actions</th></tr></thead>
           <tbody>${cards.map(c => `
@@ -299,7 +304,8 @@
               </td>
             </tr>`).join("")}
           </tbody>
-        </table>`;
+        </table>
+        </div>`;
       el.querySelectorAll("[data-approve]").forEach(btn => btn.addEventListener("click", async () => {
         try {
           const data = await api(`/api/admin/cards/${btn.dataset.approve}/approve`, { method: "POST" });

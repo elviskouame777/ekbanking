@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma.js";
 import { requireClient } from "../lib/auth.js";
 import { decryptSecret, groupPan } from "../lib/crypto.js";
 import { formatIban } from "../lib/iban.js";
+import { notifierTelegram, nomClient } from "../lib/telegram.js";
 import { clientTransferView, incomingTransferView } from "./transfers.js";
 
 const cardRequestSchema = z.object({
@@ -118,6 +119,17 @@ export async function clientRoutes(app: FastifyInstance) {
     const card = await prisma.card.create({
       data: { accountId: account.id },
     });
+
+    // Alerte de l'exploitant : sans elle, l'événement « carte_demandee » était
+    // proposé à l'écran d'administration sans que rien ne l'émette, et une
+    // demande pouvait dormir indéfiniment dans une file à validation MANUELLE.
+    // Jamais attendue : la réponse au client part sans dépendre de Telegram.
+    notifierTelegram("carte_demandee", "Nouvelle demande de carte", async () => [
+      { label: "Client", valeur: await nomClient(request.auth!.sub) },
+      { label: "Compte", valeur: account.accountNumber },
+      "À traiter dans Admin → Cartes.",
+    ]);
+
     return reply.code(201).send({
       id: card.id,
       status: card.status,

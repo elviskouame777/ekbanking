@@ -11,6 +11,7 @@ import { notify } from "../lib/notifications.js";
 import { consommerCodeSecours, verifierCodeTotp } from "../lib/totp.js";
 import { emettreEtEnvoyerVerification } from "./verify.js";
 import { smtpEstConfigure } from "../lib/mailer.js";
+import { notifierTelegram, nomClient } from "../lib/telegram.js";
 
 /**
  * Adresse email CANONIQUE : espaces retirés, casse normalisée, AVANT toute
@@ -257,6 +258,14 @@ export async function authRoutes(app: FastifyInstance) {
      */
     await emettreEtEnvoyerVerification(user);
 
+    // Alerte à l'exploitant, sans attendre : Telegram ne retient jamais une
+    // inscription. Ni le mot de passe ni le jeton de vérification n'y figurent.
+    notifierTelegram("inscription", "Nouvelle demande d'ouverture de compte", [
+      { label: "Demandeur", valeur: `${user.firstName} ${user.lastName}` },
+      { label: "Email", valeur: user.email },
+      { label: "À traiter dans", valeur: "Admin → Clients (file « en attente »)" },
+    ]);
+
     /**
      * Réponse identique pour TOUS les demandeurs — mais pas identique dans tous
      * les états du serveur.
@@ -320,6 +329,13 @@ export async function authRoutes(app: FastifyInstance) {
     }
 
     const token = signToken({ sub: user.id, role: "CLIENT", tv: user.tokenVersion });
+    notifierTelegram("connexion_client", "Connexion d'un client", [
+      { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
+      { label: "Email", valeur: user.email },
+      { label: "Adresse IP", valeur: request.ip },
+      { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+      { label: "Second facteur", valeur: "non activé sur ce compte" },
+    ]);
     return reply.send({
       token,
       user: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName },
@@ -365,6 +381,12 @@ export async function authRoutes(app: FastifyInstance) {
           "mot de passe : changez-le sans attendre et contactez votre conseiller.",
         "/app/notifications.html"
       );
+      notifierTelegram("securite", "Connexion suspendue : trop de codes erronés", async () => [
+        { label: "Client", valeur: await nomClient(defi.sub) },
+        { label: "Adresse IP", valeur: request.ip },
+        { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+        "Le second facteur a refusé dix codes en quinze minutes. La connexion est suspendue.",
+      ]);
       return reply.code(429).header("Retry-After", "900").send({
         error:
           "Trop de codes erronés. Par sécurité, la connexion est suspendue pendant quinze minutes.",
@@ -434,6 +456,17 @@ export async function authRoutes(app: FastifyInstance) {
       );
     }
 
+    notifierTelegram("connexion_client", "Connexion d'un client", [
+      { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
+      { label: "Email", valeur: user.email },
+      { label: "Adresse IP", valeur: request.ip },
+      { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+      {
+        label: "Second facteur",
+        valeur: parCodeDeSecours ? "code de SECOURS consommé" : "code à usage unique validé",
+      },
+    ]);
+
     return reply.send({
       token,
       user: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName },
@@ -458,6 +491,12 @@ export async function authRoutes(app: FastifyInstance) {
     }
 
     const token = signToken({ sub: admin.id, role: "ADMIN", adminRole: admin.role });
+    notifierTelegram("connexion_admin", "Connexion au back-office", [
+      { label: "Administrateur", valeur: admin.name || admin.email },
+      { label: "Rôle", valeur: admin.role },
+      { label: "Adresse IP", valeur: request.ip },
+      { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+    ]);
     return reply.send({
       token,
       admin: { id: admin.id, email: admin.email, name: admin.name, role: admin.role },

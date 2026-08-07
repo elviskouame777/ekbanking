@@ -35,9 +35,12 @@
 
   /* La carte de solde est l'élément héros : pleine largeur quand il n'y a
      qu'un compte, deux colonnes au-delà (auto-fit efface les pistes vides). */
+  /* min(320px, 100%) et non 320px sec : sur un écran de 320px la colonne
+     utile ne fait que 288px, et un plancher de piste à 320px faisait déborder
+     la PAGE de 32px (défilement horizontal). Le plancher devient fluide. */
   #accounts {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
     gap: var(--ek-sp-4);
   }
   #accounts .balance-card {

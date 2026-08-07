@@ -558,9 +558,243 @@ tr.row-editor > td {
 }
 tr.row-editor .row > * { flex: 1 1 160px; min-width: 150px; }
 
+/* Le contenu d'une ligne dépliée reste collé au bord gauche du scrollport du
+   tableau : quelle que soit la position du défilement horizontal, le
+   formulaire (ou le panneau de secrets) est entièrement visible. Sa largeur
+   est posée en pixels par cards.html, qui seul connaît le scrollport. */
+tr.row-editor > td > .row-editor-body {
+  position: sticky;
+  left: 0;
+  max-width: 100%;
+}
+
 /* Boutons de fin de ligne : plus compacts que la pilule standard. */
 td.actions button { padding: 7px 16px; font-size: var(--ek-fs-xs); }
 
 @media (max-width: 720px) {
   .secret-grid { grid-template-columns: 1fr; }
+}
+
+
+/* ==========================================================================
+   11. RESPONSIVE DU BACK-OFFICE — 320 → 1440 px
+   --------------------------------------------------------------------------
+   UNE SEULE stratégie de tableau, appliquée à TOUS les tableaux du
+   back-office sans exception :
+
+       le tableau reste un VRAI tableau et défile HORIZONTALEMENT dans son
+       propre conteneur `.table-scroll`, focalisable au clavier
+       (tabindex="0" + role="region" + aria-label).
+
+   Pourquoi pas la bascule « cartes empilées » : les 5 tableaux portent une
+   colonne d'actions (approuver / rejeter / bloquer / piloter) dont la lecture
+   dépend de la ligne entière ; l'empilement casse la comparaison ligne à
+   ligne dont vit une file de validation. Le défilement conserve l'alignement
+   des colonnes et le modèle de table natif (WCAG 1.3.1), et le conteneur
+   focalisable satisfait WCAG 2.1.1 (défilement atteignable au clavier).
+
+   RÈGLE DE MARKUP : chaque <table> est le SEUL enfant de son .table-scroll,
+   et aucun conteneur parent ne porte plus tabindex — un tableau, un seul
+   arrêt de tabulation.
+   ========================================================================== */
+
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  /* Bloc conteneur des descendants en position:absolute — concrètement les
+     <span class="visually-hidden">Actions</span> des en-têtes de colonne.
+     Sans lui, leur bloc conteneur reste la .card (position:relative) : ils
+     échappent au rognage de CE conteneur, la carte se croit trop étroite et
+     affiche une SECONDE barre de défilement sous celle du tableau. */
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  /* Le défilement du tableau ne doit jamais « emporter » la page derrière lui. */
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ek-line-strong) transparent;
+}
+.table-scroll:focus-visible {
+  outline: 3px solid var(--ek-focus);
+  outline-offset: 2px;
+}
+
+/* Largeur plancher du tableau : au-dessous, il défile au lieu d'écraser ses
+   colonnes. Réglée par tableau via --tbl-min (le nombre de colonnes varie de
+   4 à 8 selon l'écran). Cette règle vient APRÈS le socle, elle remplace donc
+   le `.card table { min-width: 560px }` de /shared/theme.css. */
+.table-scroll > table {
+  min-width: var(--tbl-min, 600px);
+  /* La barre de défilement ne colle pas au filet de la dernière ligne. */
+  margin-bottom: 2px;
+}
+
+#transfers        .table-scroll { --tbl-min: 940px; }  /* 8 colonnes */
+#beneficiaries    .table-scroll { --tbl-min: 820px; }  /* 6 colonnes bavardes */
+#cards            .table-scroll { --tbl-min: 780px; }  /* 6 colonnes */
+#clients          .table-scroll { --tbl-min: 700px; }  /* 5 colonnes */
+#pending-transfers .table-scroll { --tbl-min: 720px; }
+#pending-users    .table-scroll { --tbl-min: 660px; }
+#pending-cards    .table-scroll { --tbl-min: 600px; }
+[data-ledger]     .table-scroll { --tbl-min: 740px; }  /* fiche client, registre */
+[data-cards]      .table-scroll { --tbl-min: 520px; }  /* fiche client, cartes  */
+
+/* Le socle met td.actions en nowrap. Quand la cellule porte DEUX boutons
+   bavards (« Voir la fiche » + « Lien de confirmation »), la table réclame
+   ~1000px et défile même sur un écran de 1440. On l'autorise à passer sur
+   deux lignes, en bornant sa largeur pour qu'un bouton ne se retrouve pas
+   seul par ligne. */
+#clients td.actions { white-space: normal; min-width: 170px; max-width: 210px; }
+
+/* Colonne de date : sans nowrap, « 6 août 2026, 10:33 » se replie sur trois
+   lignes dès que la colonne est serrée et double la hauteur des rangées. Le
+   tableau défile déjà — quelques pixels de large ne coûtent rien. */
+[data-ledger] .table-scroll tbody td:first-child,
+#pending-users .table-scroll tbody td:nth-child(3),
+#pending-cards .table-scroll tbody td:nth-child(3) { white-space: nowrap; }
+
+
+/* --- Cibles tactiles : 44 × 44 px minimum -------------------------------
+   Sur pointeur grossier ET sur petit écran (pour que la règle soit
+   vérifiable en redimensionnant). Les cases à cocher et les boutons radio
+   sont exclus : leur agrandissement les déformerait. */
+@media (pointer: coarse), (max-width: 900px) {
+  body.admin button,
+  body.admin .btn,
+  body.admin input[type="submit"],
+  body.admin input[type="button"] { min-height: 44px; }
+
+  /* Le socle rabote les boutons de cellule et de barre d'actions à 7px/11px :
+     on leur rend une hauteur de doigt sans toucher à leur graisse. */
+  body.admin .actions button,
+  body.admin .actions .btn,
+  body.admin td.actions button,
+  body.admin td.actions .btn,
+  body.admin .media-field .actions button,
+  body.admin .media-item .media-del {
+    min-height: 44px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+
+  body.admin .icon-btn { width: 44px; height: 44px; }
+
+  /* Liens de texte isolés : « Voir la fiche » d'une cellule, « ← Retour aux
+     clients » en tête de fiche. Autour de 18px de haut, ils sont intouchables
+     au doigt. */
+  body.admin td a,
+  body.admin .hint > a,
+  body.admin .container > p > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  body.admin input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  body.admin select,
+  body.admin textarea { min-height: 44px; }
+
+  body.admin .tabs .tab { min-height: 44px; }
+  body.admin .media-item .media-pick { min-height: 44px; }
+  /* La barre de navigation est traitée par /shared/theme.css (repli en
+     « icônes seules » sous 520px + plancher de 44px) : on n'y touche pas. */
+}
+
+
+/* --- 1024 px : tablette paysage / petit portable ------------------------ */
+@media (max-width: 1024px) {
+  .page-head { align-items: flex-start; }
+}
+
+
+/* --- 900 px : les en-têtes de page passent en colonne ------------------- */
+@media (max-width: 900px) {
+  /* Titre + filtre de statut : le <select> ne doit pas être plaqué contre le
+     titre sur une ligne trop courte. */
+  .container > .section-title { align-items: flex-start; }
+  .container > .section-title > div:last-child { width: 100%; }
+  .container > .section-title select { flex: 1 1 200px; }
+}
+
+
+/* --- 720 px : téléphone ------------------------------------------------- */
+@media (max-width: 720px) {
+  .page-head { gap: var(--ek-sp-3); margin-bottom: var(--ek-sp-5); }
+  .page-head .actions { width: 100%; }
+
+  /* Barre d'onglets (site.html) : elle se REPLIE, elle ne déborde jamais.
+     Un onglet supplémentaire (Telegram) rentre donc sans réglage. */
+  .tabs {
+    gap: var(--ek-sp-2);
+    margin-bottom: var(--ek-sp-4);
+  }
+  .tabs .tab {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 9px 14px;
+    /* Le socle met les boutons en nowrap : un libellé long déborderait de la
+       page. Ici il a le droit de passer à la ligne. */
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+
+  /* Modale : elle occupe l'écran plutôt que de flotter dans un timbre-poste. */
+  .modal.modal-wide { max-width: 100%; }
+
+  /* Aperçus et médiathèque */
+  .preview-box { padding: var(--ek-sp-3) var(--ek-sp-4); }
+  .media-fields { grid-template-columns: 1fr; gap: var(--ek-sp-4); }
+  .media-preview { min-height: 96px; }
+
+  /* Barre d'enregistrement d'un bloc : les boutons prennent la largeur. */
+  .form-actions { justify-content: stretch; }
+  .form-actions > button,
+  .form-actions > .btn { flex: 1 1 160px; }
+
+  /* Les zones à conséquence perdent leur marge interne superflue. */
+  fieldset.zone-warn,
+  fieldset.zone-danger { padding-left: var(--ek-sp-4); padding-right: var(--ek-sp-4); }
+
+  /* Motif de rejet : sur une seule colonne, la borne de 260px n'a plus de sens. */
+  td.note-cell { max-width: 220px; }
+
+  /* Révélation de carte : le pied du panneau s'empile proprement. */
+  .secret-foot { align-items: stretch; }
+  .secret-foot .countdown { order: 2; }
+
+  /* § 10 pose `flex: 1 1 160px` sur les champs d'une ligne dépliée. Une fois
+     l'axe passé en colonne (voir .row du socle), cette base de 160px devient
+     une HAUTEUR imposée : chaque champ traînait 120px de vide sous lui. */
+  tr.row-editor .row > * { flex: 0 0 auto; min-width: 0; }
+}
+
+
+/* --- 420 px : petits téléphones (320 / 375 px) -------------------------- */
+@media (max-width: 420px) {
+  .tabs .tab { flex: 1 1 100%; }
+
+  .page-head .actions > button,
+  .page-head .actions > .btn { flex: 1 1 auto; }
+
+  /* L'en-tête de carte (titre + compteur) reste sur une ligne lisible. */
+  .card > .section-title:first-child { gap: var(--ek-sp-2); }
+
+  .media-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+
+  /* IBAN : 34 caractères en chasse fixe ne tiennent pas sur 320px de large. */
+  .iban-value { font-size: 0.85rem; letter-spacing: 0.04em; }
+  .secret-value { font-size: 0.95rem; }
+}
+
+
+/* --- Mouvement réduit --------------------------------------------------
+   Le socle neutralise déjà transitions et animations globalement ; on ajoute
+   ici ce qu'il ne couvre pas : le défilement programmé (scrollIntoView des
+   bandeaux de message) et le lissage du défilement des tableaux. */
+@media (prefers-reduced-motion: reduce) {
+  .table-scroll { scroll-behavior: auto; }
+  .upload-progress > i { transition: none; }
 }

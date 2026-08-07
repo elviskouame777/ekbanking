@@ -1,11 +1,28 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { requireAdmin } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
 import { getSiteSetting, SINGLETON_ID } from "../lib/siteConfig.js";
 import { storeUpload, deleteUploadFile, UploadError, MAX_UPLOAD_BYTES } from "../lib/uploads.js";
 import { SUPPORTED_IBAN_COUNTRIES } from "../lib/iban.js";
+import { encryptSecret, decryptSecret } from "../lib/crypto.js";
+import { TELEGRAM_EVENEMENTS, estEvenementConnu, testerTelegram } from "../lib/telegram.js";
+
+/**
+ * Ligne de configuration débarrassée du jeton Telegram.
+ *
+ * GET /settings renvoie la ligne SiteSetting ENTIÈRE au panneau d'administration :
+ * sans ce filtre, le jeton chiffré du bot partirait sur le réseau et finirait dans
+ * le cache du navigateur à chaque ouverture de l'écran « Site web ». Il ne sort
+ * d'ici par AUCUNE route — l'état du branchement se lit sur /telegram, qui n'en
+ * renvoie que les quatre derniers caractères.
+ */
+function sansJetonTelegram<T extends { telegramBotTokenEncrypted?: string | null }>(setting: T) {
+  const { telegramBotTokenEncrypted: _jeton, ...reste } = setting;
+  return reste;
+}
 
 /**
  * Devises proposées à l'admin. Ce sont des ÉTIQUETTES : EKBANKING ne convertit
@@ -100,7 +117,7 @@ export async function adminSiteRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAdmin);
 
   // ── Réglages généraux ──────────────────────────────────
-  app.get("/api/admin/site/settings", async () => getSiteSetting());
+  app.get("/api/admin/site/settings", async () => sansJetonTelegram(await getSiteSetting()));
 
   /** Référentiel pour les listes déroulantes de l'admin (devises + pays d'IBAN). */
   app.get("/api/admin/site/currencies", async () => ({
@@ -131,7 +148,7 @@ export async function adminSiteRoutes(app: FastifyInstance) {
       parsed.data.accountPrefix !== undefined && parsed.data.accountPrefix !== avant.accountPrefix;
 
     return {
-      ...updated,
+      ...sansJetonTelegram(updated),
       ...(prefixeChange
         ? {
             message:
@@ -141,6 +158,207 @@ export async function adminSiteRoutes(app: FastifyInstance) {
             accountPrefixApplique: "COMPTES_FUTURS_UNIQUEMENT",
           }
         : {}),
+    };
+  });
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     NOTIFICATIONS TELEGRAM
+
+     Le jeton du bot ne ressort JAMAIS d'ici : ni en clair, ni chiffré. L'écran
+     d'administration n'a besoin que de savoir s'il est branché, et de reconnaître
+     lequel — d'où les quatre derniers caractères, et rien de plus.
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  const telegramSchema = z.object({
+    /// Chaîne vide = « effacer le jeton » (débranchement volontaire).
+    botToken: z.string().trim().max(200).optional(),
+    chatId: z.string().trim().max(120).optional(),
+    enabled: z.boolean().optional(),
+    events: z.record(z.boolean()).optional(),
+  });
+
+  const testSchema = z.object({
+    botToken: z.string().trim().max(200).optional(),
+    chatId: z.string().trim().max(120).optional(),
+  });
+
+  const AVERTISSEMENT_TELEGRAM =
+    "Les messages contiennent des données de vos clients (noms, montants) et transitent par " +
+    "les serveurs de Telegram, hors de l'infrastructure de la banque. N'activez cette fonction " +
+    "que si vous acceptez cette sortie de données.";
+
+  /** Les quatre derniers caractères du jeton, pour le reconnaître sans le révéler. */
+  function apercuJeton(chiffre: string | null): string | null {
+    const clair = decryptSecret(chiffre);
+    if (!clair) return null;
+    return clair.length <= 4 ? "••••" : `••••${clair.slice(-4)}`;
+  }
+
+  /** État complet des interrupteurs : le catalogue, résolu avec les choix de l'admin. */
+  function etatEvenements(brut: unknown) {
+    const choix: Record<string, boolean> =
+      brut && typeof brut === "object" && !Array.isArray(brut)
+        ? (brut as Record<string, boolean>)
+        : {};
+    return TELEGRAM_EVENEMENTS.map((e) => ({
+      cle: e.cle,
+      libelle: e.libelle,
+      emoji: e.emoji,
+      // Absent = actif : ajouter un événement au catalogue l'active d'office.
+      actif: choix[e.cle] !== false,
+    }));
+  }
+
+  app.get("/api/admin/site/telegram", async () => {
+    const setting = await getSiteSetting();
+    const jetonPresent = Boolean(decryptSecret(setting.telegramBotTokenEncrypted));
+    return {
+      enabled: setting.telegramEnabled,
+      chatId: setting.telegramChatId,
+      /// « configuré » : un jeton est enregistré ET déchiffrable avec la clé actuelle.
+      configure: jetonPresent,
+      jetonEnregistre: jetonPresent,
+      apercuJeton: apercuJeton(setting.telegramBotTokenEncrypted),
+      /// Un jeton illisible (clé de chiffrement changée) doit se voir : sinon
+      /// l'admin croit la fonction branchée alors que rien ne partira jamais.
+      jetonIllisible: Boolean(setting.telegramBotTokenEncrypted) && !jetonPresent,
+      evenements: etatEvenements(setting.telegramEvents),
+      avertissement: AVERTISSEMENT_TELEGRAM,
+    };
+  });
+
+  app.put("/api/admin/site/telegram", async (request, reply) => {
+    const parsed = telegramSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const { botToken, chatId, enabled, events } = parsed.data;
+
+    const avant = await getSiteSetting();
+    // Forme « unchecked » : on pose updatedById directement, comme le fait déjà
+    // la mise à jour des réglages généraux.
+    const data: Prisma.SiteSettingUncheckedUpdateInput = {};
+    const champs: string[] = [];
+
+    if (botToken !== undefined) {
+      champs.push("botToken");
+      if (botToken === "") {
+        data.telegramBotTokenEncrypted = null;
+      } else {
+        // Un jeton de bot a toujours la forme <identifiant>:<clé>. Refuser tout de
+        // suite évite le grand classique : coller l'identifiant de conversation ici.
+        if (!botToken.includes(":")) {
+          return reply.code(400).send({
+            error:
+              "Ce jeton n'a pas la forme attendue. Un jeton de bot ressemble à " +
+              "« 123456789:AAF... » : il contient toujours un deux-points. " +
+              "L'identifiant de conversation, lui, se saisit dans le champ du dessous.",
+          });
+        }
+        data.telegramBotTokenEncrypted = encryptSecret(botToken);
+      }
+    }
+
+    if (chatId !== undefined) {
+      champs.push("chatId");
+      data.telegramChatId = chatId === "" ? null : chatId;
+    }
+
+    if (events !== undefined) {
+      champs.push("events");
+      // On ne conserve que les clés du catalogue : une entrée inventée par un
+      // appelant ne doit pas s'installer durablement dans la configuration.
+      const propre: Record<string, boolean> = {};
+      for (const [cle, valeur] of Object.entries(events)) {
+        if (estEvenementConnu(cle)) propre[cle] = valeur;
+      }
+      data.telegramEvents = propre;
+    }
+
+    if (enabled !== undefined) {
+      champs.push("enabled");
+      // Activer sans jeton ni destination donnerait un interrupteur « allumé »
+      // qui n'envoie rien : on le dit plutôt que de le laisser croire.
+      if (enabled) {
+        const jetonFinal =
+          botToken !== undefined
+            ? botToken
+            : decryptSecret(avant.telegramBotTokenEncrypted) ?? "";
+        const destinationFinale = chatId !== undefined ? chatId : avant.telegramChatId ?? "";
+        if (!jetonFinal || !destinationFinale) {
+          return reply.code(400).send({
+            error:
+              "Impossible d'activer les notifications : il manque " +
+              (!jetonFinal ? "le jeton du bot" : "") +
+              (!jetonFinal && !destinationFinale ? " et " : "") +
+              (!destinationFinale ? "l'identifiant de conversation" : "") +
+              ". Renseignez-les d'abord, puis activez.",
+          });
+        }
+      }
+      data.telegramEnabled = enabled;
+    }
+
+    if (champs.length === 0) {
+      return reply.code(400).send({ error: "Aucune modification fournie." });
+    }
+
+    const updated = await prisma.siteSetting.update({
+      where: { id: SINGLETON_ID },
+      data: { ...data, updatedById: request.auth!.sub },
+    });
+
+    // Le meta d'audit porte les CHAMPS touchés, jamais la valeur du jeton.
+    await logAdminAction(request.auth!.sub, "UPDATE_TELEGRAM_SETTINGS", "SiteSetting", SINGLETON_ID, {
+      champs,
+      jetonRemplace: botToken !== undefined && botToken !== "",
+      jetonEfface: botToken === "",
+      actif: updated.telegramEnabled,
+    });
+
+    return {
+      message: updated.telegramEnabled
+        ? "Configuration Telegram enregistrée. Les alertes sont actives."
+        : "Configuration Telegram enregistrée. Les alertes restent désactivées.",
+      enabled: updated.telegramEnabled,
+      chatId: updated.telegramChatId,
+      configure: Boolean(decryptSecret(updated.telegramBotTokenEncrypted)),
+      apercuJeton: apercuJeton(updated.telegramBotTokenEncrypted),
+      evenements: etatEvenements(updated.telegramEvents),
+      avertissement: AVERTISSEMENT_TELEGRAM,
+    };
+  });
+
+  /**
+   * Message d'essai. Répond TOUJOURS en 200 avec le résultat réel : l'erreur de
+   * Telegram (« chat not found », « Unauthorized ») est l'information utile, elle
+   * ne doit pas être remplacée par un code d'erreur HTTP générique.
+   */
+  app.post("/api/admin/site/telegram/test", async (request, reply) => {
+    const parsed = testSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const setting = await getSiteSetting();
+    // On teste ce qui est enregistré, sauf si l'admin fournit des valeurs à
+    // l'essai (pour vérifier un jeton AVANT de l'enregistrer).
+    const jeton = parsed.data.botToken || decryptSecret(setting.telegramBotTokenEncrypted) || "";
+    const destination = parsed.data.chatId || setting.telegramChatId || "";
+    const marque = `${setting.brandPrefix}${setting.brandSuffix}`.trim() || "EKBANKING";
+
+    const resultat = await testerTelegram(jeton, destination, marque);
+
+    await logAdminAction(request.auth!.sub, "TEST_TELEGRAM", "SiteSetting", SINGLETON_ID, {
+      reussi: resultat.ok,
+      // La description vient de Telegram et ne contient pas le jeton (testerTelegram
+      // masque de toute façon toute forme de jeton avant de la renvoyer).
+      detail: resultat.description ?? null,
+    });
+
+    return {
+      ok: resultat.ok,
+      message: resultat.ok
+        ? "Message d'essai envoyé. S'il n'apparaît pas dans la conversation, l'identifiant ne correspond pas à celle-ci."
+        : "Telegram a refusé l'envoi.",
+      description: resultat.description ?? null,
+      status: resultat.status ?? null,
     };
   });
 

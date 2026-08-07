@@ -86,6 +86,17 @@
     function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); }
     function txt(s) { return document.createTextNode(s); }
 
+    /* Conteneur de défilement horizontal d'un tableau, focalisable au clavier
+       (WCAG 2.1.1). C'est LA stratégie unique du back-office : le tableau reste
+       un vrai tableau et défile dans sa propre boîte, jamais dans la page — et
+       jamais la carte entière, qui emporterait titre, IBAN et formulaires avec
+       elle. Un tableau = un conteneur = un seul arrêt de tabulation. */
+    function scroller(table, label) {
+      return el("div", {
+        class: "table-scroll", tabindex: "0", role: "region", "aria-label": label
+      }, [table]);
+    }
+
     /* api() perd le détail zod des erreurs de validation : on remet une phrase
        française lisible plutôt qu'un « [object Object] ». */
     function errText(err) {
@@ -599,7 +610,7 @@
         ]));
       });
 
-      wrap.appendChild(el("table", {}, [
+      wrap.appendChild(scroller(el("table", {}, [
         el("thead", {}, [el("tr", {}, [
           el("th", { text: "Numéro" }),
           el("th", { text: "Expiration" }),
@@ -607,7 +618,7 @@
           el("th", { class: "col-actions" }, [el("span", { class: "visually-hidden", text: "Actions" })])
         ])]),
         tbody
-      ]));
+      ]), "Cartes du compte " + account.accountNumber));
       return wrap;
     }
 
@@ -756,7 +767,7 @@
         ]));
       });
 
-      wrap.appendChild(el("table", {}, [
+      wrap.appendChild(scroller(el("table", {}, [
         el("thead", {}, [el("tr", {}, [
           el("th", { text: "Date" }),
           el("th", { text: "Type" }),
@@ -766,7 +777,7 @@
           el("th", { class: "col-actions" }, [el("span", { class: "visually-hidden", text: "Actions" })])
         ])]),
         tbody
-      ]));
+      ]), "Historique du compte " + account.accountNumber));
       return wrap;
     }
 
@@ -788,7 +799,11 @@
           .catch(function (e) { flash(errText(e), "error"); });
       });
 
-      var card = el("div", { class: "card", tabindex: "0", role: "region", "aria-label": "Compte " + account.accountNumber }, [
+      /* La carte n'est plus focalisable : ce sont ses DEUX tableaux (cartes et
+         historique) qui portent chacun leur propre conteneur de défilement.
+         Faire défiler la carte entière déplaçait aussi le titre, l'IBAN, la
+         devise et le formulaire d'ajustement — illisible au doigt. */
+      var card = el("div", { class: "card", role: "group", "aria-label": "Compte " + account.accountNumber }, [
         el("div", {
           style: "display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--ek-sp-4);padding-bottom:var(--ek-sp-4);border-bottom:1px solid var(--ek-line);"
         }, [
@@ -924,7 +939,8 @@
         ]));
         var body = el("tbody");
         list.forEach(function (b) { body.appendChild(beneficiaryRow(b)); });
-        host.appendChild(el("table", {}, [el("thead", {}, [head]), body]));
+        host.appendChild(scroller(el("table", {}, [el("thead", {}, [head]), body]),
+          "Carnet de bénéficiaires du client"));
       }).catch(function (e) {
         clear(host);
         host.appendChild(el("div", { class: "empty", text: "Carnet indisponible. " + errText(e) }));

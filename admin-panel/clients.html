@@ -33,7 +33,10 @@
       </div>
     </div>
 
-    <div id="clients" class="card" tabindex="0" role="region" aria-label="Liste des clients"></div>
+    <!-- Le défilement horizontal (et l'arrêt de tabulation qui va avec) est
+         porté par le .table-scroll posé AUTOUR du tableau, jamais par la carte :
+         même règle sur les 5 tableaux du back-office. -->
+    <div id="clients" class="card"></div>
   </div>
 
   <script src="app.js"></script>
@@ -156,6 +159,7 @@
       const users = await api(`/api/admin/users${status ? "?status=" + encodeURIComponent(status) : ""}`);
       if (!users.length) { el.innerHTML = `<div class="empty">Aucun client ne correspond à ce filtre.</div>`; return; }
       el.innerHTML = `
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Liste des clients">
         <table>
           <thead><tr><th>Client</th><th>Email</th><th>Comptes</th><th>Statut</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
           <tbody>${users.map(u => `
@@ -173,7 +177,8 @@
               </td>
             </tr>`).join("")}
           </tbody>
-        </table>`;
+        </table>
+        </div>`;
       el.querySelectorAll("[data-verif-link]").forEach(btn => btn.addEventListener("click", () => {
         demanderLienVerification(btn.dataset.verifLink, btn.dataset.nom);
       }));

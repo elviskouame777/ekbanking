@@ -31,7 +31,7 @@
     5. Boutons            12. Vitrine
     6. Formulaires        13. Variante admin
     7. Cartes             14. Accessibilité & préférences système
-                          15. Responsive
+                          15. Responsive  ·  15 bis. Cibles tactiles
                           16. Impression
                           17. Utilitaires optionnels
    ========================================================================== */
@@ -171,7 +171,13 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+/* scroll-behavior est posé ICI et non sur `body` : c'est l'élément de
+   défilement du document. Il est neutralisé au § 14 sous
+   prefers-reduced-motion (scroll-behavior: auto !important). */
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
 
 body {
   margin: 0;
@@ -182,6 +188,11 @@ body {
   font-size: var(--ek-fs-base);
   font-weight: 400;
   line-height: var(--ek-lh);
+  /* Un IBAN, un email ou un numéro de compte sont des chaînes SANS espace :
+     sur un écran de 320 px ils élargiraient la page entière. On autorise la
+     coupure en dernier recours — `white-space: nowrap` continue de primer
+     là où une valeur ne doit surtout pas être coupée (montants, badges). */
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -398,6 +409,11 @@ body > header nav {
 .nav a,
 body > header nav a {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  /* 44 px de haut : c'est la cible tactile minimale. Le padding vertical
+     seul donnait 34 px — un doigt rate une cible de cette hauteur. */
+  min-height: 44px;
   padding: 8px 0;
   color: var(--ek-ink-soft);
   font-size: var(--ek-fs-xs);
@@ -742,6 +758,10 @@ legend {
      La <table> conserve ainsi son modèle de mise en page natif. */
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  /* Arrivé au bout du tableau, le geste ne doit PAS se propager au document :
+     sans cela, un balayage horizontal dans le relevé fait reculer d'un cran
+     dans l'historique du navigateur sur iOS et Chrome Android. */
+  overscroll-behavior-x: contain;
 }
 /* Carte porteuse d'un tableau large : elle défile horizontalement, donc elle
    doit être atteignable au CLAVIER (WCAG 2.1.1). Le markup lui pose
@@ -954,9 +974,13 @@ h1 .badge, h2 .badge, h3 .badge { font-size: var(--ek-fs-xs); }
    10. KPI (back-office) — .kpi-grid > .kpi > .value + .label
    ========================================================================== */
 
+/* minmax(min(200px, 100%), 1fr) et non minmax(200px, 1fr) : le plancher de
+   200px est un MINIMUM DUR qui, dans un conteneur plus étroit, force une piste
+   plus large que la grille et fait déborder la PAGE. Le min(…, 100%) rend ce
+   plancher fluide. Même correctif partout où un auto-fit/auto-fill est posé. */
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: var(--ek-sp-4);
   margin-bottom: var(--ek-sp-6);
 }
@@ -1074,7 +1098,7 @@ h1 .badge, h2 .badge, h3 .badge { font-size: var(--ek-fs-xs); }
    max(6vw, calc(...)) donne le plein-bleed avec une gouttière minimale. */
 .features {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: var(--ek-sp-5);
   padding: clamp(40px, 7vh, 72px)
            max(6vw, calc((100% - var(--ek-container)) / 2));
@@ -1249,11 +1273,11 @@ body.admin .auth-container { border-top-color: var(--ek-green); }
     position: static;
     align-items: flex-start;
     gap: var(--ek-sp-3);
-    padding: 14px 16px;
+    padding: 14px clamp(12px, 4vw, 16px);
   }
-  .nav, body > header nav { width: 100%; gap: 14px 18px; padding-top: 4px; }
+  .nav, body > header nav { width: 100%; gap: 8px 16px; padding-top: 2px; }
 
-  .container { padding: var(--ek-sp-5) 16px var(--ek-sp-7); }
+  .container { padding: var(--ek-sp-5) clamp(12px, 4vw, 16px) var(--ek-sp-7); }
 
   /* Empilement. Le !important neutralise l'align-items:flex-end posé EN LIGNE
      sur le formulaire d'ajustement, qui plaquerait les champs à droite. */
@@ -1262,7 +1286,17 @@ body.admin .auth-container { border-top-color: var(--ek-green); }
     gap: var(--ek-sp-4);
     align-items: stretch !important;
   }
-  .row > * { width: 100%; min-width: 0; }
+  /* `flex: 0 0 auto` est INDISPENSABLE : le `flex: 1 1 220px` du mode deux
+     colonnes garde sa base de 220px une fois l'axe passé en vertical, où
+     elle devient une HAUTEUR imposée — chaque champ traînait alors un vide
+     de 150px sous lui. La base repasse donc au contenu. */
+  .row > * { width: 100%; min-width: 0; flex: 0 0 auto; }
+  /* Même correctif pour la carte d'authentification, dont le sélecteur
+     `.auth-container .row > *` (§3) est PLUS spécifique que `.row > *` :
+     une requête média n'ajoute aucune spécificité, la règle ci-dessus ne
+     l'atteignait donc pas et la paire Prénom / Nom traînait 130px de vide
+     sous chaque champ. */
+  .auth-container .row > * { flex: 0 0 auto; min-width: 0; }
 
   /* Une tuile KPI porte grid-column:span 2 EN LIGNE : sur une grille à une
      colonne elle créerait une 2e colonne implicite et ferait déborder la page. */
@@ -1286,10 +1320,103 @@ body.admin .auth-container { border-top-color: var(--ek-green); }
   .hero .btn { width: 100%; }
 }
 
+/* --- REPLI DE LA BARRE DE NAVIGATION -------------------------------------
+   Sous 520px, les sept entrées (quatre libellés + cloche + profil + sortie)
+   demandaient TROIS lignes et écrasaient l'en-tête. On bascule en « icônes
+   seules » : chaque entrée devient un rond de 44px.
+
+   Le libellé N'EST PAS retiré du DOM — seul son rendu visuel disparaît
+   (font-size:0). Le nom accessible du lien reste donc « Virements », lu tel
+   quel par un lecteur d'écran. C'est le seul moyen ici : le balisage de la
+   nav est construit par app.js, hors du périmètre de ce fichier, et aucun
+   aria-label ne peut y être ajouté depuis le CSS.
+   Conséquence : l'icône, dimensionnée en `em` par icons.js, serait réduite
+   à néant par le font-size:0 — sa taille est donc reprise en dur ci-dessous. */
+@media (max-width: 520px) {
+  /* space-between : la rangée d'icônes occupe toute la largeur disponible.
+     Sous ~340px, sept ronds de 44px (308px) ne tiennent plus dans les 288px
+     utiles d'un écran de 320px : la barre passe alors sur DEUX lignes — le
+     repli prévu — plutôt que de rogner la cible tactile sous son plancher. */
+  .nav, body > header nav { gap: 6px; justify-content: space-between; }
+
+  /* `:has(.ek-icon)` est la CONDITION DE SÛRETÉ de tout ce repli : on
+     n'efface le libellé que si l'icône est réellement là. Si icons.js n'a pas
+     pu être chargé, ou si le navigateur ne gère pas :has(), la liste de
+     sélecteurs est invalidée et les libellés restent affichés — la barre
+     repasse simplement sur deux lignes. Jamais de lien vide et muet.
+     Ce bloc est donc ISOLÉ : aucune règle sans :has() ne doit s'y trouver. */
+  .nav a:has(.ek-icon),
+  body > header nav a:has(.ek-icon) {
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    /* Le texte reste dans le DOM : le nom accessible du lien (« Virements »)
+       est intact pour un lecteur d'écran, seul son rendu visuel disparaît. */
+    font-size: 0;
+    letter-spacing: normal;
+    gap: 0;
+    border-radius: 999px;
+  }
+  /* icons.js dimensionne les SVG en `em` : sans reprise en dur, le font-size:0
+     ci-dessus les réduirait à néant. */
+  .nav a:has(.ek-icon) .ek-icon,
+  body > header nav a:has(.ek-icon) .ek-icon { width: 22px; height: 22px; }
+  /* Le filet d'état ne court plus sous un libellé : on le ramène au rond. */
+  .nav a:has(.ek-icon)::after,
+  body > header nav a:has(.ek-icon)::after { left: 9px; right: 9px; bottom: 3px; }
+}
+
+/* Le nom de l'utilisateur (span à style en ligne posé par renderNav côté
+   admin) n'a plus sa place dans une rangée d'icônes. Hors du bloc :has()
+   ci-dessus, qui doit rester isolé. */
+@media (max-width: 520px) {
+  .nav span, body > header nav span { display: none; }
+}
+
 @media (max-width: 420px) {
   .balance-card .amount { font-size: 1.75rem; }
-  button, .btn { padding: 10px 20px; }
+  button, .btn { padding: 10px 18px; }
   td button, td .btn { padding: 6px 13px; }
+}
+
+/* ==========================================================================
+   15 bis. CIBLES TACTILES
+   Sur un écran tactile, tout ce qui se clique fait au moins 44×44 px.
+   Volontairement borné à `pointer: coarse` : à la souris, ces hauteurs
+   alourdiraient inutilement les barres d'actions denses des tableaux.
+   ========================================================================== */
+
+@media (pointer: coarse) {
+  button,
+  .btn,
+  input[type="submit"],
+  input[type="button"] { min-height: 44px; }
+
+  /* Boutons de cellule et de barre d'actions : le padding reste serré, seule
+     la hauteur de la cible remonte au plancher. */
+  td button, td .btn,
+  .actions button, .actions .btn { min-height: 44px; }
+
+  .icon-btn { width: 44px; height: 44px; }
+
+  /* Champs de saisie : sous 44px, viser un champ au doigt devient hasardeux
+     — et sous 16px de corps, iOS zoome de force à la mise au point, ce qui
+     décale toute la page. `max()` garde la valeur du système si elle grandit.
+     Les cases et radios gardent leur boîte de 17px : c'est leur LABEL, posé
+     en block sur toute la largeur, qui sert de cible. */
+  input, select, textarea { min-height: 44px; font-size: max(16px, var(--ek-fs-base)); }
+  input[type="checkbox"], input[type="radio"] { min-height: 0; }
+
+  /* Lien-logotype : c'est une cible cliquable comme une autre. */
+  .brand { padding-block: 8px; }
+
+  /* Lien EN LIGNE dans une phrase (« Ajoutez d'abord un bénéficiaire »).
+     WCAG 2.5.8 l'exempte du gabarit minimal — mais c'est parfois la seule
+     issue de la page. Un padding vertical sur un élément en ligne agrandit la
+     zone de test de pointage SANS déplacer une seule ligne de texte : la
+     mise en page reste identique, la cible passe d'environ 18px à 30px. */
+  .hint a, .empty a, .form-note a { padding-block: 6px; }
 }
 
 
@@ -1351,8 +1478,19 @@ button.link:hover,
 /* Cellule numérique : montants alignés à droite, chasse fixe */
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
-/* Conteneur de défilement pour un tableau posé HORS d'une .card */
-.table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+/* Conteneur de défilement pour un tableau posé HORS d'une .card.
+   Comme .card, il doit porter tabindex="0" + role="region" + aria-label
+   dans le markup dès qu'il défile réellement. */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.table-wrap:focus-visible {
+  outline: 3px solid var(--ek-focus);
+  outline-offset: 2px;
+}
 
 /* ─────────────────────────────────────────────────────────────
    ICÔNES (shared/icons.js)
@@ -1369,19 +1507,22 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   align-items: center;
   gap: 0.5em;
 }
-/* Icône SEULE (nav profil, déconnexion, cloche) : cible tactile confortable */
+/* Icône SEULE (nav profil, déconnexion, cloche) : cible tactile confortable.
+   44 px est le plancher — en dessous, un doigt rate la cible. */
 .icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  flex: none;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 999px;
   background: transparent;
   border: 1px solid transparent;
   color: inherit;
   cursor: pointer;
+  transition: background-color var(--ek-t-fast);
 }
 .icon-btn:hover { background: rgba(33, 58, 56, 0.07); }
 body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
@@ -1391,8 +1532,8 @@ body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
 .icon-btn { position: relative; }
 .badge-count {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: 4px;
+  right: 3px;
   min-width: 17px;
   height: 17px;
   padding: 0 4px;

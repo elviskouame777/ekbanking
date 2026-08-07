@@ -13,6 +13,15 @@ import {
   InsufficientFundsError,
 } from "../lib/ledger.js";
 import {
+  notifierTelegram,
+  nomClient,
+  nomAdmin,
+  titulaireDuCompte,
+  ibanMasque,
+  montantLisible,
+  compteMasque,
+} from "../lib/telegram.js";
+import {
   storePrivateDocument,
   readPrivateDocument,
   deletePrivateDocument,
@@ -169,6 +178,47 @@ export function incomingTransferView(transfer: Transfer) {
   };
 }
 
+/**
+ * Alerte Telegram d'un virement demandé. Déclenchée SANS attente : la réponse
+ * au client part immédiatement, que Telegram réponde ou non.
+ * L'IBAN du bénéficiaire n'y figure que masqué (quatre derniers caractères).
+ */
+function alerterVirementCree(userId: string, transfer: Transfer, compteSource: string) {
+  notifierTelegram("virement_cree", "Nouveau virement demandé", async () => [
+    { label: "Client", valeur: await nomClient(userId) },
+    { label: "Montant", valeur: montantLisible(transfer.amount, transfer.currency) },
+    { label: "Type", valeur: transfer.kind === "INTERNAL" ? "interne" : "externe" },
+    { label: "Bénéficiaire", valeur: transfer.beneficiaryName },
+    { label: "IBAN", valeur: ibanMasque(transfer.beneficiaryIban) },
+    { label: "Compte débité", valeur: compteMasque(compteSource) },
+    { label: "Motif", valeur: transfer.note },
+    "À valider dans Admin → Virements.",
+  ]);
+}
+
+/**
+ * Alerte Telegram d'une décision sur un virement (admin ou client).
+ * `qui` est résolu paresseusement : aucune lecture supplémentaire n'a lieu sur
+ * le chemin critique de la décision.
+ */
+function alerterDecisionVirement(
+  titre: string,
+  transfer: Transfer,
+  qui: () => Promise<string>,
+  complements: LigneDecision[] = []
+) {
+  notifierTelegram("virement_decision", titre, async () => [
+    { label: "Décidé par", valeur: await qui() },
+    { label: "Client", valeur: (await titulaireDuCompte(transfer.fromAccountId)).nom },
+    { label: "Montant", valeur: montantLisible(transfer.amount, transfer.currency) },
+    { label: "Bénéficiaire", valeur: transfer.beneficiaryName },
+    { label: "Type", valeur: transfer.kind === "INTERNAL" ? "interne" : "externe" },
+    ...complements,
+  ]);
+}
+
+type LigneDecision = string | { label: string; valeur: unknown };
+
 /** En-têtes de téléchargement d'un justificatif (jamais rendu inline). */
 function sendDocument(reply: FastifyReply, transfer: Transfer, buffer: Buffer) {
   const original = transfer.documentOriginalName ?? "justificatif";
@@ -319,6 +369,18 @@ async function clientTransferRoutes(app: FastifyInstance) {
       },
     });
 
+    // Alerte à l'exploitant. L'IBAN n'y figure QUE par ses quatre derniers
+    // caractères : une coordonnée bancaire complète ne sort pas de la banque.
+    notifierTelegram("beneficiaire_ajoute", "Bénéficiaire ajouté à un carnet", async () => [
+      { label: "Client", valeur: await nomClient(userId) },
+      { label: "Bénéficiaire", valeur: beneficiary.label },
+      { label: "Type", valeur: beneficiary.kind === "INTERNAL" ? "interne" : "externe" },
+      { label: "Compte EKBANKING", valeur: compteMasque(beneficiary.accountNumber) },
+      { label: "IBAN", valeur: ibanMasque(beneficiary.iban) },
+      { label: "Banque", valeur: beneficiary.bankName },
+      { label: "Utilisable le", valeur: beneficiary.usableAt.toLocaleString("fr-FR") },
+    ]);
+
     return reply.code(201).send({
       ...beneficiaryView(beneficiary, now),
       message:
@@ -439,6 +501,7 @@ async function clientTransferRoutes(app: FastifyInstance) {
           progress: 10,
         },
       });
+      alerterVirementCree(userId, transfer, fromAccount.accountNumber);
       return reply.code(201).send(clientTransferView(transfer));
     }
 
@@ -456,6 +519,7 @@ async function clientTransferRoutes(app: FastifyInstance) {
         progress: 10,
       },
     });
+    alerterVirementCree(userId, transfer, fromAccount.accountNumber);
     return reply.code(201).send(clientTransferView(transfer));
   });
 
@@ -602,6 +666,12 @@ async function clientTransferRoutes(app: FastifyInstance) {
     }
 
     const updated = await prisma.transfer.findUniqueOrThrow({ where: { id } });
+    alerterDecisionVirement(
+      "Virement annulé par le client",
+      updated,
+      () => nomClient(request.auth!.sub),
+      [{ label: "Avancement au moment de l'annulation", valeur: `${updated.progress} %` }]
+    );
     return reply.send({
       message: "Virement annulé.",
       transfer: clientTransferView(updated),
@@ -686,6 +756,9 @@ async function adminTransferRoutes(app: FastifyInstance) {
         de: transfer.progress,
         vers: target,
       });
+      alerterDecisionVirement("Étape de validation franchie", updated, () => nomAdmin(request.auth!.sub), [
+        { label: "Avancement", valeur: `${transfer.progress} % → ${target} %` },
+      ]);
       return reply.send({ message: `Étape validée : ${target} %`, transfer: updated });
     }
 
@@ -760,6 +833,9 @@ async function adminTransferRoutes(app: FastifyInstance) {
       montant: transfer.amount.toString(),
       devise: transfer.currency,
     });
+    alerterDecisionVirement("Virement EXÉCUTÉ (100 %)", completed, () => nomAdmin(request.auth!.sub), [
+      "L'argent a été débité : cette opération est définitive.",
+    ]);
     return reply.send({ message: "Virement exécuté (100 %).", transfer: completed });
   });
 
@@ -912,6 +988,9 @@ async function adminTransferRoutes(app: FastifyInstance) {
     await logAdminAction(request.auth!.sub, "HOLD_TRANSFER", "Transfer", id, {
       reason: parsed.data.reason,
     });
+    alerterDecisionVirement("Virement mis en attente", updated, () => nomAdmin(request.auth!.sub), [
+      { label: "Motif communiqué au client", valeur: parsed.data.reason },
+    ]);
     return reply.send({ message: "Virement mis en attente.", transfer: updated });
   });
 
@@ -947,6 +1026,9 @@ async function adminTransferRoutes(app: FastifyInstance) {
     await logAdminAction(request.auth!.sub, "REJECT_TRANSFER", "Transfer", id, {
       reason: parsed.data.reason,
     });
+    alerterDecisionVirement("Virement REJETÉ", updated, () => nomAdmin(request.auth!.sub), [
+      { label: "Motif communiqué au client", valeur: parsed.data.reason },
+    ]);
     return reply.send({ message: "Virement rejeté", transfer: updated });
   });
 
@@ -977,6 +1059,9 @@ async function adminTransferRoutes(app: FastifyInstance) {
     await logAdminAction(request.auth!.sub, "CANCEL_TRANSFER", "Transfer", id, {
       reason: parsed.data.reason,
     });
+    alerterDecisionVirement("Virement annulé par un administrateur", updated, () => nomAdmin(request.auth!.sub), [
+      { label: "Motif", valeur: parsed.data.reason },
+    ]);
     return reply.send({ message: "Virement annulé.", transfer: updated });
   });
 
@@ -1015,6 +1100,12 @@ async function adminTransferRoutes(app: FastifyInstance) {
       data: { status: "ACTIVE", approvedAt: new Date(), approvedById: request.auth!.sub },
     });
     await logAdminAction(request.auth!.sub, "APPROVE_BENEFICIARY", "Beneficiary", id);
+    notifierTelegram("beneficiaire_ajoute", "Bénéficiaire débloqué par un administrateur", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: await nomClient(updated.userId) },
+      { label: "Bénéficiaire", valeur: updated.label },
+      "Le gel de 24 h est levé : il est utilisable immédiatement.",
+    ]);
     return reply.send({
       message: "Bénéficiaire débloqué : il est utilisable immédiatement.",
       beneficiary: beneficiaryView(updated),
@@ -1031,6 +1122,12 @@ async function adminTransferRoutes(app: FastifyInstance) {
 
     const updated = await prisma.beneficiary.update({ where: { id }, data: { status: "BLOCKED" } });
     await logAdminAction(request.auth!.sub, "BLOCK_BENEFICIARY", "Beneficiary", id);
+    notifierTelegram("beneficiaire_ajoute", "Bénéficiaire bloqué par un administrateur", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: await nomClient(updated.userId) },
+      { label: "Bénéficiaire", valeur: updated.label },
+      "Plus aucun virement ne peut le viser.",
+    ]);
     return reply.send({
       message: "Bénéficiaire bloqué : plus aucun virement ne peut le viser.",
       beneficiary: beneficiaryView(updated),

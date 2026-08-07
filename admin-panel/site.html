@@ -34,6 +34,7 @@
       <button type="button" class="tab" role="tab" id="tab-hero" aria-controls="panel-hero" aria-selected="false" tabindex="-1" data-tab="hero">Accueil &amp; diapositives</button>
       <button type="button" class="tab" role="tab" id="tab-images" aria-controls="panel-images" aria-selected="false" tabindex="-1" data-tab="images">Images des sections</button>
       <button type="button" class="tab" role="tab" id="tab-footer" aria-controls="panel-footer" aria-selected="false" tabindex="-1" data-tab="footer">Pied de page &amp; mentions</button>
+      <button type="button" class="tab" role="tab" id="tab-telegram" aria-controls="panel-telegram" aria-selected="false" tabindex="-1" data-tab="telegram">Notifications Telegram</button>
     </div>
 
     <!-- ================= A. IDENTITÉ ================= -->
@@ -244,6 +245,110 @@
         </div>
       </form>
     </section>
+
+    <!-- ================= E. NOTIFICATIONS TELEGRAM ================= -->
+    <section class="tab-panel" id="panel-telegram" role="tabpanel" aria-labelledby="tab-telegram" tabindex="0" hidden>
+      <form class="card" id="telegram-form">
+        <div class="section-title">
+          <h2>Notifications Telegram</h2>
+          <span class="badge" id="telegram-status">—</span>
+        </div>
+
+        <p class="hint" style="margin-top:0;">
+          Recevez un message sur Telegram à chaque événement notable de la banque : connexion d'un
+          client, virement demandé, décision d'un administrateur, carte, ouverture de compte.
+        </p>
+
+        <p class="zone-note">
+          <strong>Ces messages sortent de la banque.</strong> Ils contiennent des données de vos
+          clients — nom, montant d'un virement, numéro de compte — et transitent par les serveurs de
+          Telegram, hors de votre infrastructure. Ni mot de passe, ni numéro de carte, ni IBAN
+          complet, ni code de validation n'y figurent jamais. N'activez cette fonction que si vous
+          acceptez cette sortie de données.
+        </p>
+
+        <label for="telegram-token">Jeton du bot</label>
+        <!-- Pas de .row ici : cette classe impose flex:1 1 220px à CHAQUE enfant,
+             ce qui étirerait le bouton « Afficher » sur la moitié de la ligne. -->
+        <div style="display:flex;gap:var(--ek-sp-3);align-items:center;flex-wrap:wrap;">
+          <input type="password" id="telegram-token" autocomplete="off" spellcheck="false"
+                 maxlength="200" placeholder="123456789:AAF..." aria-describedby="telegram-token-hint"
+                 style="flex:1 1 240px;min-width:0;" />
+          <button type="button" class="secondary" id="telegram-reveal" aria-pressed="false"
+                  style="flex:0 0 auto;">Afficher</button>
+        </div>
+        <p class="hint" id="telegram-token-hint">
+          Laissez ce champ <strong>vide</strong> pour conserver le jeton déjà enregistré : il n'est
+          jamais réaffiché, même à vous. Saisir une valeur le remplace.
+        </p>
+
+        <label for="telegram-chat">Identifiant de la conversation</label>
+        <input type="text" id="telegram-chat" autocomplete="off" spellcheck="false"
+               maxlength="120" placeholder="123456789 ou @moncanal" aria-describedby="telegram-chat-hint" />
+        <p class="hint" id="telegram-chat-hint">
+          Destination des messages : votre conversation privée avec le bot, un groupe, ou un canal.
+        </p>
+
+        <div style="display:flex;align-items:center;gap:10px;margin:var(--ek-sp-4) 0 0;">
+          <input type="checkbox" id="telegram-enabled" style="flex:0 0 auto;" />
+          <label for="telegram-enabled" style="margin:0;">Envoyer les notifications Telegram</label>
+        </div>
+        <p class="hint">
+          Décoché, rien n'est envoyé : la configuration reste enregistrée, prête à être rallumée.
+        </p>
+
+        <fieldset>
+          <legend>Événements notifiés</legend>
+          <p class="hint" style="margin-top:0;">
+            Décochez ce que vous ne voulez pas recevoir. Un événement décoché n'envoie plus rien,
+            mais reste enregistré dans la banque (journal d'audit et notifications du client).
+          </p>
+          <div id="telegram-events"></div>
+        </fieldset>
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-telegram">Enregistrer la configuration</button>
+          <button type="button" class="secondary" id="telegram-test">Envoyer un message d'essai</button>
+          <button type="button" class="danger" id="telegram-forget">Retirer le jeton enregistré</button>
+        </div>
+
+        <div id="telegram-test-result" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+      </form>
+
+      <section class="card">
+        <div class="section-title"><h2>Comment obtenir ces deux valeurs</h2></div>
+        <ol class="hint" style="margin-top:0;padding-left:1.2em;line-height:1.7;">
+          <li>
+            Dans Telegram, ouvrez une conversation avec <strong>@BotFather</strong> et envoyez
+            <strong>/newbot</strong>. Choisissez un nom, puis un identifiant se terminant par
+            « bot ». BotFather répond avec le <strong>jeton</strong>, de la forme
+            <span class="num">123456789:AAF…</span> — c'est la première valeur ci-dessus.
+          </li>
+          <li>
+            Écrivez ensuite <strong>n'importe quel message à votre bot</strong> (ou ajoutez-le au
+            groupe qui doit recevoir les alertes, puis écrivez-y). Sans ce premier message, Telegram
+            interdit au bot de vous écrire.
+          </li>
+          <li>
+            Ouvrez dans votre navigateur
+            <span class="num">https://api.telegram.org/bot&lt;jeton&gt;/getUpdates</span>
+            en remplaçant <span class="num">&lt;jeton&gt;</span> par le vôtre. Cherchez
+            <span class="num">"chat":{"id":…}</span> dans la réponse : ce nombre est
+            l'<strong>identifiant de conversation</strong>. Pour un groupe, il est négatif — gardez
+            le signe moins.
+          </li>
+          <li>
+            Enregistrez, puis cliquez sur <strong>Envoyer un message d'essai</strong> : la réponse
+            exacte de Telegram s'affiche ici, y compris son message d'erreur s'il refuse.
+          </li>
+        </ol>
+        <p class="zone-note soft">
+          Le jeton donne le contrôle complet du bot à qui le détient. Il est conservé chiffré et
+          n'est jamais réaffiché. Si vous le pensez divulgué, révoquez-le auprès de @BotFather
+          (<strong>/revoke</strong>) et enregistrez le nouveau ici.
+        </p>
+      </section>
+    </section>
   </div>
 
   <script src="app.js"></script>
@@ -354,7 +459,7 @@
 
     /* ---------------- état ---------------- */
 
-    var state = { settings: null, slides: [], images: [], media: null };
+    var state = { settings: null, slides: [], images: [], media: null, telegram: null };
 
     /* ---------------- onglets ---------------- */
 
@@ -1367,6 +1472,225 @@
     });
 
     /* ======================================================================
+       E. NOTIFICATIONS TELEGRAM
+
+       · Le jeton n'est JAMAIS renvoyé par l'API : le champ reste vide et « vide »
+         signifie « garde celui qui est enregistré ». L'effacer se demande
+         explicitement, par le bouton dédié.
+       · Tout ce qui vient de l'API (message d'erreur de Telegram compris) est posé
+         en textContent : la réponse d'un service tiers n'entre jamais en HTML.
+       · Si l'API tombe, l'onglet reste utilisable : les champs sont modifiables et
+         un repli lisible remplace la liste des événements.
+       ====================================================================== */
+
+    var tgTokenInput = byId("telegram-token");
+    var tgChatInput = byId("telegram-chat");
+    var tgEnabledInput = byId("telegram-enabled");
+    var tgEventsBox = byId("telegram-events");
+    var tgStatusBadge = byId("telegram-status");
+    var tgTestBox = byId("telegram-test-result");
+    var tgRevealBtn = byId("telegram-reveal");
+
+    /* cle d'événement -> case à cocher, pour relire l'état au moment d'enregistrer. */
+    var tgEventInputs = {};
+
+    /* Repli si /telegram est injoignable : la liste reste alignée sur le serveur
+       (lib/telegram.ts), mais l'écran ne doit pas rester vide pour autant. */
+    var TELEGRAM_EVENTS_FALLBACK = [
+      { cle: "connexion_client", libelle: "Connexion d'un client", actif: true },
+      { cle: "inscription", libelle: "Nouvelle demande d'inscription", actif: true },
+      { cle: "virement_cree", libelle: "Virement demandé par un client", actif: true },
+      { cle: "virement_decision", libelle: "Décision sur un virement", actif: true },
+      { cle: "carte_demandee", libelle: "Demande de carte", actif: true },
+      { cle: "carte_decision", libelle: "Décision sur une carte", actif: true },
+      { cle: "beneficiaire_ajoute", libelle: "Carnet de bénéficiaires", actif: true },
+      { cle: "compte_ouvert", libelle: "Ouverture ou refus d'un compte", actif: true },
+      { cle: "ajustement_solde", libelle: "Ajustement manuel d'un solde", actif: true },
+      { cle: "connexion_admin", libelle: "Connexion d'un administrateur", actif: true },
+      { cle: "securite", libelle: "Sécurité (2FA, suspension, blocage)", actif: true }
+    ];
+
+    function tgTestMsg(text, type) {
+      clear(tgTestBox);
+      tgTestBox.className = "msg " + (type || "info");
+      tgTestBox.appendChild(txt(text));
+      tgTestBox.style.display = "block";
+    }
+
+    function tgTestHide() { clear(tgTestBox); tgTestBox.style.display = "none"; }
+
+    tgRevealBtn.addEventListener("click", function () {
+      var masque = tgTokenInput.type === "password";
+      tgTokenInput.type = masque ? "text" : "password";
+      tgRevealBtn.textContent = masque ? "Masquer" : "Afficher";
+      tgRevealBtn.setAttribute("aria-pressed", masque ? "true" : "false");
+      try { tgTokenInput.focus(); } catch (e) { /* ignoré */ }
+    });
+
+    function renderTelegramEvents(list) {
+      clear(tgEventsBox);
+      tgEventInputs = {};
+      (list || []).forEach(function (ev) {
+        var id = "tg-ev-" + ev.cle;
+        var input = el("input", { type: "checkbox", id: id, style: "flex:0 0 auto;" });
+        input.checked = ev.actif !== false;
+        tgEventInputs[ev.cle] = input;
+        /* Pas de .row : ses enfants reçoivent flex:1 1 220px, ce qui étirerait
+           chaque case à cocher sur 200 pixels de large. */
+        tgEventsBox.appendChild(el("div", {
+          style: "display:flex;align-items:center;gap:10px;margin-bottom:var(--ek-sp-3);"
+        }, [
+          input,
+          el("label", { for: id, style: "margin:0;font-weight:400;", text: (ev.emoji ? ev.emoji + "  " : "") + ev.libelle })
+        ]));
+      });
+      if (!tgEventsBox.firstChild) {
+        tgEventsBox.appendChild(el("div", { class: "empty", text: "Aucun événement disponible." }));
+      }
+    }
+
+    function paintTelegramStatus(data) {
+      var actif = data && data.enabled;
+      var configure = data && data.configure;
+      tgStatusBadge.className = actif && configure ? "badge active" : "badge pending";
+      tgStatusBadge.textContent = !configure
+        ? "aucun jeton enregistré"
+        : actif
+          ? "actif · jeton " + (data.apercuJeton || "enregistré")
+          : "désactivé · jeton " + (data.apercuJeton || "enregistré");
+    }
+
+    function fillTelegram(data) {
+      var d = data || {};
+      tgChatInput.value = d.chatId || "";
+      tgEnabledInput.checked = Boolean(d.enabled);
+      /* Le jeton n'arrive jamais du serveur : le champ reste vide. */
+      tgTokenInput.value = "";
+      paintTelegramStatus(d);
+      renderTelegramEvents(
+        Array.isArray(d.evenements) && d.evenements.length ? d.evenements : TELEGRAM_EVENTS_FALLBACK
+      );
+      if (d.jetonIllisible) {
+        tgTestMsg(
+          "Un jeton est enregistré mais illisible : il a été chiffré avec une autre clé " +
+          "(CARD_ENCRYPTION_KEY a changé). Saisissez-le à nouveau, sinon aucune alerte ne partira.",
+          "error"
+        );
+      }
+    }
+
+    function collectTelegramEvents() {
+      var out = {};
+      for (var cle in tgEventInputs) {
+        if (!Object.prototype.hasOwnProperty.call(tgEventInputs, cle)) continue;
+        out[cle] = Boolean(tgEventInputs[cle].checked);
+      }
+      return out;
+    }
+
+    function loadTelegram() {
+      return api("/api/admin/site/telegram").then(function (data) {
+        state.telegram = data;
+        fillTelegram(data);
+      }).catch(function (e) {
+        state.telegram = null;
+        paintTelegramStatus(null);
+        renderTelegramEvents(TELEGRAM_EVENTS_FALLBACK);
+        tgTestMsg("Configuration Telegram indisponible : " + errText(e), "error");
+      });
+    }
+
+    byId("telegram-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      tgTestHide();
+
+      /* Le chargement a échoué (réseau coupé, quota, redémarrage) : le formulaire
+         affiche alors des valeurs de repli — champs vides et TOUS les événements
+         cochés — qui n'ont rien à voir avec ce qui est enregistré. Enregistrer
+         dans cet état écraserait la configuration en place par ce repli, et le
+         message de succès laisserait croire que tout va bien. On refuse. */
+      if (!state.telegram) {
+        flash(
+          "La configuration Telegram n'a pas pu être chargée. Rechargez la page avant " +
+            "d'enregistrer : en l'état, vous écraseriez les réglages en place.",
+          "error"
+        );
+        return;
+      }
+
+      var jeton = tgTokenInput.value.trim();
+      var chat = tgChatInput.value.trim();
+      var patch = { chatId: chat, enabled: tgEnabledInput.checked, events: collectTelegramEvents() };
+      /* Champ vide = on ne touche pas au jeton enregistré. */
+      if (jeton) patch.botToken = jeton;
+
+      var configure = state.telegram && state.telegram.configure;
+      if (patch.enabled && !jeton && !configure) {
+        flash("Saisissez d'abord le jeton du bot : sans lui, aucune notification ne peut partir.", "error");
+        tgTokenInput.focus();
+        return;
+      }
+      if (patch.enabled && !chat) {
+        flash("Saisissez l'identifiant de la conversation destinataire.", "error");
+        tgChatInput.focus();
+        return;
+      }
+
+      withBusy(byId("save-telegram"), "Enregistrement…", function () {
+        return api("/api/admin/site/telegram", { method: "PUT", body: patch }).then(function (data) {
+          state.telegram = data;
+          fillTelegram(data);
+          flash(data && data.message ? data.message : "Configuration Telegram enregistrée.", "success");
+        });
+      }).catch(function () { /* message déjà affiché */ });
+    });
+
+    byId("telegram-test").addEventListener("click", function () {
+      clearFlash();
+      tgTestHide();
+      var body = {};
+      /* Permet d'éprouver un jeton ou une conversation AVANT de les enregistrer. */
+      if (tgTokenInput.value.trim()) body.botToken = tgTokenInput.value.trim();
+      if (tgChatInput.value.trim()) body.chatId = tgChatInput.value.trim();
+
+      withBusy(byId("telegram-test"), "Envoi…", function () {
+        return api("/api/admin/site/telegram/test", { method: "POST", body: body }).then(function (r) {
+          if (r && r.ok) {
+            tgTestMsg("Telegram a accepté l'envoi. Vérifiez la conversation : le message doit y être.", "success");
+          } else {
+            /* Réponse BRUTE de Telegram : c'est elle qui dépanne (« chat not found »,
+               « Unauthorized »…). Posée en textContent, jamais en HTML. */
+            tgTestMsg(
+              "Telegram a refusé l'envoi — " + ((r && r.description) || "raison non précisée") +
+              ((r && r.status) ? " (HTTP " + r.status + ")" : ""),
+              "error"
+            );
+          }
+        });
+      }).catch(function () { /* message déjà affiché par withBusy */ });
+    });
+
+    byId("telegram-forget").addEventListener("click", function () {
+      if (!window.confirm(
+        "Retirer le jeton enregistré ? Les notifications Telegram seront désactivées " +
+        "jusqu'à ce qu'un nouveau jeton soit saisi."
+      )) return;
+      clearFlash();
+      tgTestHide();
+      withBusy(byId("telegram-forget"), "…", function () {
+        return api("/api/admin/site/telegram", {
+          method: "PUT",
+          body: { botToken: "", enabled: false }
+        }).then(function (data) {
+          state.telegram = data;
+          fillTelegram(data);
+          flash("Jeton retiré. Les notifications Telegram sont désactivées.", "success");
+        });
+      }).catch(function () { /* message déjà affiché */ });
+    });
+
+    /* ======================================================================
        CHARGEMENT
        ====================================================================== */
 
@@ -1434,6 +1758,7 @@
       loadReference();
       loadSlides();
       loadImages();
+      loadTelegram();
       loadMedia(true).catch(function () { /* la médiathèque se recharge à l'ouverture */ });
     }
 
