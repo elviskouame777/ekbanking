@@ -1216,6 +1216,25 @@ body.admin .auth-container { border-top-color: var(--ek-green); }
    14. ACCESSIBILITÉ & PRÉFÉRENCES SYSTÈME
    ========================================================================== */
 
+/* Lien d'évitement (WCAG 2.4.1 « Contourner des blocs »). L'en-tête de la
+   vitrine présente 6 liens tabulables avant le contenu, identiques sur les
+   5 pages : sans ce lien, l'utilisateur au clavier les retraverse à chaque
+   navigation. C'est un <a> en dur — il fonctionne donc sans JavaScript.
+   Hors focus il sort du cadre par la gauche plutôt que par display:none,
+   qui le retirerait de l'ordre de tabulation. */
+.ek-skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 12px 20px;
+  background: var(--ek-green);
+  color: var(--ek-white);
+  text-decoration: none;
+  border-radius: 0 0 8px 0;
+}
+.ek-skip:focus { left: 0; }
+
 .visually-hidden {
   position: absolute !important;
   width: 1px; height: 1px;
@@ -1544,4 +1563,592 @@ body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
   font-weight: 700;
   line-height: 17px;
   text-align: center;
+}
+
+
+/* ==========================================================================
+   18. VITRINE PUBLIQUE — SOCLE COMMUN AUX 5 PAGES
+   index.html · quotidien.html · epargne.html · emprunter.html · assurer.html
+
+   PÉRIMÈTRE STRICT. Ne vivent ici que les règles PARTAGÉES par ces cinq
+   pages : l'en-tête, son repli sur petit écran, le pied de page, le bloc
+   centré et les cartes de rubrique. Rien de propre à UNE page — ces
+   styles-là restent dans le <style> local de la page concernée.
+
+   ISOLATION vis-à-vis de /app/ et /admin/ : ces deux espaces bâtissent leur
+   barre avec <div class="topbar">, jamais avec <header>. Tous les sélecteurs
+   d'en-tête ci-dessous sont ancrés sur `body > header` ou sur les classes
+   .head-right / .site-nav, qui n'existent que dans la vitrine.
+   ========================================================================== */
+
+/* --- Bloc de contenu centré, à la largeur du design system ------------- */
+.ek-wrap {
+  max-width: var(--ek-container);
+  margin: 0 auto;
+  padding-left: clamp(16px, 5vw, 24px);
+  padding-right: clamp(16px, 5vw, 24px);
+}
+
+
+/* --------------------------------------------------------------------------
+   18.1 EN-TÊTE COMMUN
+   Markup : <header> = marque à gauche, .head-right à droite (nav.site-nav
+   puis les 2 CTA pilule). Écrit EN DUR dans chaque page — jamais injecté par
+   du JavaScript : sans script, l'en-tête reste entier et navigable.
+
+   REPLI SUR PETIT ÉCRAN — deux régimes.
+     > 900px  la barre se réorganise en plusieurs lignes, 100 % CSS :
+                ≤1080px  la marque garde sa ligne, .head-right prend la suivante.
+     ≤ 900px  .head-right devient le PANNEAU du menu à trois traits — voir
+              §18.4, qui reprend la main sur les règles ci-dessous. Les paliers
+              ≤720px et ≤420px n'y servent plus qu'aux navigateurs restés sans
+              JavaScript, où le panneau demeure déplié.
+   -------------------------------------------------------------------------- */
+
+.head-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: clamp(14px, 2.4vw, 30px);
+  flex-wrap: wrap;
+}
+
+/* Les 2 CTA sont GROUPÉS, et c'est structurant : sans ce conteneur, la
+   largeur intermédiaire (autour de 768px) laissait passer « Devenir client »
+   au bout de la rangée de rubriques et rejetait « Accéder à mon compte » à la
+   ligne — une paire de boutons coupée en deux. Groupés, ils passent à la
+   ligne ENSEMBLE ou pas du tout. */
+.head-cta {
+  display: flex;
+  align-items: center;
+  gap: var(--ek-sp-3);
+  flex-wrap: wrap;
+}
+
+/* La nav de la vitrine est purement TEXTUELLE : aucune de ses entrées ne
+   porte d'icône. Le repli « icônes seules » de §15 est verrouillé par
+   `:has(.ek-icon)` et ne peut donc pas l'atteindre — mais §15 lui applique
+   tout de même `justify-content: space-between`, qui écarterait quatre
+   libellés de longueurs très inégales aux deux bords. On reprend la main.
+   Spécificité égale (0,1,0), c'est l'ordre du fichier qui tranche : ce
+   bloc-ci est le dernier, il l'emporte. */
+.site-nav {
+  justify-content: flex-start;
+  gap: clamp(12px, 2vw, 26px);
+}
+/* Un libellé de rubrique ne se coupe jamais en son milieu : c'est la RANGÉE
+   qui passe à la ligne, pas le mot. */
+.site-nav a { white-space: nowrap; }
+
+/* La rubrique courante porte `class="active" aria-current="page"`. Le style
+   vient de §4 (.nav a.active) ; l'attribut est repris ici pour que la page
+   reste signalée même si la classe venait à manquer sur l'une des cinq. */
+.site-nav a[aria-current="page"] { color: var(--ek-green); font-weight: 600; }
+.site-nav a[aria-current="page"]::after { transform: scaleX(1); background: var(--ek-green); }
+
+/* Palier 1 — la marque et le reste de l'en-tête ne tiennent plus côte à côte */
+@media (max-width: 1080px) {
+  .head-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: var(--ek-sp-3) clamp(12px, 2.4vw, 24px);
+  }
+}
+
+/* Palier 2 — la nav prend sa propre rangée, les 2 CTA la suivante */
+@media (max-width: 720px) {
+  .head-right { width: 100%; gap: var(--ek-sp-3); }
+  .site-nav {
+    flex: 1 1 100%;
+    gap: 4px 18px;
+    padding-top: 2px;
+  }
+  /* Les 2 CTA prennent la largeur plutôt que de se serrer l'un contre
+     l'autre sur une ligne de 288px. */
+  .head-cta { flex: 1 1 100%; }
+  .head-cta > .btn { flex: 1 1 46%; }
+}
+
+@media (max-width: 420px) {
+  .head-cta > .btn { flex: 1 1 100%; }
+  .site-nav { gap: 0 14px; }
+}
+
+/* Cibles tactiles de l'en-tête. `.nav a` fait déjà 44px de haut (§4) ; il
+   reste les 2 CTA pilule, que §15bis ne remonte qu'au pointeur grossier —
+   or la règle doit aussi être vérifiable en réduisant une fenêtre de bureau. */
+@media (pointer: coarse), (max-width: 900px) {
+  body > header .btn { min-height: 44px; }
+  /* Le lien-logotype est une cible comme une autre : 21px de haut au repos.
+     On l'épaissit par le PADDING et jamais par un display:flex — §4 rappelle
+     qu'un conteneur flex ferait de « EK » un item séparé et empilerait le
+     logotype sur deux ou trois lignes. */
+  body > header .brand { padding-block: 12px; }
+}
+
+
+/* --------------------------------------------------------------------------
+   18.2 PIED DE PAGE COMMUN
+   Trois colonnes : identité + coordonnées | rubriques | accès.
+   Écrit EN DUR lui aussi ; site-config.js n'y pose que la marque et les
+   coordonnées (data-ek). Les trois lignes de coordonnées arrivent masquées
+   et ne sont révélées que si l'administrateur les a renseignées : jamais de
+   « Tél. : » suivi du vide, jamais de lien mort. Le repli, lui, est écrit en
+   dur (.foot-note) et reste vrai dans les deux cas.
+   -------------------------------------------------------------------------- */
+
+.foot-inner {
+  display: grid;
+  /* min() : à 320px, une piste de 260px ne doit pas imposer sa largeur à la
+     grille — sinon la PAGE défile latéralement. */
+  grid-template-columns:
+    minmax(min(260px, 100%), 1.7fr)
+    repeat(2, minmax(min(150px, 100%), 1fr));
+  gap: clamp(24px, 4vw, 56px);
+  max-width: var(--ek-container);
+  margin: 0 auto;
+  text-align: left;
+}
+
+.foot-brand {
+  /* inline-flex + min-height : le seul line-height plafonnait la cible
+     tactile à 43,7 px, juste sous les 44 px requis. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: var(--ek-sp-2);
+  color: var(--ek-white);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+}
+.foot-brand:hover { color: var(--ek-white); text-decoration: none; }
+.foot-brand span { color: var(--ek-on-green-accent); font-weight: 400; }
+/* LOGO DU PIED DE PAGE = LOGO DE L'EN-TÊTE, jamais un second visuel.
+   Le markup est strictement celui de .brand (§4) : <img data-ek="logo"> posé
+   en premier enfant de l'élément data-ek="brand". Les deux suivent donc le
+   même réglage d'administration et ne peuvent pas diverger.
+   Si aucun logo n'est configuré, site-config.js masque l'image (display:none)
+   et le rendu TEXTUEL de la marque reste seul : jamais de trou, jamais
+   d'alternative vide. La hauteur est celle de l'en-tête, réduite de 28 à 26px
+   pour rester à l'échelle du logotype du pied (1,05rem contre 1,2rem). */
+.foot-brand img {
+  height: 26px;
+  width: auto;
+  margin-right: var(--ek-sp-2);
+  flex: none;
+}
+
+.foot-text { max-width: 42ch; line-height: 1.6; }
+
+.foot-legal {
+  margin-top: var(--ek-sp-3);
+  font-size: var(--ek-fs-xs);
+  letter-spacing: 0.03em;
+}
+/* Lien de politique des cookies : il vit sur la ligne de mentions, pas dans
+   une colonne de navigation — ce n'est ni une rubrique ni un espace. Il reste
+   une cible cliquable à part entière, d'où l'inline-flex et la hauteur. */
+.foot-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+}
+
+.foot-contact {
+  margin: var(--ek-sp-3) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--ek-fs-xs);
+  line-height: 1.6;
+  letter-spacing: 0.03em;
+}
+.foot-contact li { margin-bottom: 2px; }
+
+/* Repli des coordonnées : phrase écrite en dur, vraie que l'administrateur
+   ait renseigné ses coordonnées ou non. */
+.foot-note {
+  margin: var(--ek-sp-3) 0 0;
+  font-size: var(--ek-fs-xs);
+  line-height: 1.6;
+  color: var(--ek-on-green-muted);
+}
+
+.foot-title {
+  margin: 0 0 var(--ek-sp-2);
+  color: var(--ek-white);
+  font-size: var(--ek-fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+}
+
+.foot-links { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+.foot-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  font-size: var(--ek-fs-sm);
+}
+
+@media (max-width: 720px) {
+  .foot-inner {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
+  .foot-text { max-width: 46ch; }
+  .foot-links { align-items: center; }
+}
+
+/* Cibles tactiles du pied de page */
+@media (pointer: coarse), (max-width: 900px) {
+  .foot-links a,
+  .foot-legal a,
+  .foot-contact a { display: inline-flex; align-items: center; min-height: 44px; }
+  /* .foot-brand n'a plus rien à faire ici : il porte désormais
+     min-height: 44px en permanence (règle de base). */
+}
+
+
+/* --------------------------------------------------------------------------
+   18.3 CARTES DE RUBRIQUE
+   Le renvoi d'une page vers les autres rubriques. La carte ENTIÈRE est le
+   lien : la cible tactile est le bloc, pas les quelques mots du libellé.
+   Se pose sur la grille .features (§12), dont elle hérite carte et gouttières.
+   -------------------------------------------------------------------------- */
+
+.ek-rubrique {
+  display: flex;
+  flex-direction: column;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color var(--ek-t-fast), transform var(--ek-t-fast);
+}
+.ek-rubrique:hover {
+  color: inherit;
+  text-decoration: none;
+  border-color: var(--ek-mint);
+  transform: translateY(-2px);
+}
+.ek-rubrique h3 { transition: color var(--ek-t-fast); }
+.ek-rubrique:hover h3 { color: var(--ek-mint-ink); }
+.ek-rubrique p { flex: 1 1 auto; }
+
+/* Affordance de lien : le libellé souligné en bas de carte. Ce n'est PAS un
+   lien imbriqué (interdit dans un <a>) mais un simple <span>. */
+.ek-rubrique .ek-rubrique-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--ek-sp-4);
+  color: var(--ek-green);
+  font-size: var(--ek-fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: 5px;
+}
+.ek-rubrique .ek-rubrique-go::after {
+  content: "\2192";                 /* → */
+  text-decoration: none;
+  transition: transform var(--ek-t-fast);
+}
+.ek-rubrique:hover .ek-rubrique-go::after { transform: translateX(3px); }
+
+/* La rubrique où l'on se trouve déjà n'est pas proposée comme destination :
+   elle reste dans la grille, en retrait, et n'est pas un lien. */
+.ek-rubrique.is-current {
+  background: var(--ek-cream);
+  border-color: var(--ek-cream-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ek-rubrique:hover { transform: none; }
+  .ek-rubrique:hover .ek-rubrique-go::after { transform: none; }
+}
+
+
+/* --------------------------------------------------------------------------
+   18.4 MENU REPLIABLE — LE BOUTON À TROIS TRAITS, À GAUCHE
+   Commun aux 5 pages de la vitrine. N'atteint NI /app/ NI /admin/ : tous les
+   sélecteurs sont ancrés sur .ek-burger, .head-right, .site-nav, .head-cta ou
+   `body > header`, qui n'existent que dans public-site/.
+
+   MARKUP ATTENDU (écrit en dur, identique sur les 5 pages) :
+     <header id="ek-header" data-ek-menu="open">
+       <button class="ek-burger" id="ek-burger" aria-controls="ek-menu"
+               aria-expanded="true" aria-label="Ouvrir le menu"> …3 traits… </button>
+       <a class="brand" data-ek="brand"> … </a>
+       <div class="head-right" id="ek-menu"> nav.site-nav + div.head-cta </div>
+     </header>
+
+   ⚠️ RÈGLE DE SÛRETÉ — SANS JAVASCRIPT, LE MENU RESTE OUVERT.
+   L'attribut `data-ek-menu="open"` est écrit EN DUR dans le HTML : c'est le
+   SCRIPT qui le bascule sur « closed » au chargement, pas le CSS. Un script
+   bloqué, en échec ou lent laisse donc un panneau déplié — moins joli, mais
+   entièrement navigable. L'inverse (replié par défaut, déplié par le script)
+   rendrait les 4 rubriques et les 2 boutons INATTEIGNABLES dès que le script
+   ne s'exécute pas. Ne jamais inverser ce sens.
+   -------------------------------------------------------------------------- */
+
+.ek-burger {
+  /* Au-dessus du point de rupture, il n'y a rien à replier : la barre reste
+     exactement telle qu'elle est aujourd'hui et le bouton n'existe pas. */
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;                    /* cible tactile, pleine et entière */
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--ek-line-strong);
+  border-radius: var(--ek-r-field);
+  color: var(--ek-green);
+}
+.ek-burger:hover {
+  background: var(--ek-green-soft);
+  border-color: var(--ek-green);
+  color: var(--ek-green);
+}
+.ek-burger:active { background: var(--ek-green-soft); border-color: var(--ek-green); }
+.ek-burger svg { display: block; width: 22px; height: 22px; }
+
+/* Les deux pictogrammes sont écrits en dur dans le bouton ; c'est l'état
+   aria-expanded — la SEULE source de vérité — qui décide lequel s'affiche.
+   Aucune classe à synchroniser, donc aucune dérive possible entre ce que
+   voit l'œil et ce qu'annonce le lecteur d'écran. */
+.ek-burger .ek-burger-close { display: none; }
+.ek-burger[aria-expanded="true"] .ek-burger-open { display: none; }
+.ek-burger[aria-expanded="true"] .ek-burger-close { display: block; }
+
+@media (max-width: 900px) {
+  /* Sans JavaScript l'attribut n'est jamais posé : le bouton reste caché et le
+     panneau reste déplié — pas de commande morte à l'écran. C'est le script
+     qui pose `data-ek-js` juste avant le repli initial. */
+  body > header[data-ek-js] .ek-burger { display: inline-flex; }
+
+  /* L'EN-TÊTE DÉFILE AVEC LA PAGE SUR TOUTE LA BANDE DU MENU REPLIABLE.
+     Le panneau vit DANS LE FLUX de l'en-tête : déplié, l'en-tête peut être
+     plus haut que la fenêtre (téléphone tenu en paysage). Épinglé à top:0,
+     il ne défile pas en son sein et ses dernières entrées — dont
+     « Accéder à mon compte » — deviendraient définitivement inatteignables.
+     §15 le fait déjà sous 720px ; on aligne toute la bande ≤900px. */
+  body > header { position: static; }
+
+  /* Le bouton est le premier enfant de l'en-tête : il est donc à GAUCHE de
+     l'écran, avant la marque, à la fois à l'œil et dans l'ordre de tabulation.
+     `margin-right: auto` colle la marque contre lui plutôt que de la renvoyer
+     au bord opposé par le space-between de §4. */
+  body > header > .brand { margin-right: auto; }
+
+  /* LE PANNEAU. Il reste DANS LE FLUX de l'en-tête : rien ne recouvre le
+     contenu, rien ne se superpose, et la page ne défile pas horizontalement. */
+  .head-right {
+    flex: 1 1 100%;
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: var(--ek-sp-2);
+    margin-top: var(--ek-sp-2);
+    padding-top: var(--ek-sp-3);
+    border-top: 1px solid var(--ek-line);
+  }
+
+  /* Les 4 rubriques ET les 2 boutons : sur mobile ils quittent la barre, ils
+     doivent donc TOUS être atteignables ici. Une entrée par ligne, pleine
+     largeur — `justify-content` est repris car §15 pose `space-between` sur
+     `.nav` sous 520px, ce qui écarterait les entrées dans l'axe vertical. */
+  .site-nav {
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0;
+    padding-top: 0;
+  }
+  .site-nav a { width: 100%; }
+
+  .head-cta {
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--ek-sp-2);
+    margin-top: var(--ek-sp-2);
+  }
+  .head-cta > .btn { flex: 0 0 auto; width: 100%; }
+
+  /* LE REPLI. Posé par le script, jamais par le CSS seul — voir l'avertissement
+     en tête de section. */
+  body > header[data-ek-menu="closed"] .head-right { display: none; }
+}
+
+
+/* --------------------------------------------------------------------------
+   18.5 CADRE MÉDIA À FORMAT FIXE
+   Le CADRE impose son rapport (var(--ek-frame-ratio), 4/3 par défaut) ;
+   l'image le remplit en `cover`, centrée. Conséquence : quelles que soient la
+   taille et les proportions du fichier téléversé par l'administrateur —
+   portrait, panoramique, minuscule ou énorme — la géométrie du bloc ne bouge
+   pas d'un pixel, et l'image n'est jamais déformée ni débordante.
+   Le fond dégradé de la charte tient le cadre si l'image manque, tarde ou
+   casse : aucun trou blanc, jamais.
+   -------------------------------------------------------------------------- */
+
+.ek-media-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: var(--ek-frame-ratio, 4 / 3);
+  overflow: hidden;
+  border-radius: var(--ek-r-card);
+  background: linear-gradient(140deg, var(--ek-green-hover) 0%, var(--ek-green-press) 100%);
+}
+/* `max-width: none` et `height: 100%` sont indispensables : la règle globale
+   `img { max-width: 100%; height: auto }` (§2) laisserait sinon l'image
+   reprendre ses proportions natives et ressortir du cadre. */
+.ek-media-frame > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  object-position: center;
+}
+/* Navigateur sans `aspect-ratio` : l'image étant hors flux, le cadre serait
+   plat. On retombe sur le calage classique par padding (3/4 = 75%). */
+@supports not (aspect-ratio: 4 / 3) {
+  .ek-media-frame { height: 0; padding-bottom: 75%; }
+}
+
+/* =============================================================================
+   §19 — MENU MOBILE DE L'ESPACE CLIENT ET DE L'ADMINISTRATION
+   -----------------------------------------------------------------------------
+   §18.4 replie le menu du SITE PUBLIC, dont l'en-tête est un <header> statique.
+   Ici on replie celui de l'APPLICATION, dont la barre est un <div class="topbar">
+   rempli en JavaScript. Les deux jeux de règles sont volontairement séparés :
+   leurs sélecteurs ne se croisent jamais, on peut toucher l'un sans risquer
+   l'autre.
+
+   Piloté par /shared/mobile-nav.js, qui pose sur la barre :
+     data-ek-nav-js="1"        le script a pris la main
+     data-ek-nav="closed|open" l'état du menu
+   Sans JavaScript, aucun de ces attributs n'existe : le bouton reste caché et
+   la barre garde exactement le comportement qu'elle a aujourd'hui.
+   -------------------------------------------------------------------------- */
+
+.ek-navburger {
+  /* Au-dessus du palier il n'y a rien à replier : le bouton n'existe pas. */
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;                    /* cible tactile, pleine et entière */
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  /* La barre de l'administration est vert plein et redéfinit les alias
+     --border / --text (§13). En héritant d'eux, le bouton reste lisible sur le
+     fond clair du client COMME sur le fond sombre de l'administration, sans
+     règle particulière à maintenir de part et d'autre. */
+  border: 1px solid var(--border, var(--ek-line-strong));
+  border-radius: var(--ek-r-field);
+  color: inherit;
+  cursor: pointer;
+}
+.ek-navburger:hover { background: rgba(127, 127, 127, 0.12); }
+.ek-navburger:active { background: rgba(127, 127, 127, 0.2); }
+.ek-navburger svg { display: block; width: 22px; height: 22px; }
+
+/* Deux pictogrammes posés ensemble ; `aria-expanded` — seule source de vérité —
+   décide lequel s'affiche. Aucune classe à synchroniser, donc aucune dérive
+   possible entre ce que voit l'œil et ce qu'annonce le lecteur d'écran. */
+.ek-navburger .ek-navburger-close { display: none; }
+.ek-navburger[aria-expanded="true"] .ek-navburger-open { display: none; }
+.ek-navburger[aria-expanded="true"] .ek-navburger-close { display: block; }
+
+@media (max-width: 900px) {
+  .topbar[data-ek-nav-js] .ek-navburger { display: inline-flex; }
+
+  /* ── PIÈGE DU PAYSAGE ────────────────────────────────────────────────────
+     §4 épingle la barre (position: sticky; top: 0). §15 ne la relâche qu'à
+     partir de 720 px, et le correctif de §18.4 vise `body > header` — un
+     sélecteur qui NE PEUT PAS atteindre .topbar, qui est un <div>. Il restait
+     donc la bande 721–900 px, soit exactement un téléphone tenu en PAYSAGE
+     (~330–380 px de haut) : le menu déplié y dépassait la fenêtre, et un
+     élément épinglé ne défile pas en son sein — ses dernières entrées, dont la
+     déconnexion, devenaient définitivement inatteignables.
+     La barre défile donc avec la page sur TOUTE la bande du menu repliable. */
+  .topbar[data-ek-nav-js] { position: static; }
+
+  /* Le bouton est le premier enfant : il est à GAUCHE de l'écran. `auto` colle
+     la marque contre lui plutôt que de la renvoyer au bord opposé par le
+     space-between de §4. */
+  .topbar[data-ek-nav-js] > .brand { margin-right: auto; }
+
+  /* MENU REPLIÉ. `display: none` et non une simple transparence : un conteneur
+     seulement invisible garderait ses liens ATTEIGNABLES À LA TABULATION — le
+     défaut d'accessibilité classique, où l'on tabule dans un menu fermé. */
+  .topbar[data-ek-nav-js][data-ek-nav="closed"] > .nav { display: none; }
+
+  /* MENU DÉPLIÉ. Il reste DANS LE FLUX de la barre : rien ne recouvre le
+     contenu, rien ne se superpose, et la page ne défile pas horizontalement. */
+  .topbar[data-ek-nav-js][data-ek-nav="open"] > .nav {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 2px 8px;
+    align-items: center;
+    justify-content: flex-start;
+    padding-top: 10px;
+  }
+
+  /* Les entrées texte prennent la largeur entière : une par ligne, comme dans
+     le tiroir d'une application bancaire. Les boutons ronds (cloche, profil,
+     déconnexion) gardent leur largeur propre et se regroupent d'eux-mêmes sur
+     la dernière ligne, par le simple jeu du retour à la ligne — aucun nœud
+     n'est déplacé, l'écouteur de déconnexion reste intact. */
+  .topbar[data-ek-nav-js][data-ek-nav="open"] > .nav > a:not(.icon-btn) {
+    flex: 0 0 100%;
+    justify-content: flex-start;
+    padding: 10px 12px;
+    border-radius: var(--ek-r-field);
+  }
+  .topbar[data-ek-nav-js][data-ek-nav="open"] > .nav > .icon-btn {
+    flex: 0 0 auto;
+    margin-top: 10px;
+  }
+
+  /* ── ANNULATION DU REPLI « ICÔNES SEULES » DANS LE TIROIR ────────────────
+     §15 réduit chaque entrée à un rond muet sous 520 px (`font-size: 0`) :
+     c'était le bon compromis pour une barre horizontale étroite. Dans un
+     tiroir vertical, la place ne manque plus — et un menu de ronds sans
+     libellé serait un recul. On rétablit donc le texte à côté de l'icône.
+     La spécificité de ces sélecteurs dépasse celle de §15 : l'ordre des blocs
+     dans le fichier n'entre pas en jeu. */
+  .topbar[data-ek-nav-js][data-ek-nav="open"] > .nav > a:not(.icon-btn):has(.ek-icon) {
+    width: auto;
+    height: auto;
+    min-height: 44px;
+    font-size: var(--ek-fs-xs);
+    letter-spacing: var(--ek-track-caps);
+    gap: 12px;
+  }
+  .topbar[data-ek-nav-js][data-ek-nav="open"] > .nav > a:has(.ek-icon) .ek-icon {
+    width: 20px;
+    height: 20px;
+  }
+  /* Le filet d'état retrouve sa place sous le libellé plein. */
+  .topbar[data-ek-nav-js][data-ek-nav="open"] > .nav > a:not(.icon-btn):has(.ek-icon)::after {
+    left: 12px;
+    right: auto;
+    width: 22px;
+    bottom: 4px;
+  }
 }

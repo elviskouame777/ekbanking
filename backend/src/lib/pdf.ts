@@ -175,9 +175,25 @@ function poserPied(doc: PDFKit.PDFDocument, marque: MarqueBanque) {
   );
 }
 
+/**
+ * Identité du titulaire telle qu'elle est imprimée sur les documents.
+ *
+ * `numeroClient` est son identifiant de CONNEXION, déjà mis en forme lisible
+ * (« 68 35 65 10 15 »). Il figure sur les documents parce que l'écran
+ * d'inscription est le seul autre endroit où le client le voit une fois — et
+ * qu'aucun serveur d'envoi d'email n'est branché sur cette banque pour le lui
+ * rappeler. Facultatif : un dossier hérité sans numéro n'empêche pas d'éditer
+ * un relevé, la ligne est simplement omise.
+ */
+export interface TitulaireDocument {
+  nom: string;
+  email: string;
+  numeroClient?: string | null;
+}
+
 export interface DonneesReleve {
   marque: MarqueBanque;
-  titulaire: { nom: string; email: string };
+  titulaire: TitulaireDocument;
   compte: {
     accountNumber: string;
     iban: string | null;
@@ -208,6 +224,13 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
   doc.fontSize(9).fillColor(GRIS).font("Helvetica").text("TITULAIRE", 48, hautBloc);
   doc.fontSize(11).fillColor(ENCRE).font("Helvetica-Bold").text(d.titulaire.nom, 48, hautBloc + 13);
   doc.fontSize(9).fillColor(GRIS).font("Helvetica").text(d.titulaire.email, 48, hautBloc + 28);
+  if (d.titulaire.numeroClient) {
+    doc
+      .fontSize(9)
+      .fillColor(GRIS)
+      .font("Helvetica")
+      .text(`N° client ${d.titulaire.numeroClient}`, 48, hautBloc + 41);
+  }
 
   const colonne = doc.page.width / 2 + 10;
   doc.fontSize(9).fillColor(GRIS).text("COMPTE", colonne, hautBloc);
@@ -225,7 +248,8 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
   }
 
   // ── Bandeau période + solde ──────────────────────────
-  const yBandeau = hautBloc + 54;
+  // + 68 et non + 54 : le bloc identité porte une 4e ligne (le numéro client).
+  const yBandeau = hautBloc + 68;
   doc.roundedRect(48, yBandeau, doc.page.width - 96, 46, 6).fill(CREME);
   doc
     .fontSize(9)
@@ -334,7 +358,12 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
 
 export interface DonneesIban {
   marque: MarqueBanque;
-  titulaire: { nom: string; email: string };
+  /**
+   * Le numéro client n'est PAS imprimé sur ce document : il est remis à des
+   * tiers (employeur, organisme payeur), qui n'ont pas à connaître l'identifiant
+   * de connexion du titulaire. Il figure sur le relevé, document personnel.
+   */
+  titulaire: TitulaireDocument;
   compte: {
     accountNumber: string;
     iban: string;

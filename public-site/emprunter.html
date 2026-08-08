@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Emprunter — EKBANKING</title>
+<meta name="description" content="EKBANKING n'ouvre aucune souscription de crédit en ligne : aucun taux, aucune simulation, aucun accord automatique. Toute demande de financement est étudiée au cas par cas avec un conseiller. Voici la démarche et les pièces à réunir." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="icon" href="/shared/img/logo.svg" />
+
+<!-- ORDRE DE CHARGEMENT COMMUN AUX 5 PAGES DE LA VITRINE :
+     1. /shared/theme.css   design system + socle vitrine (§18)
+     2. <style> local        ce qui n'appartient qu'à CETTE page
+     3. /shared/site-config.js  marque, coordonnées, mentions (contrat data-ek)
+     4. /shared/icons.js        pictogrammes (data-icon) -->
+<link rel="stylesheet" href="/shared/theme.css" />
+<style>
+  /* --------------------------------------------------------------------
+     Styles PROPRES À LA PAGE « EMPRUNTER ».
+     L'en-tête, le pied de page, .ek-wrap, .ek-band-cream et les cartes de
+     rubrique vivent dans /shared/theme.css (§17 et §18) : rien de tout
+     cela n'est redéfini ici.
+     Aucune couleur en dur : uniquement des var(--ek-...).
+     -------------------------------------------------------------------- */
+
+  /* ==================================================================
+     HERO DE RUBRIQUE — bande vert forêt, titre grand et LÉGER (poids 400).
+     Même grammaire que le hero de la page d'accueil.
+     ================================================================== */
+  .rub-hero {
+    background: var(--ek-green);
+    border-bottom: 1px solid var(--ek-green-press);
+    padding: clamp(44px, 8vh, 88px) 0 clamp(48px, 9vh, 92px);
+  }
+  .rub-eyebrow {
+    display: block;
+    margin-bottom: var(--ek-sp-3);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-on-green-accent);
+  }
+  .rub-title {
+    max-width: 22ch;
+    margin: 0 0 var(--ek-sp-4);
+    font-size: clamp(1.8rem, 1.05rem + 3vw, 2.9rem);
+    font-weight: 400;              /* titre grand et léger : signature du modèle */
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    color: var(--ek-on-green);
+  }
+  .rub-lede {
+    max-width: 60ch;
+    margin: 0 0 var(--ek-sp-6);
+    color: var(--ek-on-green-muted);
+    font-size: var(--ek-fs-md);
+  }
+  .rub-lede:last-child { margin-bottom: 0; }
+  /* Focus clavier posé sur un aplat sombre : le vert du système disparaît. */
+  .rub-hero :focus-visible { outline: 3px solid var(--ek-gold); outline-offset: 3px; }
+
+  /* Groupe de boutons PROPRE à la page : on n'emploie pas .actions, dont la
+     règle de densité (theme §5) raboterait les pilules à 7px/16px. */
+  .rub-actions { display: flex; flex-wrap: wrap; gap: var(--ek-sp-3); }
+  .rub-actions .btn { padding: 13px 34px; font-size: 0.9375rem; }
+
+  /* Le 2e appel à l'action du hero est posé sur un APLAT VERT : la pilule
+     ajourée de theme.css §5 y serait un contour vert sur fond vert, et son
+     libellé vert sur vert. On la rhabille ici, localement, comme le fait
+     déjà quotidien.html — sans toucher au fichier partagé. */
+  .rub-hero .btn.secondary {
+    background: transparent;
+    border-color: var(--ek-on-green-muted);
+    color: var(--ek-on-green);
+  }
+  .rub-hero .btn.secondary:hover {
+    background: var(--ek-green-hover);
+    border-color: var(--ek-on-green);
+    color: var(--ek-on-green);
+  }
+  .rub-hero .btn.secondary:active { background: var(--ek-green-press); }
+
+
+  /* --- Bande blanche --------------------------------------------------- */
+  .band-white { padding: clamp(48px, 8vh, 84px) 0; }
+
+  /* --- Titre de bande -------------------------------------------------- */
+  .band-head { max-width: 680px; margin: 0 0 var(--ek-sp-6); }
+  .band-head .eyebrow {
+    display: block;
+    margin-bottom: var(--ek-sp-2);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-mint-ink);
+  }
+  /* Sur fond crème, --ek-mint-ink ne fait que 4,27:1 pour un 11px/600 :
+     sous le seuil AA. On passe au vert forêt (10,35:1) sur les bandes crème. */
+  .ek-band-cream .band-head .eyebrow { color: var(--ek-green); }
+  .band-head h2 { margin: 0 0 var(--ek-sp-3); }
+  .band-head p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-md); }
+
+  /* ==================================================================
+     LA DÉMARCHE — quatre temps
+     ================================================================== */
+  .steps {
+    display: grid;
+    /* min() : à 320px la piste ne doit pas imposer sa largeur à la grille —
+       sinon la PAGE défile latéralement. */
+    grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+    gap: clamp(20px, 3vw, 32px);
+  }
+  .step { padding-top: var(--ek-sp-4); border-top: 3px solid var(--ek-mint); }
+  .step .num {
+    display: flex;
+    align-items: center;
+    gap: var(--ek-sp-2);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-mint-ink);
+  }
+  /* Le pictogramme n'arrive qu'avec icons.js : sans script, le <span> reste
+     vide et la ligne se referme — aucun trou dans la mise en page. */
+  .step .num [data-icon]:empty { display: none; }
+  .step h3 {
+    margin: var(--ek-sp-2) 0 var(--ek-sp-2);
+    font-size: 1.0625rem;
+    color: var(--ek-green);
+  }
+  .step p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+
+  /* ==================================================================
+     CARTES D'INFORMATION (ce qu'un conseiller vous demandera)
+     ================================================================== */
+  .tri {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+    gap: clamp(20px, 3vw, 28px);
+  }
+  .tri-card {
+    padding: var(--ek-sp-5);
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-card);
+  }
+  .tri-card .ico { display: block; margin-bottom: var(--ek-sp-3); color: var(--ek-mint-ink); }
+  .tri-card .ico:empty { display: none; }
+  .tri-card h3 {
+    margin: 0 0 var(--ek-sp-3);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ek-green);
+  }
+  .tri-card p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+
+  /* --- Puces de projets ------------------------------------------------ */
+  .subhead {
+    margin: clamp(36px, 6vh, 56px) 0 var(--ek-sp-4);
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--ek-green);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ek-sp-2);
+    margin: 0 0 var(--ek-sp-4);
+    padding: 0;
+    list-style: none;
+  }
+  .chip {
+    padding: 10px 20px;
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line-strong);
+    border-radius: var(--ek-r-pill);
+    color: var(--ek-green);
+    font-size: var(--ek-fs-sm);
+    font-weight: 500;
+  }
+  .caveat {
+    max-width: 68ch;
+    margin: 0;
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-sm);
+  }
+
+  /* ==================================================================
+     CE QUE NOUS NE FAISONS PAS ENCORE
+     ================================================================== */
+  .nots {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: clamp(20px, 3vw, 32px);
+    margin: 0 0 clamp(32px, 6vh, 52px);
+    padding: 0;
+    list-style: none;
+  }
+  .nots li { position: relative; padding-left: 34px; }
+  /* Croix dessinée en CSS : aucune image, aucune dépendance au script. */
+  .nots li::before {
+    content: "\00D7";
+    position: absolute;
+    left: 0;
+    top: 1px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--ek-line-strong);
+    border-radius: var(--ek-r-pill);
+    background: var(--ek-cream);
+    color: var(--ek-ink-soft);
+    font-size: 0.85rem;
+    line-height: 1;
+  }
+  .nots strong {
+    display: block;
+    margin-bottom: var(--ek-sp-1);
+    color: var(--ek-green);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .nots span { color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+
+  /* ==================================================================
+     BLOC DE CONTACT
+     Les trois coordonnées arrivent MASQUÉES et ne sont révélées par
+     site-config.js que si l'administrateur les a renseignées : jamais de
+     libellé suivi du vide, jamais de lien mort. Le repli, lui, est écrit
+     en dur (.contact-note) et reste vrai dans les deux cas.
+     ================================================================== */
+  /* L'en-tête est COLLANT au-dessus de 720px (theme §4 ; §15 le repasse en
+     position statique en dessous) : la cible d'ancre doit s'arrêter sous lui,
+     sinon le titre de section se glisse derrière. Sa hauteur mesurée varie
+     avec le repli de la nav : 77px au-delà de 1080px, jusqu'à 190px entre
+     721 et 1080px, plus rien en dessous. */
+  #parler-conseiller { scroll-margin-top: 96px; }
+  @media (max-width: 1080px) { #parler-conseiller { scroll-margin-top: 208px; } }
+  @media (max-width: 720px)  { #parler-conseiller { scroll-margin-top: 24px; } }
+
+  .contact-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: clamp(24px, 4vw, 48px);
+  }
+  .contact-sub {
+    margin: 0 0 var(--ek-sp-3);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-green);
+  }
+  .contact-grid p { color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+
+  /* Colonne de coordonnées : les lignes masquées disparaissent VRAIMENT,
+     gouttière comprise (un item display:none ne compte pas dans un flex). */
+  .contact-lines {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;      /* chaque ligne occupe la largeur de la colonne */
+    gap: var(--ek-sp-2);
+    margin-bottom: var(--ek-sp-4);
+  }
+  .cl {
+    position: relative;
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    min-height: 44px;                 /* cible tactile */
+    padding-top: 19px;                /* place réservée au libellé */
+    color: var(--ek-green);
+    font-size: var(--ek-fs-base);
+    font-weight: 600;
+    /* Une adresse de courriel est une chaîne sans espace : à 320px elle
+       élargirait la page si on ne l'autorisait pas à se couper. */
+    overflow-wrap: anywhere;
+  }
+  a.cl { text-decoration: underline; text-underline-offset: 4px; }
+  a.cl:hover { color: var(--ek-mint-ink); }
+  span.cl { font-weight: 400; color: var(--ek-ink-soft); }
+  /* Le libellé est posé par le CSS et non par le HTML : site-config.js écrit
+     le contenu de l'élément avec textContent, ce qui effacerait un libellé
+     écrit à l'intérieur du markup. Il est SORTI DU FLUX : le soulignement du
+     lien se propage aux descendants en flux, jamais à une boîte absolue. */
+  .cl::before {
+    content: attr(data-label);
+    position: absolute;
+    top: 0;
+    left: 0;
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    line-height: 1.5;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+  }
+  .contact-note { max-width: 56ch; margin: 0; }
+
+  .also {
+    margin: clamp(28px, 5vh, 44px) 0 0;
+    padding-top: var(--ek-sp-4);
+    border-top: 1px solid var(--ek-cream-line);
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-sm);
+  }
+  /* Même densité que les liens du pied de page partagé (theme §18.2) :
+     34px au repos, 44px dès qu'on passe au doigt ou au petit écran. */
+  .also a { display: inline-flex; align-items: center; min-height: 34px; font-weight: 500; }
+
+  /* --- Petits écrans ---------------------------------------------------- */
+  @media (max-width: 720px) {
+    .band-white { padding: clamp(36px, 6vh, 60px) 0; }
+    .rub-actions .btn { width: 100%; }
+  }
+
+  /* --- Cibles tactiles : 44 × 44 px minimum ---------------------------
+     Sur pointeur grossier ET sur petit écran, pour que la règle reste
+     vérifiable en redimensionnant une fenêtre de bureau. */
+  @media (pointer: coarse), (max-width: 900px) {
+    .rub-actions .btn { min-height: 44px; }
+    .also a { display: inline-flex; align-items: center; min-height: 44px; }
+  }
+
+  /* --- Mouvements neutralisés ------------------------------------------ */
+  @media (prefers-reduced-motion: reduce) {
+    .btn:active { transform: none; }
+  }
+</style>
+<!-- Couche de configuration partagée : marque, pied de page, coordonnées.
+     Tolérante aux pannes — si /api/site-config tombe, le HTML en dur fait foi. -->
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js" defer></script>
+</head>
+<body>
+
+  <!-- Lien d'evitement (WCAG 2.4.1). Ecrit en dur : premier element
+       tabulable de la page, il fonctionne sans JavaScript. -->
+  <a class="ek-skip" href="#contenu">Aller au contenu</a>
+
+  <!-- ============================================================
+       EN-TÊTE COMMUN AUX 5 PAGES DE LA VITRINE
+       Écrit EN DUR : sans JavaScript, il reste entier et navigable.
+       Seule différence avec les autres pages : « Emprunter » est
+       la rubrique courante.
+       ============================================================ -->
+  <header id="ek-header" data-ek-menu="open">
+    <!-- LE BOUTON À TROIS TRAITS. Premier enfant de l'en-tête : il est donc à
+         GAUCHE de l'écran, avant la marque, et premier dans l'ordre de
+         tabulation. Il ne s'affiche que sous 900px (theme.css §18.4).
+         aria-expanded="true" décrit l'état RÉEL du panneau tel qu'il est écrit
+         ici — ouvert. Le script ci-dessous le referme et corrige l'attribut
+         dans le même mouvement : l'annonce ne ment jamais. -->
+    <button type="button" class="ek-burger" id="ek-burger"
+            aria-controls="ek-menu" aria-expanded="true" aria-label="Ouvrir le menu">
+      <svg class="ek-burger-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <svg class="ek-burger-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+    </button>
+
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+
+    <div class="head-right" id="ek-menu">
+      <nav class="nav site-nav" aria-label="Rubriques du site">
+        <a href="/quotidien.html">Gérer mon quotidien</a>
+        <a href="/epargne.html">Épargner</a>
+        <a href="/emprunter.html" class="active" aria-current="page">Emprunter</a>
+        <a href="/assurer.html">Assurer</a>
+      </nav>
+      <div class="head-cta">
+        <a href="/app/register.html" class="btn">Devenir client</a>
+        <a href="/app/login.html" class="btn secondary">Accéder à mon compte</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============================================================
+       REPLI DU MENU — script posé JUSTE APRÈS l'en-tête.
+       Il s'exécute pendant l'analyse du document, dès que le bouton et le
+       panneau existent : le menu est donc déjà replié au premier affichage,
+       sans clignotement, et sans attendre le moindre fichier externe.
+       SENS DE LA MÉCANIQUE : le HTML livre le panneau OUVERT, le script le
+       REFERME. Script bloqué, en erreur ou jamais chargé = menu déplié, donc
+       site navigable. Ne jamais inverser (voir theme.css §18.4).
+       ============================================================ -->
+  <script>
+  (function () {
+    "use strict";
+
+    var head  = document.getElementById("ek-header");
+    var btn   = document.getElementById("ek-burger");
+    var panel = document.getElementById("ek-menu");
+    if (!head || !btn || !panel) return;      /* markup incomplet : on n'y touche pas */
+
+    /* Un seul endroit écrit l'état : l'attribut du panneau et celui du bouton
+       ne peuvent pas se désynchroniser. */
+    function setOpen(on) {
+      head.setAttribute("data-ek-menu", on ? "open" : "closed");
+      btn.setAttribute("aria-expanded", on ? "true" : "false");
+      btn.setAttribute("aria-label", on ? "Fermer le menu" : "Ouvrir le menu");
+    }
+    function isOpen() { return btn.getAttribute("aria-expanded") === "true"; }
+
+    /* Le script a pris la main. Le CSS n'affiche le bouton a trois traits
+       qu'a partir de cette marque : script bloque = pas de commande morte a
+       l'ecran, le menu restant alors deplie. */
+    head.setAttribute("data-ek-js", "1");
+    setOpen(false);                            /* LE REPLI INITIAL */
+
+    function open() {
+      setOpen(true);
+      /* Le focus entre dans le panneau : au clavier, on est déjà sur la
+         première rubrique et non renvoyé au début de la page. */
+      var first = panel.querySelector("a, button");
+      if (first && typeof first.focus === "function") first.focus();
+    }
+    /* rendre = true quand la fermeture vient de l'utilisateur (bouton, Échap) :
+       le focus revient alors sur le bouton, jamais dans le vide. */
+    function close(rendre) {
+      /* Si le focus est DANS le panneau, il faut l'en sortir avant de masquer :
+         sinon il reste pose sur un element sans boite de rendu, l'anneau de
+         focus disparait et la tabulation suivante repart du debut du document. */
+      var dedans = panel.contains(document.activeElement);
+      setOpen(false);
+      if ((rendre || dedans) && typeof btn.focus === "function") btn.focus();
+    }
+
+    /* Un vrai <button> : Entrée et Espace déclenchent « click » nativement,
+       l'ouverture comme la fermeture se font donc au clavier sans un octet
+       de code supplémentaire. */
+    btn.addEventListener("click", function () {
+      if (isOpen()) close(true); else open();
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (!isOpen()) return;
+      if (ev.key === "Escape" || ev.key === "Esc") { ev.preventDefault(); close(true); }
+    });
+
+    /* Clic hors du panneau. Le bouton est exclu : son propre gestionnaire a
+       déjà tranché, refermer ici rouvrirait aussitôt. */
+    document.addEventListener("click", function (ev) {
+      if (!isOpen()) return;
+      var cible = ev.target;
+      if (btn === cible || btn.contains(cible) || panel.contains(cible)) return;
+      close(false);
+    });
+
+    /* Au-dessus du point de rupture la barre reprend sa forme normale et le
+       bouton disparaît : on remet l'état à plat pour qu'un retour au mobile
+       ne retrouve pas un panneau resté ouvert. */
+    if (typeof window.matchMedia === "function") {
+      var mq = window.matchMedia("(min-width: 901px)");
+      var sync = function (e) { if (e.matches && isOpen()) setOpen(false); };
+      if (typeof mq.addEventListener === "function") mq.addEventListener("change", sync);
+      else if (typeof mq.addListener === "function") mq.addListener(sync);
+    }
+  })();
+  </script>
+
+  <!-- Contenu principal. Cible du lien d'evitement + point de repere
+       « principal » pour les lecteurs d'ecran. -->
+  <main id="contenu">
+
+  <!-- ===================== HERO DE RUBRIQUE ===================== -->
+  <section class="rub-hero">
+    <div class="ek-wrap">
+      <span class="rub-eyebrow">Emprunter</span>
+      <h1 class="rub-title">Un financement s'étudie avec une personne, pas avec un formulaire.</h1>
+      <p class="rub-lede">EKBANKING n'ouvre aujourd'hui aucune souscription de crédit en ligne. Vous ne trouverez donc sur cette page ni condition, ni simulation, ni promesse chiffrée : rien de tout cela ne peut être annoncé sans dossier. Ce que nous pouvons faire, en revanche, c'est écouter votre projet et vous répondre — précisément, et en vous disant pourquoi.</p>
+      <!-- Deux issues, pas une seule : « Parler à un conseiller » descend vers
+           les coordonnées, qui peuvent être vides tant que l'administration ne
+           les a pas publiées. « Ouvrir un compte » mène, lui, à un formulaire
+           toujours disponible. -->
+      <div class="rub-actions">
+        <a href="#parler-conseiller" class="btn mint">Parler à un conseiller</a>
+        <a href="/app/register.html" class="btn secondary">Ouvrir un compte</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BANDE BLANCHE : la démarche en 4 temps ============ -->
+  <section class="band-white" aria-labelledby="demarche-titre">
+    <div class="ek-wrap">
+      <div class="band-head">
+        <span class="eyebrow">Comment cela se passe</span>
+        <h2 id="demarche-titre">La démarche, en quatre temps</h2>
+        <p>Il n'existe ni parcours automatisé, ni réponse instantanée. Chaque demande suit le même chemin, mené par une personne que vous pouvez rappeler.</p>
+      </div>
+
+      <div class="steps">
+        <div class="step">
+          <span class="num"><span data-icon="mail" data-icon-size="18"></span>Temps 01</span>
+          <h3>Vous prenez contact</h3>
+          <p>Par courriel ou par téléphone, avec les coordonnées publiées plus bas sur cette page. Une phrase suffit pour commencer : ce que vous cherchez à financer, et à quelle échéance.</p>
+        </div>
+        <div class="step">
+          <span class="num"><span data-icon="users" data-icon-size="18"></span>Temps 02</span>
+          <h3>Vous exposez votre projet</h3>
+          <p>Un conseiller vous rappelle et prend le temps de comprendre la nature du projet, sa date, votre situation et ce que vous pouvez y consacrer. Rien n'est engagé à ce stade, ni de votre côté ni du nôtre.</p>
+        </div>
+        <div class="step">
+          <span class="num"><span data-icon="document" data-icon-size="18"></span>Temps 03</span>
+          <h3>Vous réunissez les pièces</h3>
+          <p>Le conseiller vous indique la liste exacte, adaptée à votre situation plutôt qu'à un formulaire type. Elle est toujours plus courte quand le projet est clair.</p>
+        </div>
+        <div class="step">
+          <span class="num"><span data-icon="check" data-icon-size="18"></span>Temps 04</span>
+          <h3>Vous recevez une réponse motivée</h3>
+          <p>Favorable ou non, la réponse vous est donnée explicitement, avec ses raisons. Un avis défavorable n'interdit pas de revenir plus tard avec un dossier différent.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BANDE CRÈME : ce qu'il faut préparer ============ -->
+  <section class="ek-band-cream" aria-labelledby="preparer-titre">
+    <div class="band-head">
+      <span class="eyebrow">Avant l'entretien</span>
+      <h2 id="preparer-titre">Ce qu'un conseiller vous demandera</h2>
+      <p>Rien d'inhabituel : ce sont les éléments qu'examine n'importe quel établissement avant de se prononcer. Les réunir à l'avance fait gagner un aller-retour.</p>
+    </div>
+
+    <div class="tri">
+      <div class="tri-card">
+        <span class="ico" data-icon="user" data-icon-size="26"></span>
+        <h3>Votre identité</h3>
+        <p>Une pièce d'identité en cours de validité et un justificatif de domicile récent. Si votre situation familiale pèse sur le projet, dites-le dès le premier échange.</p>
+      </div>
+      <div class="tri-card">
+        <span class="ico" data-icon="document" data-icon-size="26"></span>
+        <h3>Votre situation</h3>
+        <p>Ce que vous percevez, la régularité de ces ressources, et les engagements que vous remboursez déjà. Un conseiller préfère une situation dite franchement à une situation embellie.</p>
+      </div>
+      <div class="tri-card">
+        <span class="ico" data-icon="wallet" data-icon-size="26"></span>
+        <h3>Votre projet</h3>
+        <p>Ce que vous voulez financer, à quelle date, et ce que vous pouvez y consacrer chaque mois. Un devis, un compromis ou un simple descriptif écrit rendent l'échange bien plus utile.</p>
+      </div>
+    </div>
+
+    <h3 class="subhead">Les projets qu'un conseiller peut étudier</h3>
+    <ul class="chips">
+      <li class="chip">Véhicule</li>
+      <li class="chip">Travaux</li>
+      <li class="chip">Trésorerie</li>
+      <li class="chip">Immobilier</li>
+    </ul>
+    <p class="caveat">Cette liste décrit les situations dont vous pouvez parler à un conseiller. Elle ne constitue ni une offre, ni un engagement de financement, ni la garantie qu'une suite sera donnée. Aucune condition — durée, montant, coût — ne peut être indiquée tant qu'un dossier n'a pas été examiné.</p>
+  </section>
+
+  <!-- ============ BANDE BLANCHE : ce que nous ne faisons pas ============ -->
+  <section class="band-white" aria-labelledby="pasencore-titre">
+    <div class="ek-wrap">
+      <div class="band-head">
+        <span class="eyebrow">En toute transparence</span>
+        <h2 id="pasencore-titre">Ce que nous ne faisons pas encore</h2>
+        <p>Une page de banque qui n'annonce aucune offre mérite qu'on explique pourquoi. Voici, sans détour, ce que vous ne trouverez pas ici.</p>
+      </div>
+
+      <ul class="nots">
+        <li>
+          <strong>Aucune simulation en ligne</strong>
+          <span>Il n'existe sur ce site ni calculateur de mensualité, ni estimation de capacité d'emprunt, ni coût total. Un chiffre affiché sans dossier n'engagerait personne et vous induirait en erreur.</span>
+        </li>
+        <li>
+          <strong>Aucune condition affichée</strong>
+          <span>Ni taux, ni durée, ni montant, ni frais. Ces éléments dépendent d'un dossier et d'un accord : tant qu'aucune offre n'est établie, ils n'ont rien à faire sur une page publique.</span>
+        </li>
+        <li>
+          <strong>Aucun accord immédiat</strong>
+          <span>Personne ne recevra de réponse automatique, favorable ou non. Chaque demande est lue et tranchée par une personne, comme l'est déjà chaque virement sur cette plateforme.</span>
+        </li>
+        <li>
+          <strong>Aucune souscription automatisée</strong>
+          <span>Vous ne pouvez pas déposer un dossier de financement depuis votre espace client : celui-ci gère vos comptes, vos virements et vos cartes, pas vos crédits. Tout passe par un échange direct.</span>
+        </li>
+      </ul>
+
+      <div class="notice">
+        <strong>Mention importante.</strong>
+        EKBANKING est une plateforme de gestion de comptes à validation manuelle,
+        <strong>sans licence bancaire</strong> et <strong>sans connexion aux réseaux bancaires réels</strong>.
+        Elle <strong>n'accorde aucun prêt</strong> et ne distribue aucun contrat d'assurance : ces demandes
+        sont étudiées au cas par cas avec un conseiller, en dehors de toute souscription en ligne.
+        Aucun élément de cette page ne constitue une offre de crédit, une proposition de financement
+        ou un engagement de quelque nature que ce soit.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BANDE CRÈME : parler à un conseiller ============ -->
+  <section class="ek-band-cream" id="parler-conseiller" aria-labelledby="contact-titre">
+    <div class="band-head">
+      <span class="eyebrow">L'étape suivante</span>
+      <h2 id="contact-titre">Parler à un conseiller</h2>
+      <p>Exposez votre projet en quelques lignes : vous serez rappelé, et vous saurez rapidement si nous pouvons y donner une suite.</p>
+    </div>
+
+    <div class="contact-grid">
+      <div>
+        <h3 class="contact-sub">Nos coordonnées</h3>
+        <!-- Les trois lignes arrivent masquées : site-config.js ne les révèle
+             que si l'administrateur les a renseignées. Le libellé est posé par
+             le CSS (::before), donc il disparaît avec la ligne. -->
+        <div class="contact-lines">
+          <a class="cl" data-label="Par courriel" data-ek="contact-email" href="#" style="display:none"></a>
+          <a class="cl" data-label="Par téléphone" data-ek="contact-phone" href="#" style="display:none"></a>
+          <span class="cl" data-label="Nous rencontrer" data-ek="contact-address" style="display:none"></span>
+        </div>
+        <!-- Le repli doit être AUTONOME : renvoyer au pied de page ne servirait
+             à rien, il affiche exactement les mêmes lignes et se vide donc en
+             même temps. On oriente vers deux issues toujours disponibles. -->
+        <p class="contact-note">Ces coordonnées sont celles publiées par l'administration d'EKBANKING. Si aucune n'apparaît ci-dessus, c'est qu'elles ne sont pas encore renseignées : écrivez-nous alors depuis votre espace client, où chaque message est suivi par un conseiller. Si vous n'êtes pas encore client, la demande d'ouverture de compte se dépose depuis le formulaire d'inscription.</p>
+      </div>
+
+      <div>
+        <h3 class="contact-sub">En attendant</h3>
+        <p>Ouvrir un compte courant chez EKBANKING est indépendant de toute demande de financement : cela n'engage rien et ne vaut pas dépôt de dossier. Votre inscription est simplement examinée, puis validée à la main par un administrateur.</p>
+        <div class="rub-actions">
+          <a href="/app/register.html" class="btn">Ouvrir un compte</a>
+          <a href="/app/login.html" class="btn secondary">Accéder à mon espace</a>
+        </div>
+      </div>
+    </div>
+
+    <p class="also">Voir aussi : <a href="/assurer.html">Assurer</a> · <a href="/quotidien.html">Gérer mon quotidien</a> · <a href="/epargne.html">Épargner</a></p>
+  </section>
+
+  <!-- ============================================================
+       PIED DE PAGE COMMUN AUX 5 PAGES DE LA VITRINE
+       Écrit EN DUR. site-config.js n'y pose que la marque et les
+       coordonnées : les 3 lignes de contact arrivent masquées et ne
+       sont révélées que si l'administrateur les a renseignées.
+       ============================================================ -->
+  </main>
+
+  <footer>
+    <div class="foot-inner">
+      <div class="foot-about">
+        <!-- LE MÊME LOGO QUE L'EN-TÊTE, et pas un autre : markup strictement
+             identique à celui de <a class="brand"> ci-dessus. Les deux suivent
+             donc le logo configuré par l'administrateur et ne peuvent pas
+             diverger. Sans logo configuré, site-config.js masque l'image et le
+             nom textuel reste seul (theme.css §18.2). -->
+        <a href="/" class="foot-brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+        <div class="foot-text" id="footer-text" data-ek="footer-text">Plateforme de gestion de comptes à validation manuelle.</div>
+        <ul class="foot-contact">
+          <li><a data-ek="contact-email" href="#" style="display:none"></a></li>
+          <li><a data-ek="contact-phone" href="#" style="display:none"></a></li>
+          <li><span data-ek="contact-address" style="display:none"></span></li>
+        </ul>
+        <p class="foot-note">Vous pouvez aussi nous écrire depuis votre espace client : chaque message y est suivi par un conseiller.</p>
+        <div class="foot-legal">© 2026 <span data-ek="brand-full">EKBANKING</span> · <a href="/politique-cookies.html">Cookies</a></div>
+      </div>
+
+      <nav class="foot-col" aria-label="Rubriques du site">
+        <h2 class="foot-title">Nos rubriques</h2>
+        <div class="foot-links">
+          <a href="/quotidien.html">Gérer mon quotidien</a>
+          <a href="/epargne.html">Épargner</a>
+          <a href="/emprunter.html">Emprunter</a>
+          <a href="/assurer.html">Assurer</a>
+        </div>
+      </nav>
+
+      <nav class="foot-col" aria-label="Accès aux espaces">
+        <h2 class="foot-title">Accès</h2>
+        <div class="foot-links">
+          <a href="/app/login.html">Espace client</a>
+          <a href="/app/register.html">Ouvrir un compte</a>
+          <a href="/admin/login.html">Administration</a>
+        </div>
+      </nav>
+    </div>
+  </footer>
+
+<!-- Bannière de consentement aux cookies. Le script s'auto-injecte ; la
+     politique détaillée vit à /politique-cookies.html (lien au pied de page). -->
+<script src="/shared/cookies.js" defer></script>
+
+</body>
+</html>

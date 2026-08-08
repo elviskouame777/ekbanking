@@ -8,45 +8,38 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="icon" href="/shared/img/logo.svg" />
+
+<!-- ORDRE DE CHARGEMENT COMMUN AUX 5 PAGES DE LA VITRINE :
+     1. /shared/theme.css   design system + socle vitrine (§18)
+     2. <style> local        ce qui n'appartient qu'à CETTE page
+     3. /shared/site-config.js  marque, coordonnées, mentions (contrat data-ek)
+     4. /shared/icons.js        pictogrammes (data-icon) -->
 <link rel="stylesheet" href="/shared/theme.css" />
-<!-- Couche de configuration partagée : marque, pied de page, mentions légales.
-     Tolérante aux pannes — si /api/site-config tombe, le HTML en dur fait foi. -->
-<script src="/shared/site-config.js" defer></script>
 <style>
   /* --------------------------------------------------------------------
-     Styles PROPRES À LA VITRINE.
-     Tout le reste (header, .hero, .notice, .features, .feature, footer,
-     boutons, couleurs) vient de /shared/theme.css. Aucune couleur en dur :
-     uniquement des var(--ek-...).
+     Styles PROPRES À LA PAGE D'ACCUEIL.
+     L'en-tête, le pied de page, .ek-wrap et les cartes de rubrique
+     (.ek-rubrique) sont partagés par les 5 pages : ils vivent dans
+     /shared/theme.css §18. Rien de tout cela ne doit être redéfini ici.
+     Aucune couleur en dur : uniquement des var(--ek-...).
      -------------------------------------------------------------------- */
-
-  /* L'en-tête est collant : les ancres du menu ne doivent pas passer dessous */
-  section[id], .feature[id] { scroll-margin-top: 96px; }
 
   /* Les blocs pilotés par le JS s'escamotent VRAIMENT : plusieurs d'entre eux
      portent un display:flex/grid qui battrait le [hidden] du navigateur. */
   [hidden] { display: none !important; }
 
-  /* Le menu éditorial et les 2 CTA forment le bloc de droite de l'en-tête */
-  .head-right {
-    display: flex;
-    align-items: center;
-    gap: clamp(14px, 2.4vw, 30px);
-    flex-wrap: wrap;
-  }
-
-  /* Bloc de contenu centré, largeur du design system */
-  .wrap {
-    max-width: var(--ek-container);
-    margin: 0 auto;
-    padding-left: clamp(16px, 5vw, 24px);
-    padding-right: clamp(16px, 5vw, 24px);
-  }
-
   /* ==================================================================
-     HERO EN CARROUSEL
-     Affiché uniquement si l'API fournit au moins une diapositive.
-     Sinon, c'est le hero statique (#hero-static) qui reste à l'écran.
+     HERO EN CARROUSEL — SCINDÉ EN DEUX
+     À GAUCHE le texte et les boutons, à DROITE l'image dans un cadre à
+     FORMAT FIXE (.ek-media-frame, theme.css §18.5).
+     Affiché uniquement si l'API fournit au moins une diapositive. Sinon,
+     c'est le hero statique (#hero-static) qui reste à l'écran.
+
+     POURQUOI PLUS DE VOILE. L'image ne court plus en fond derrière le texte :
+     elle est confinée dans sa colonne. Le texte est donc posé sur l'aplat vert
+     nu (--ek-on-green sur --ek-green = 12,4:1), et tout l'échafaudage de voile
+     dégradé — avec ses replis color-mix et ses seuils à 720/1000px — n'a plus
+     d'objet. Un problème de contraste en moins, définitivement.
      ================================================================== */
   .hero-carousel {
     position: relative;
@@ -55,14 +48,22 @@
     background: var(--ek-green);
     border-bottom: 1px solid var(--ek-green-press);
   }
+
+  /* Les diapositives sont EMPILÉES DANS LA MÊME CELLULE DE GRILLE plutôt que
+     posées en position:absolute. Deux conséquences voulues :
+     · la hauteur du hero est celle de la diapositive la plus haute, donc
+       AUCUN saut de mise en page d'une diapositive à l'autre ;
+     · sur téléphone, où le texte et l'image s'empilent, rien n'est jamais
+       rogné — une boîte absolue, elle, ne peut pas pousser son conteneur. */
   .hc-viewport {
-    position: relative;
+    display: grid;
+    grid-template-columns: 1fr;
     min-height: clamp(430px, 66vh, 640px);
   }
 
   .hc-slide {
-    position: absolute;
-    inset: 0;
+    grid-row: 1;
+    grid-column: 1;
     display: flex;
     align-items: center;
     opacity: 0;
@@ -76,38 +77,39 @@
     transition: opacity 700ms cubic-bezier(0.4, 0, 0.2, 1), visibility 0s;
   }
 
-  .hc-media { position: absolute; inset: 0; z-index: 0; }
-  .hc-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
-
-  /* Voile de lisibilité. Repli sans color-mix : aplat vert à 72 % — le texte
-     blanc reste lisible même sur un navigateur qui ignore color-mix(). */
-  .hc-veil {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background: var(--ek-green);
-    opacity: 0.74;
-  }
-  @supports (background: color-mix(in srgb, white 50%, transparent)) {
-    .hc-veil {
-      opacity: 1;
-      background: linear-gradient(100deg,
-        color-mix(in srgb, var(--ek-green) 95%, transparent) 0%,
-        color-mix(in srgb, var(--ek-green) 84%, transparent) 44%,
-        color-mix(in srgb, var(--ek-green) 36%, transparent) 100%);
-    }
-  }
-
+  /* LES DEUX COLONNES. minmax(0, …) et non 1.05fr seul : sans plancher à 0,
+     une image large imposerait sa taille intrinsèque à sa piste et ferait
+     déborder la PAGE. */
   .hc-body {
     position: relative;
     z-index: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    align-items: center;
+    gap: clamp(24px, 4vw, 56px);
     width: 100%;
     max-width: var(--ek-container);
     margin: 0 auto;
-    padding: clamp(56px, 10vh, 104px) clamp(16px, 5vw, 24px) clamp(76px, 12vh, 120px);
+    padding: clamp(48px, 8vh, 96px) clamp(16px, 5vw, 24px) clamp(76px, 12vh, 120px);
     text-align: left;
   }
+  /* Diapositive sans image : le texte reprend toute la largeur plutôt que de
+     laisser une colonne vide à sa droite. */
+  .hc-body.is-text-only { grid-template-columns: minmax(0, 1fr); }
   .hc-text { max-width: 640px; }
+
+  /* LE CADRE IMAGE. Il impose SON rapport ; l'image le remplit en cover.
+     Quelle que soit la taille ou les proportions du fichier téléversé par
+     l'administrateur — portrait, panoramique, minuscule ou énorme — le hero
+     garde exactement la même géométrie, et l'image n'est ni déformée ni
+     débordante. Le fond de repli du cadre (dégradé de la charte) tient la
+     place si l'image manque ou casse : jamais de trou. */
+  .hc-figure {
+    --ek-frame-ratio: 4 / 3;
+    width: 100%;
+    max-width: 540px;
+    margin-left: auto;      /* le cadre s'appuie sur le bord droit du contenu */
+  }
 
   .hc-eyebrow {
     display: block;
@@ -209,8 +211,25 @@
     outline-offset: 3px;
   }
 
+  /* --- Sous 860px : UNE SEULE COLONNE ---------------------------------
+     Le texte d'abord, l'image en dessous — c'est déjà l'ordre du document,
+     donc rien à réordonner et aucun décalage entre ce qu'on lit et ce que
+     lit un lecteur d'écran. Le cadre s'aplatit en 16/10 : en 4/3 sur une
+     colonne pleine largeur, il repousserait les boutons hors de l'écran. */
+  @media (max-width: 860px) {
+    .hc-body {
+      grid-template-columns: minmax(0, 1fr);
+      gap: clamp(20px, 4vw, 32px);
+    }
+    .hc-figure {
+      --ek-frame-ratio: 16 / 10;
+      max-width: none;
+      margin-left: 0;
+    }
+  }
+
   @media (max-width: 720px) {
-    .hc-viewport { min-height: clamp(400px, 72vh, 560px); }
+    .hc-viewport { min-height: clamp(360px, 60vh, 520px); }
     .hc-cta { width: 100%; }
     /* Le bas du hero doit laisser passer la barre de contrôles empilée. */
     .hc-body { padding-bottom: clamp(112px, 18vh, 152px); }
@@ -239,26 +258,6 @@
     }
     .hc-dots { flex-wrap: wrap; }
     .hc-arrows { justify-content: flex-start; }
-  }
-
-  /* Le voile DENSE bascule dès 1000px, pas à 720px. Au-dessus de 720px, le
-     dégradé DIAGONAL laisse l'image transparaître à droite alors que le
-     chapô (.hc-sub, le texte le plus long et le plus fin) court jusqu'à
-     ~86 % de la largeur : le contraste y tombait sous 4,5:1 entre 721px et
-     ~960px. À 1000px le dégradé diagonal tient déjà 5,8:1, il n'y a donc
-     pas de trou entre les deux régimes. */
-  @media (max-width: 1000px) {
-    .hc-veil { opacity: 0.82; }
-  }
-  @supports (background: color-mix(in srgb, white 50%, transparent)) {
-    @media (max-width: 1000px) {
-      .hc-veil {
-        opacity: 1;
-        background: linear-gradient(180deg,
-          color-mix(in srgb, var(--ek-green) 80%, transparent) 0%,
-          color-mix(in srgb, var(--ek-green) 93%, transparent) 100%);
-      }
-    }
   }
 
   /* --- Signature Saham : 3 blocs d'action juste sous le hero ----------- */
@@ -297,7 +296,7 @@
   /* Le hero en carrousel apporte déjà une respiration : quand il est actif,
      la marge haute du bloc d'accès est réduite (classe posée par le JS). */
   body.has-carousel .access { padding-top: clamp(34px, 6vh, 56px); border-top: 0; }
-  body.has-carousel .wrap > .access { margin-top: clamp(8px, 2vh, 20px); }
+  body.has-carousel .ek-wrap > .access { margin-top: clamp(8px, 2vh, 20px); }
 
   /* --- Titre de bande (au-dessus d'une grille de cartes) --------------- */
   .band-head { max-width: 640px; margin: 0 0 var(--ek-sp-6); }
@@ -404,7 +403,7 @@
     .gal-item.is-dup { display: none !important; }
   }
 
-  /* --- Illustration des 4 cartes de services --------------------------- */
+  /* --- Illustration des 4 cartes de rubrique --------------------------- */
   .features .feature { padding: 0; overflow: hidden; }
   .feature-media {
     margin: 0;
@@ -418,7 +417,7 @@
     height: auto;
     object-fit: cover;
   }
-  .feature-body { padding: var(--ek-sp-5); }
+  .feature-body { padding: var(--ek-sp-5); display: flex; flex-direction: column; flex: 1 1 auto; }
 
   /* --- Parcours d'une opération : 3 étapes ------------------------------ */
   .steps {
@@ -428,13 +427,21 @@
   }
   .step { padding-top: var(--ek-sp-4); border-top: 3px solid var(--ek-mint); }
   .step .num {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: var(--ek-sp-2);
     font-size: var(--ek-fs-xs);
     font-weight: 600;
     letter-spacing: var(--ek-track-caps);
     text-transform: uppercase;
     color: var(--ek-mint-ink);
   }
+  /* Même garde-fou que pour .eyebrow : sur fond crème, --ek-mint-ink ne fait
+     que 4,27:1 pour un 11px/600, sous le seuil AA. Vert forêt = 10,35:1. */
+  .ek-band-cream .step .num { color: var(--ek-green); }
+  /* Le pictogramme n'arrive qu'avec icons.js : sans script, le <span> reste
+     vide et la ligne se referme sur elle-même — aucun trou dans la mise en page. */
+  .step .num [data-icon]:empty { display: none; }
   .step h3 {
     margin: var(--ek-sp-2) 0 var(--ek-sp-2);
     font-size: 1.0625rem;
@@ -445,8 +452,8 @@
   /* --- Bande crème de clôture : mention légale + dernier appel --------- */
   .closing { text-align: center; }
   .closing .band-head { margin-left: auto; margin-right: auto; text-align: center; }
-  /* La mention légale est désormais posée sur une bande BLANCHE : elle garde
-     son aplat crème et son liseré or, qui la détachent du reste. */
+  /* La mention légale est posée sur une bande BLANCHE : elle garde son aplat
+     crème et son liseré or, qui la détachent du reste. */
   .closing .notice { margin-bottom: var(--ek-sp-6); }
   .closing .notice strong { color: var(--ek-ink); }
   .closing .actions { justify-content: center; }
@@ -473,40 +480,9 @@
     color: var(--ek-ink);
   }
 
-  /* --- Pied de page ---------------------------------------------------- */
-  .foot-inner {
-    max-width: var(--ek-container);
-    margin: 0 auto;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ek-sp-4);
-    flex-wrap: wrap;
-    text-align: left;
-  }
-  .foot-links { display: flex; gap: var(--ek-sp-5); flex-wrap: wrap; }
-  .foot-legal { margin-top: var(--ek-sp-1); font-size: var(--ek-fs-xs); letter-spacing: 0.03em; }
-  .foot-contact {
-    display: flex;
-    gap: var(--ek-sp-2) var(--ek-sp-5);
-    flex-wrap: wrap;
-    margin: var(--ek-sp-2) 0 0;
-    padding: 0;
-    list-style: none;
-    font-size: var(--ek-fs-xs);
-    letter-spacing: 0.03em;
-  }
-
   @media (max-width: 720px) {
     .access-block + .access-block { padding-left: 0; border-left: 0; }
     .access { gap: var(--ek-sp-5); }
-    .head-right { width: 100%; }
-    .foot-inner { justify-content: center; text-align: center; }
-    .foot-contact { justify-content: center; }
-
-    /* Les 2 CTA de l'en-tête prennent la largeur plutôt que de se serrer
-       l'un contre l'autre sur une ligne de 288px. */
-    .head-right > .btn { flex: 1 1 46%; }
     .band-white { padding: clamp(36px, 6vh, 60px) 0; }
     .closing .actions .btn,
     .closing .actions .btn.large { width: 100%; }
@@ -516,74 +492,162 @@
      Sur pointeur grossier ET sur petit écran, pour que la règle soit
      vérifiable en redimensionnant la fenêtre. */
   @media (pointer: coarse), (max-width: 900px) {
-    header .btn,
     .hero .actions .btn,
     .closing .actions .btn,
     .gal-play,
     .hc-cta { min-height: 44px; }
 
-    /* Liens de navigation et de pied de page : 31px de haut par défaut. */
-    .foot-links a,
-    .access-block a,
-    .feature-body a,
-    .foot-contact a {
+    .access-block a {
       display: inline-flex;
       align-items: center;
       min-height: 44px;
     }
-  }
-
-  /* --- La nav de la vitrine reste TEXTUELLE sous 520px -------------------
-     /shared/theme.css replie `.nav a` en « icônes seules » (width:44px ;
-     font-size:0) sous 520px. Cette bascule est pensée pour les barres
-     APPLICATIVES, dont chaque entrée porte une icône (data-icon posé par
-     app.js). Les cinq liens de rubrique de la vitrine sont purement
-     textuels : réduits à font-size:0 ils deviennent cinq pastilles vides.
-     On leur rend donc leur libellé — et une cible de 44px de haut.
-     Le sélecteur reprend `nav.nav` : la règle du socle passe par `.nav a`,
-     et une suite de sélecteurs de TYPE ne pèse jamais plus lourd qu'une
-     classe — sans le `.nav` ici, l'override serait sans effet. */
-  @media (max-width: 520px) {
-    body > header nav.nav { gap: 8px 16px; justify-content: flex-start; }
-    body > header nav.nav a {
-      display: inline-flex;
-      align-items: center;
-      width: auto;
-      height: auto;
-      min-height: 44px;
-      padding: 8px 0;
-      font-size: var(--ek-fs-xs);
-      letter-spacing: var(--ek-track-caps);
-      border-radius: 0;
-    }
-    body > header nav.nav a::after { left: 0; right: 0; bottom: 0; }
   }
 
   /* --- 420 px : petits téléphones (320 / 375 px) ---------------------- */
   @media (max-width: 420px) {
-    .head-right > .btn { flex: 1 1 100%; }
     .gal-item { flex: 0 0 min(240px, 78vw); }
     .access-block h2 { font-size: 1.15rem; }
   }
 </style>
+<!-- Couche de configuration partagée : marque, pied de page, mentions légales.
+     Tolérante aux pannes — si /api/site-config tombe, le HTML en dur fait foi. -->
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js" defer></script>
 </head>
 <body>
 
-  <header>
+  <!-- Lien d'evitement (WCAG 2.4.1). Ecrit en dur : premier element
+       tabulable de la page, il fonctionne sans JavaScript. -->
+  <a class="ek-skip" href="#contenu">Aller au contenu</a>
+
+  <!-- ============================================================
+       EN-TÊTE COMMUN AUX 5 PAGES DE LA VITRINE
+       Écrit EN DUR : sans JavaScript, il reste entier et navigable.
+       Sur la page d'accueil, AUCUNE rubrique n'est courante.
+       ============================================================ -->
+  <header id="ek-header" data-ek-menu="open">
+    <!-- LE BOUTON À TROIS TRAITS. Premier enfant de l'en-tête : il est donc à
+         GAUCHE de l'écran, avant la marque, et premier dans l'ordre de
+         tabulation. Il ne s'affiche que sous 900px (theme.css §18.4).
+         aria-expanded="true" décrit l'état RÉEL du panneau tel qu'il est écrit
+         ici — ouvert. Le script ci-dessous le referme et corrige l'attribut
+         dans le même mouvement : l'annonce ne ment jamais. -->
+    <button type="button" class="ek-burger" id="ek-burger"
+            aria-controls="ek-menu" aria-expanded="true" aria-label="Ouvrir le menu">
+      <svg class="ek-burger-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <svg class="ek-burger-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+    </button>
+
     <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
 
-    <div class="head-right">
-      <nav class="nav" aria-label="Rubriques du site">
-        <a href="#comptes">Gérer mon compte</a>
-        <a href="#virements">Virements</a>
-        <a href="#cartes">Cartes</a>
-        <a href="#galerie">En images</a>
-        <a href="#securite">Sécurité</a>
+    <div class="head-right" id="ek-menu">
+      <nav class="nav site-nav" aria-label="Rubriques du site">
+        <a href="/quotidien.html">Gérer mon quotidien</a>
+        <a href="/epargne.html">Épargner</a>
+        <a href="/emprunter.html">Emprunter</a>
+        <a href="/assurer.html">Assurer</a>
       </nav>
-      <a href="/app/register.html" class="btn">Devenir client</a>
-      <a href="/app/login.html" class="btn secondary">Accéder à mon compte</a>
+      <div class="head-cta">
+        <a href="/app/register.html" class="btn">Devenir client</a>
+        <a href="/app/login.html" class="btn secondary">Accéder à mon compte</a>
+      </div>
     </div>
   </header>
+
+  <!-- ============================================================
+       REPLI DU MENU — script posé JUSTE APRÈS l'en-tête.
+       Il s'exécute pendant l'analyse du document, dès que le bouton et le
+       panneau existent : le menu est donc déjà replié au premier affichage,
+       sans clignotement, et sans attendre le moindre fichier externe.
+       SENS DE LA MÉCANIQUE : le HTML livre le panneau OUVERT, le script le
+       REFERME. Script bloqué, en erreur ou jamais chargé = menu déplié, donc
+       site navigable. Ne jamais inverser (voir theme.css §18.4).
+       ============================================================ -->
+  <script>
+  (function () {
+    "use strict";
+
+    var head  = document.getElementById("ek-header");
+    var btn   = document.getElementById("ek-burger");
+    var panel = document.getElementById("ek-menu");
+    if (!head || !btn || !panel) return;      /* markup incomplet : on n'y touche pas */
+
+    /* Un seul endroit écrit l'état : l'attribut du panneau et celui du bouton
+       ne peuvent pas se désynchroniser. */
+    function setOpen(on) {
+      head.setAttribute("data-ek-menu", on ? "open" : "closed");
+      btn.setAttribute("aria-expanded", on ? "true" : "false");
+      btn.setAttribute("aria-label", on ? "Fermer le menu" : "Ouvrir le menu");
+    }
+    function isOpen() { return btn.getAttribute("aria-expanded") === "true"; }
+
+    /* Le script a pris la main. Le CSS n'affiche le bouton a trois traits
+       qu'a partir de cette marque : script bloque = pas de commande morte a
+       l'ecran, le menu restant alors deplie. */
+    head.setAttribute("data-ek-js", "1");
+    setOpen(false);                            /* LE REPLI INITIAL */
+
+    function open() {
+      setOpen(true);
+      /* Le focus entre dans le panneau : au clavier, on est déjà sur la
+         première rubrique et non renvoyé au début de la page. */
+      var first = panel.querySelector("a, button");
+      if (first && typeof first.focus === "function") first.focus();
+    }
+    /* rendre = true quand la fermeture vient de l'utilisateur (bouton, Échap) :
+       le focus revient alors sur le bouton, jamais dans le vide. */
+    function close(rendre) {
+      /* Si le focus est DANS le panneau, il faut l'en sortir avant de masquer :
+         sinon il reste pose sur un element sans boite de rendu, l'anneau de
+         focus disparait et la tabulation suivante repart du debut du document. */
+      var dedans = panel.contains(document.activeElement);
+      setOpen(false);
+      if ((rendre || dedans) && typeof btn.focus === "function") btn.focus();
+    }
+
+    /* Un vrai <button> : Entrée et Espace déclenchent « click » nativement,
+       l'ouverture comme la fermeture se font donc au clavier sans un octet
+       de code supplémentaire. */
+    btn.addEventListener("click", function () {
+      if (isOpen()) close(true); else open();
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (!isOpen()) return;
+      if (ev.key === "Escape" || ev.key === "Esc") { ev.preventDefault(); close(true); }
+    });
+
+    /* Clic hors du panneau. Le bouton est exclu : son propre gestionnaire a
+       déjà tranché, refermer ici rouvrirait aussitôt. */
+    document.addEventListener("click", function (ev) {
+      if (!isOpen()) return;
+      var cible = ev.target;
+      if (btn === cible || btn.contains(cible) || panel.contains(cible)) return;
+      close(false);
+    });
+
+    /* Au-dessus du point de rupture la barre reprend sa forme normale et le
+       bouton disparaît : on remet l'état à plat pour qu'un retour au mobile
+       ne retrouve pas un panneau resté ouvert. */
+    if (typeof window.matchMedia === "function") {
+      var mq = window.matchMedia("(min-width: 901px)");
+      var sync = function (e) { if (e.matches && isOpen()) setOpen(false); };
+      if (typeof mq.addEventListener === "function") mq.addEventListener("change", sync);
+      else if (typeof mq.addListener === "function") mq.addListener(sync);
+    }
+  })();
+  </script>
+
+  <!-- Contenu principal. Cible du lien d'evitement + point de repere
+       « principal » pour les lecteurs d'ecran. -->
+  <main id="contenu">
 
   <!-- ================= HERO EN CARROUSEL =================
        Masqué tant que l'API n'a pas fourni de diapositive : c'est le hero
@@ -644,7 +708,7 @@
   </section>
 
   <!-- ====== 3 BLOCS D'ACTION (signature Saham) ====== -->
-  <div class="wrap">
+  <div class="ek-wrap">
     <section class="access" aria-label="Accès rapides">
       <div class="access-block">
         <h2><span class="line">Vous souhaitez</span><span class="line">ouvrir un compte ?</span></h2>
@@ -656,75 +720,82 @@
       </div>
       <div class="access-block">
         <h2><span class="line">Besoin d'aide</span><span class="line">sur un virement ?</span></h2>
-        <a href="#virements">Consulter le guide</a>
+        <a href="/quotidien.html">Voir la rubrique quotidien</a>
       </div>
     </section>
   </div>
 
-  <!-- ================= BANDE CRÈME : les 4 services ================= -->
-  <section class="features" id="services">
+  <!-- ================= BANDE CRÈME : LES 4 RUBRIQUES =================
+       Ce bloc remplace les anciennes sections à ancres (#comptes,
+       #virements, #cartes, #securite). Chaque carte mène à une PAGE
+       indépendante, à son propre chemin, partageable par son URL. -->
+  <section class="features">
     <div class="band-head">
-      <span class="eyebrow">Nos services</span>
-      <h2>Tout votre quotidien bancaire, sous contrôle</h2>
-      <p>Comptes, virements, cartes et historique : quatre briques simples, chacune encadrée par une validation humaine.</p>
+      <span class="eyebrow">Nos rubriques</span>
+      <h2>Par où souhaitez-vous commencer ?</h2>
+      <p>Quatre entrées, quatre pages. Chacune dit exactement ce qu'EKBANKING fait aujourd'hui — et ce qu'elle ne fait pas encore en ligne.</p>
     </div>
 
-    <div class="feature" id="comptes">
+    <a class="feature ek-rubrique" href="/quotidien.html">
       <figure class="feature-media">
-        <img src="/shared/img/section-1.svg" alt="Illustration : lignes de registre empilées, évoquant les comptes" loading="lazy" decoding="async" />
+        <img src="/shared/img/section-2.svg" alt="" loading="lazy" decoding="async" />
       </figure>
       <div class="feature-body">
-        <h3>Comptes &amp; soldes</h3>
-        <p>Chaque client dispose d'un compte identifié par un numéro EKBANKING propre, avec suivi du solde en temps réel et consultation à tout moment depuis votre espace.</p>
-        <a href="/app/register.html">Ouvrir mon compte</a>
+        <h3>Gérer mon quotidien</h3>
+        <p>Compte courant, virements internes et externes, bénéficiaires enregistrés, cartes virtuelles, relevés et attestations d'IBAN en PDF. Chaque opération passe par une file de validation tenue par une personne réelle.</p>
+        <span class="ek-rubrique-go">Découvrir</span>
       </div>
-    </div>
+    </a>
 
-    <div class="feature" id="virements">
+    <!-- ILLUSTRATION CHOISIE AVEC SOIN : surtout PAS section-5.svg (barres
+         croissantes). Une courbe qui monte à côté du mot « Épargner » se lit
+         comme un rendement — or ce compte n'en verse aucun. Le registre
+         empilé, lui, dit ce qu'est réellement l'épargne ici : un second compte. -->
+    <a class="feature ek-rubrique" href="/epargne.html">
       <figure class="feature-media">
-        <img src="/shared/img/section-2.svg" alt="Illustration : arcs de flux reliant deux pôles, évoquant les virements" loading="lazy" decoding="async" />
+        <img src="/shared/img/section-1.svg" alt="" loading="lazy" decoding="async" />
       </figure>
       <div class="feature-body">
-        <h3>Virements contrôlés</h3>
-        <p>Tout virement, interne ou externe, passe par une file d'attente : l'administrateur approuve, rejette ou bloque chaque opération, et vous en suivez le statut en direct.</p>
-        <a href="/app/login.html">Faire un virement</a>
+        <h3>Épargner</h3>
+        <p>Le compte d'épargne est un second compte, distinct du compte courant et ouvert sur demande. Mêmes règles, même validation manuelle, mêmes relevés. Ce n'est pas un placement : aucun intérêt n'y est versé.</p>
+        <span class="ek-rubrique-go">Découvrir</span>
       </div>
-    </div>
+    </a>
 
-    <div class="feature" id="cartes">
+    <a class="feature ek-rubrique" href="/emprunter.html">
       <figure class="feature-media">
-        <img src="/shared/img/section-3.svg" alt="Illustration : rectangles arrondis superposés en oblique, évoquant les cartes virtuelles" loading="lazy" decoding="async" />
+        <img src="/shared/img/section-6.svg" alt="" loading="lazy" decoding="async" />
       </figure>
       <div class="feature-body">
-        <h3>Cartes virtuelles</h3>
-        <p>Demandez une carte interne EKBANKING, activée après validation, avec blocage instantané possible à tout moment depuis votre espace client.</p>
-        <a href="/app/login.html">Demander une carte</a>
+        <h3>Emprunter</h3>
+        <p>Aucun crédit ne se souscrit en ligne chez EKBANKING. Vous exposez votre projet, un conseiller étudie la demande au cas par cas et vous rappelle. La page décrit la démarche et ce qu'il faut réunir.</p>
+        <span class="ek-rubrique-go">Découvrir</span>
       </div>
-    </div>
+    </a>
 
-    <div class="feature" id="historique">
+    <a class="feature ek-rubrique" href="/assurer.html">
       <figure class="feature-media">
-        <img src="/shared/img/section-5.svg" alt="Illustration : jalons alignés sur un axe et barres croissantes, évoquant l'historique" loading="lazy" decoding="async" />
+        <img src="/shared/img/section-4.svg" alt="" loading="lazy" decoding="async" />
       </figure>
       <div class="feature-body">
-        <h3>Historique complet</h3>
-        <p>Chaque mouvement est enregistré dans un registre auditable — transparence totale sur les entrées et les sorties, sans ligne cachée.</p>
-        <a href="/app/login.html">Voir mon historique</a>
+        <h3>Assurer</h3>
+        <p>EKBANKING ne distribue aujourd'hui aucun contrat d'assurance en ligne. Dites-nous ce que vous cherchez à protéger : votre demande est examinée par un conseiller, qui vous répond individuellement.</p>
+        <span class="ek-rubrique-go">Découvrir</span>
       </div>
-    </div>
+    </a>
   </section>
 
   <!-- ================= BANDE D'IMAGES DÉFILANTES ================= -->
-  <section class="band-white gallery" id="galerie">
-    <div class="wrap">
+  <section class="band-white gallery" aria-labelledby="galerie-titre">
+    <div class="ek-wrap">
       <div class="band-head">
         <span class="eyebrow">En images</span>
-        <h2>EKBANKING en un coup d'œil</h2>
+        <h2 id="galerie-titre">EKBANKING en un coup d'œil</h2>
         <p>Faites défiler la bande — à la main, au doigt ou au clavier — pour parcourir l'univers de la banque.</p>
       </div>
     </div>
 
-    <div class="wrap">
+    <div class="ek-wrap">
       <!-- Pause explicite de la bande (WCAG 2.2.2). Révélée par le JS
            uniquement quand le défilement automatique est réellement engagé :
            sans JS, la bande ne bouge pas et le bouton n'aurait pas d'objet. -->
@@ -780,27 +851,27 @@
     </div>
   </section>
 
-  <!-- ================= BANDE BLANCHE : sécurité / parcours ================= -->
-  <section class="ek-band-cream" id="securite">
+  <!-- ================= BANDE CRÈME : parcours en 3 étapes ================= -->
+  <section class="ek-band-cream" aria-labelledby="parcours-titre">
     <div class="band-head">
       <span class="eyebrow">Sécurité</span>
-      <h2>Le contrôle humain, à chaque étape</h2>
+      <h2 id="parcours-titre">Le contrôle humain, à chaque étape</h2>
       <p>Aucune opération n'est exécutée automatiquement. Voici le parcours suivi par chacune de vos demandes.</p>
     </div>
 
     <div class="steps">
       <div class="step">
-        <span class="num">Étape 01</span>
+        <span class="num"><span data-icon="document" data-icon-size="18"></span>Étape 01</span>
         <h3>Vous déposez la demande</h3>
         <p>Inscription, virement ou carte : votre demande est enregistrée depuis votre espace et prend immédiatement le statut « en attente ».</p>
       </div>
       <div class="step">
-        <span class="num">Étape 02</span>
+        <span class="num"><span data-icon="users" data-icon-size="18"></span>Étape 02</span>
         <h3>Un administrateur vérifie</h3>
         <p>Un opérateur EKBANKING examine le dossier, contrôle le solde et la cohérence de l'opération, puis approuve, rejette ou bloque.</p>
       </div>
       <div class="step">
-        <span class="num">Étape 03</span>
+        <span class="num"><span data-icon="check" data-icon-size="18"></span>Étape 03</span>
         <h3>La décision est tracée</h3>
         <p>Le statut est mis à jour dans votre espace et l'écriture correspondante est inscrite au registre, consultable à tout moment.</p>
       </div>
@@ -808,23 +879,28 @@
   </section>
 
   <!-- ================= BANDE BLANCHE : mention légale + appel final ================= -->
-  <section class="band-white closing" id="a-propos">
-    <div class="wrap">
+  <section class="band-white closing" aria-labelledby="apropos-titre">
+    <div class="ek-wrap">
       <div class="band-head">
         <span class="eyebrow">À lire avant d'ouvrir un compte</span>
-        <h2>Ce qu'EKBANKING est — et ce qu'elle n'est pas</h2>
+        <h2 id="apropos-titre">Ce qu'EKBANKING est — et ce qu'elle n'est pas</h2>
       </div>
 
       <div class="notice">
-        <!-- L'amorce reste écrite en dur : la mention ne peut jamais perdre son
-             étiquette, même si l'admin vide le champ. Le corps, lui, vient de
-             footer.legalNotice (data-ek), avec le texte ci-dessous en repli. -->
+        <!-- ÉCRITE EN DUR, comme sur les 4 pages de rubrique, et VOLONTAIREMENT
+             SANS data-ek="legal-notice" : tant que le corps venait de
+             footer.legalNotice, une valeur en base plus faible (sans « sans
+             licence bancaire », sans la phrase prêt/assurance) l'écrasait
+             silencieusement — le filet ne voyait qu'un nœud vidé ou masqué,
+             pas un nœud édulcoré. Cette mention n'est plus pilotable. -->
         <strong>Mention importante.</strong>
-        <span id="legal-notice" data-ek="legal-notice">EKBANKING est une plateforme de gestion de comptes à validation manuelle,
+        <span id="legal-notice">EKBANKING est une plateforme de gestion de comptes à validation manuelle,
         <strong>sans licence bancaire</strong> et <strong>sans connexion aux réseaux bancaires réels</strong> :
         pas de SWIFT, pas d'émission de carte Visa/Mastercard, pas d'accès aux systèmes de paiement interbancaires.
         Toute demande d'inscription, de virement ou de carte est examinée et validée par un administrateur.
-        Les comptes, virements et cartes décrits sur cette page sont internes à la plateforme EKBANKING.</span>
+        Les comptes, virements et cartes décrits sur ce site sont internes à la plateforme EKBANKING.
+        EKBANKING n'accorde aucun prêt et ne distribue aucun contrat d'assurance : ces demandes sont
+        étudiées au cas par cas avec un conseiller, en dehors de toute souscription en ligne.</span>
       </div>
 
       <div class="actions">
@@ -834,35 +910,63 @@
     </div>
   </section>
 
-  <!-- ================= PIED DE PAGE ================= -->
+  <!-- ============================================================
+       PIED DE PAGE COMMUN AUX 5 PAGES DE LA VITRINE
+       Écrit EN DUR. site-config.js n'y pose que la marque et les
+       coordonnées : les 3 lignes de contact arrivent masquées et ne
+       sont révélées que si l'administrateur les a renseignées.
+       ============================================================ -->
+  </main>
+
   <footer>
     <div class="foot-inner">
-      <div>
-        <div id="footer-text" data-ek="footer-text">Plateforme de gestion de comptes à validation manuelle.</div>
-        <div class="foot-legal">© 2026 <span data-ek="brand-full">EKBANKING</span></div>
+      <div class="foot-about">
+        <!-- LE MÊME LOGO QUE L'EN-TÊTE, et pas un autre : markup strictement
+             identique à celui de <a class="brand"> ci-dessus. Les deux suivent
+             donc le logo configuré par l'administrateur et ne peuvent pas
+             diverger. Sans logo configuré, site-config.js masque l'image et le
+             nom textuel reste seul (theme.css §18.2). -->
+        <a href="/" class="foot-brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+        <div class="foot-text" id="footer-text" data-ek="footer-text">Plateforme de gestion de comptes à validation manuelle.</div>
         <ul class="foot-contact">
-          <!-- Ces éléments restent masqués tant que l'admin n'a rien renseigné :
-               site-config.js ne rétablit l'affichage que si la donnée existe. -->
           <li><a data-ek="contact-email" href="#" style="display:none"></a></li>
           <li><a data-ek="contact-phone" href="#" style="display:none"></a></li>
           <li><span data-ek="contact-address" style="display:none"></span></li>
         </ul>
+        <p class="foot-note">Vous pouvez aussi nous écrire depuis votre espace client : chaque message y est suivi par un conseiller.</p>
+        <div class="foot-legal">© 2026 <span data-ek="brand-full">EKBANKING</span> · <a href="/politique-cookies.html">Cookies</a></div>
       </div>
-      <nav class="foot-links" aria-label="Liens de pied de page">
-        <a href="/app/login.html">Espace client</a>
-        <a href="/app/register.html">Ouvrir un compte</a>
-        <a href="/admin/login.html">Administration</a>
+
+      <nav class="foot-col" aria-label="Rubriques du site">
+        <h2 class="foot-title">Nos rubriques</h2>
+        <div class="foot-links">
+          <a href="/quotidien.html">Gérer mon quotidien</a>
+          <a href="/epargne.html">Épargner</a>
+          <a href="/emprunter.html">Emprunter</a>
+          <a href="/assurer.html">Assurer</a>
+        </div>
+      </nav>
+
+      <nav class="foot-col" aria-label="Accès aux espaces">
+        <h2 class="foot-title">Accès</h2>
+        <div class="foot-links">
+          <a href="/app/login.html">Espace client</a>
+          <a href="/app/register.html">Ouvrir un compte</a>
+          <a href="/admin/login.html">Administration</a>
+        </div>
       </nav>
     </div>
   </footer>
 
 <script>
 /* ==========================================================================
-   VITRINE EKBANKING — carrousel du hero, bande d'images, illustrations.
+   PAGE D'ACCUEIL EKBANKING — carrousel du hero, bande d'images, illustrations.
    · Toute donnée venant de l'API est posée avec textContent / setAttribute
      après filtrage d'URL : l'admin ne peut pas injecter de HTML ici.
    · Si /api/site-config est injoignable, RIEN ne bouge : le contenu écrit
      en dur ci-dessus reste affiché tel quel.
+   · L'EN-TÊTE ET LE PIED DE PAGE NE SONT PAS TOUCHÉS ICI : ils sont écrits
+     en dur et doivent rester identiques sur les 5 pages de la vitrine.
    ========================================================================== */
 (function () {
   "use strict";
@@ -871,11 +975,15 @@
 
   function txt(v) { return typeof v === "string" ? v.trim() : ""; }
 
-  /* URL d'image : relatif, /uploads/…, http(s) ou data:image/ uniquement. */
+  /* URL d'image : relatif, /uploads/…, /shared/img/… ou data:image/ uniquement.
+     AUCUNE ressource externe : une adresse absolue distante est refusée, même
+     collée par un administrateur — elle enverrait l'adresse IP du visiteur à un
+     tiers non consenti et rendrait faux l'inventaire de la politique de cookies
+     (« un seul appel extérieur : la police d'écriture »). */
   function safeUrl(v) {
     var u = txt(v);
     if (!u) return null;
-    if (/^(https?:)?\/\//i.test(u)) return u;
+    if (/^(https?:)?\/\//i.test(u)) return null;
     if (/^data:image\//i.test(u)) return u;
     if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return null;  // javascript:, data:text/html…
     return u;
@@ -950,20 +1058,7 @@
     slide.setAttribute("aria-roledescription", "diapositive");
     slide.setAttribute("aria-label", "Diapositive " + (i + 1) + " sur " + total);
 
-    if (img) {
-      var media = el("div", "hc-media");
-      var pic = el("img");
-      pic.setAttribute("src", img);
-      pic.setAttribute("alt", "");                 // décoratif : le texte porte le sens
-      pic.setAttribute("decoding", "async");
-      media.appendChild(pic);
-      slide.appendChild(media);
-      slide.setAttribute("data-img", img);
-    }
-
-    slide.appendChild(el("div", "hc-veil"));
-
-    var body = el("div", "hc-body");
+    var body = el("div", img ? "hc-body" : "hc-body is-text-only");
     var text = el("div", "hc-text");
 
     var eyebrow = txt(data && data.eyebrow);
@@ -996,6 +1091,32 @@
     }
 
     body.appendChild(text);
+
+    /* LA COLONNE IMAGE. Le cadre est à format fixe (.ek-media-frame) : c'est
+       LUI qui impose le rapport, l'image ne fait que le remplir en cover. Une
+       image portrait, panoramique, minuscule ou énorme donne donc exactement
+       le même hero. */
+    if (img) {
+      var fig = el("div", "hc-figure ek-media-frame");
+      var pic = el("img");
+      pic.setAttribute("src", img);
+      pic.setAttribute("alt", "");                 // décoratif : le texte porte le sens
+      pic.setAttribute("decoding", "async");
+      /* La PREMIÈRE diapositive est celle qu'on voit : elle est chargée tout
+         de suite et en priorité — c'est ce qui fait qu'un hero paraît rapide.
+         Les suivantes attendent d'être utiles. */
+      if (i === 0) {
+        pic.setAttribute("loading", "eager");
+        pic.setAttribute("fetchpriority", "high");
+      } else {
+        pic.setAttribute("loading", "lazy");
+        pic.setAttribute("fetchpriority", "low");
+      }
+      fig.appendChild(pic);
+      body.appendChild(fig);
+      slide.setAttribute("data-img", img);
+    }
+
     slide.appendChild(body);
     return slide;
   }
@@ -1309,7 +1430,7 @@
     galSyncButton();
   }
 
-  /* ==================================== ILLUSTRATIONS DES CARTES SERVICES */
+  /* ================================== ILLUSTRATIONS DES CARTES DE RUBRIQUE */
 
   function fillFeatures(images) {
     var figures = document.querySelectorAll(".features .feature-media img");
@@ -1321,19 +1442,22 @@
       var u = safeUrl(src.imageUrl);
       if (!u) continue;
       figures[i].setAttribute("src", u);
-      var alt = txt(src.alt);
-      if (alt) figures[i].setAttribute("alt", alt);
+      /* Ces illustrations sont DÉCORATIVES : le titre et le paragraphe de la
+         carte portent déjà tout le sens. On ne reprend pas le texte alternatif
+         de l'administrateur — il décrirait une image posée dans un autre
+         ordre que celui des quatre rubriques. alt="" est donc maintenu. */
     }
   }
 
-  /* ================================= FILET : mentions légales & pied de page
-     data-ek masque l'élément quand la valeur est vide côté base. Or le bloc
-     « ce que la banque n'est pas » doit TOUJOURS rester affiché : on le
-     restaure depuis la copie écrite en dur s'il a été vidé ou masqué. */
+  /* ================================= FILET : baseline du pied de page
+     data-ek masque l'élément quand la valeur est vide côté base : on restaure
+     alors la copie écrite en dur. La mention légale n'est PLUS gardée ici —
+     elle n'est plus pilotable du tout (plus de data-ek), ce qui la met à
+     l'abri d'une valeur en base édulcorée, cas que ce filet ne voyait pas. */
 
   var guarded = [];
   (function snapshot() {
-    var ids = ["legal-notice", "footer-text"];
+    var ids = ["footer-text"];
     for (var i = 0; i < ids.length; i++) {
       var node = document.getElementById(ids[i]);
       if (node) guarded.push({ id: ids[i], backup: node.cloneNode(true) });
@@ -1392,12 +1516,10 @@
       }
 
       fillGallery(gallery);
-      /* Illustrations des 4 services : UNIQUEMENT la section « services ».
-         Aucun repli sur la galerie ni sur les sections inconnues : elles ne
-         suivent pas l'ordre des 4 cartes, et leur texte alternatif décrirait
-         une autre image que celle annoncée par le titre de la carte.
-         fillFeatures() sort de lui-même si la liste est vide, donc les
-         illustrations écrites en dur restent en place. */
+      /* Illustrations des 4 cartes de rubrique : UNIQUEMENT la section
+         « services ». Aucun repli sur la galerie ni sur les sections
+         inconnues. fillFeatures() sort de lui-même si la liste est vide,
+         donc les illustrations écrites en dur restent en place. */
       fillFeatures(services);
     } catch (err) {
       /* Une vitrine ne casse jamais pour une image : le repli reste à l'écran. */
@@ -1423,12 +1545,17 @@
     });
   }
 
-  if (window.EKSite && typeof window.EKSite.onReady === "function") {
-    window.EKSite.onReady(schedule);
-  } else {
-    /* /shared/site-config.js absent ou en échec de chargement : on tente
-       nous-mêmes une lecture de l'API, sans jamais lever d'exception. */
-    if (typeof window.fetch === "function") {
+  /* Ce <script> est EN LIGNE : il s'exécute pendant l'analyse du document,
+     donc AVANT /shared/site-config.js qui est en `defer`. Tester window.EKSite
+     ici même reviendrait à le tester quand il n'existe pas encore : la branche
+     onReady n'était jamais prise et le repli fetch tirait systématiquement un
+     SECOND /api/site-config. On attend donc que les scripts defer aient tourné.
+     Le repli reste en place, mais ne sert plus que si site-config.js a
+     réellement échoué à se charger. */
+  function boot() {
+    if (window.EKSite && typeof window.EKSite.onReady === "function") {
+      window.EKSite.onReady(schedule);
+    } else if (typeof window.fetch === "function") {
       window.fetch("/api/site-config", { credentials: "same-origin" })
         .then(function (r) { return (r && r.ok) ? r.json() : null; })
         .then(function (d) { schedule(d && typeof d === "object" ? d : null); })
@@ -1437,8 +1564,13 @@
       schedule(null);
     }
   }
+  whenDomReady(boot);
 })();
 </script>
+
+<!-- Bannière de consentement aux cookies. Le script s'auto-injecte ; la
+     politique détaillée vit à /politique-cookies.html (lien au pied de page). -->
+<script src="/shared/cookies.js" defer></script>
 
 </body>
 </html>

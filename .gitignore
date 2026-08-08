@@ -38,3 +38,6 @@ backend/.localdb/
 # Système
 .DS_Store
 Thumbs.db
+
+# Réglages locaux de l'assistant : propres à la machine, hors du dépôt.
+.claude/

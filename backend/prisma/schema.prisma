@@ -75,6 +75,26 @@ enum ActorType {
 
 model User {
   id String @id @default(uuid())
+
+  /// IDENTIFIANT DE CONNEXION DU CLIENT — dix chiffres, le premier n'étant jamais
+  /// un zéro (un numéro commençant par 0 se fait tronquer par le moindre tableur
+  /// ou champ « numérique », et le client se retrouve avec un identifiant faux).
+  ///
+  /// L'email ne sert PLUS à se connecter : il est la moitié publique du couple,
+  /// il fuit ailleurs, et il désigne le même titulaire chez tous les autres
+  /// services. Le numéro client, lui, n'existe que chez cette banque.
+  ///
+  /// NULLABLE dans le schéma UNIQUEMENT pour que la migration passe sur une table
+  /// déjà peuplée : la migration 20260807090000 attribue un numéro à CHAQUE ligne
+  /// existante, et l'inscription en attribue un immédiatement. Une ligne à null
+  /// serait un client qui ne peut plus se connecter du tout — il ne doit pas y en
+  /// avoir. Le contrôle est fait en SQL dans la migration, pas par une contrainte
+  /// NOT NULL, pour ne pas risquer un déploiement bloqué sur une table peuplée.
+  ///
+  /// @unique pose déjà l'index (User_customerNumber_key) : c'est celui qu'emprunte
+  /// la recherche à la connexion. Aucun second index n'est nécessaire.
+  customerNumber String? @unique
+
   /// Toujours stocké en minuscules. La contrainte @unique de Postgres est sensible
   /// à la casse : un index unique supplémentaire sur lower(email) est posé en SQL
   /// brut par la migration 20260806160000 (Prisma ne sait pas déclarer un index
@@ -206,6 +226,7 @@ model AdminUser {
   decidedCards     Card[]
   auditLogs        AuditLog[]
   siteSettings     SiteSetting[]
+  emailTemplates   EmailTemplate[]
   mediaAssets      MediaAsset[]
   approvedBeneficiaries Beneficiary[]
 }
@@ -399,6 +420,66 @@ model SiteSetting {
   /// Interrupteur par type d'événement : { "connexion_client": false, ... }.
   /// Clé absente = événement ACTIF (le défaut, cf. TELEGRAM_EVENEMENTS).
   telegramEvents Json?
+
+  // ── Envoi d'e-mails (SMTP branché par l'administrateur) ─────────────────
+  // Toutes ces colonnes sont NULLABLES ou ont un défaut : la ligne singleton
+  // existe déjà en production. Tant que rien n'est saisi ici, lib/mailer.ts
+  // retombe sur les variables d'environnement SMTP_* — les réglages Render en
+  // place continuent donc de fonctionner à l'identique.
+
+  /// Serveur d'envoi (« smtp.exemple.fr »). Vide = repli sur SMTP_HOST.
+  smtpHost String?
+  /// Port du serveur d'envoi. Vide = 465 en TLS implicite, 587 sinon.
+  smtpPort Int?
+  /// TLS implicite (port 465). À false, la connexion démarre en clair puis passe
+  /// en STARTTLS si le serveur le propose (port 587, le cas le plus courant).
+  smtpSecure Boolean @default(false)
+  /// Identifiant d'authentification. Vide (avec le mot de passe) = envoi anonyme.
+  smtpUser String?
+  /// Mot de passe SMTP, CHIFFRÉ au repos (lib/crypto.ts, AES-256-GCM), comme le
+  /// jeton Telegram et le numéro de carte. Il n'est JAMAIS renvoyé par l'API
+  /// (adminSite.sansSecrets le retire de la ligne servie), JAMAIS écrit dans un
+  /// journal ni dans un meta d'audit — pas même dans un message d'erreur de
+  /// nodemailer, que lib/mailer.ts masque avant de le remonter.
+  smtpPasswordEncrypted String?
+  /// Adresse expéditrice (« banque@exemple.fr »). Vide = repli sur SMTP_FROM.
+  smtpFromEmail String?
+  /// Nom affiché de l'expéditeur (« EKBANKING »). Facultatif.
+  smtpFromName String?
+  /// Interrupteur général de la configuration EN BASE. À false, lib/mailer.ts
+  /// ignore ces colonnes et retombe sur les variables d'environnement.
+  smtpEnabled Boolean @default(false)
+  /// Interrupteur par type d'e-mail : { "virement_execute": false, ... }.
+  /// Clé absente = valeur par défaut du catalogue (cf. EMAIL_MODELES).
+  emailEvents Json?
+
+  updatedAt   DateTime   @updatedAt
+  updatedById String?
+  updatedBy   AdminUser? @relation(fields: [updatedById], references: [id])
+}
+
+/// Modèles des e-mails envoyés aux clients, éditables depuis l'administration
+/// (« Configuration » → « Modèles d'e-mails »).
+///
+/// Le catalogue de référence vit dans lib/mailer.ts (EMAIL_MODELES) : il porte la
+/// liste des variables disponibles pour chaque modèle et le texte livré par
+/// défaut. Cette table ne contient que ce que l'administrateur a personnalisé ;
+/// le seed la remplit à partir du catalogue, sans jamais écraser une édition.
+///
+/// `corpsHtml` est du HTML RÉDIGÉ PAR L'ADMINISTRATEUR : il n'est donc jamais
+/// inséré par innerHTML dans le back-office (l'aperçu passe par une iframe
+/// sandbox). Les variables `{{...}}` y sont substituées par du texte ÉCHAPPÉ.
+model EmailTemplate {
+  id        String  @id @default(uuid())
+  /// Clé technique du catalogue (« verification_email », « virement_execute »…).
+  cle       String  @unique
+  /// Intitulé lisible affiché dans l'administration.
+  libelle   String
+  sujet     String
+  corpsHtml String
+  /// À false, ce modèle n'est plus envoyé (sauf verification_email, indispensable
+  /// au parcours d'inscription : le catalogue le marque « essentiel »).
+  actif     Boolean @default(true)
 
   updatedAt   DateTime   @updatedAt
   updatedById String?

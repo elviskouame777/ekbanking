@@ -5,9 +5,10 @@ import { prisma } from "../lib/prisma.js";
 import { requireClient, hashPassword, verifyPassword, signToken } from "../lib/auth.js";
 import { notify } from "../lib/notifications.js";
 import { formatIban } from "../lib/iban.js";
+import { formatCustomerNumber } from "../lib/identifiers.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
 import { emettreEtEnvoyerVerification } from "./verify.js";
-import { smtpEstConfigure } from "../lib/mailer.js";
+import { smtpEstConfigure, alerterSecuriteParEmail } from "../lib/mailer.js";
 
 /**
  * Profil du client : ce qu'il voit de lui-même, et le peu qu'il peut changer seul.
@@ -169,6 +170,10 @@ export async function profileRoutes(app: FastifyInstance) {
         where: { id: request.auth!.sub },
         select: {
           id: true,
+          // Identifiant de connexion : il doit rester consultable dans l'espace
+          // client, sinon le seul endroit où le titulaire l'a vu est l'écran
+          // d'inscription — et il ne le reverra jamais.
+          customerNumber: true,
           firstName: true,
           lastName: true,
           email: true,
@@ -199,6 +204,9 @@ export async function profileRoutes(app: FastifyInstance) {
 
     return {
       ...user,
+      // Forme lisible « 68 35 65 10 15 », pour l'affichage et la dictée au
+      // téléphone. Le champ brut reste présent : c'est lui qu'on recopie.
+      customerNumberFormate: formatCustomerNumber(user.customerNumber),
       // Date d'ouverture de la relation bancaire, sous un nom explicite pour le front.
       ouvertLe: user.createdAt,
       comptes: accounts.map((account) => ({
@@ -257,6 +265,14 @@ export async function profileRoutes(app: FastifyInstance) {
       "/app/profile.html"
     );
     await logClientAction(app, user.id, "CLIENT_PASSWORD_CHANGED");
+
+    // Alerte par e-mail, NON attendue : le mot de passe est déjà changé, un
+    // courrier qui ne part pas ne doit ni annuler ni retarder la réponse.
+    // Elle part à l'ADRESSE ENREGISTRÉE, la seule que le titulaire contrôle.
+    alerterSecuriteParEmail(user.email, user.firstName, "Changement du mot de passe", {
+      appareil: request.headers["user-agent"],
+      adresseIp: request.ip,
+    });
 
     return reply.send({
       ok: true,

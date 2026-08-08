@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -9,9 +10,15 @@ import { hashPassword, signToken, verifyPassword } from "../lib/auth.js";
 import { decryptSecret } from "../lib/crypto.js";
 import { notify } from "../lib/notifications.js";
 import { consommerCodeSecours, verifierCodeTotp } from "../lib/totp.js";
+import { signerJetonEnrolement } from "./security.js";
 import { emettreEtEnvoyerVerification } from "./verify.js";
 import { smtpEstConfigure } from "../lib/mailer.js";
 import { notifierTelegram, nomClient } from "../lib/telegram.js";
+import {
+  formatCustomerNumber,
+  generateCustomerNumber,
+  normalizeCustomerNumber,
+} from "../lib/identifiers.js";
 
 /**
  * Adresse email CANONIQUE : espaces retirés, casse normalisée, AVANT toute
@@ -34,10 +41,151 @@ const registerSchema = z.object({
   phone: z.string().optional(),
 });
 
+/** Connexion de l'ADMINISTRATEUR : elle, reste à l'email (compte interne). */
 const loginSchema = z.object({
   email: emailCanonique,
   password: z.string().min(1),
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CONNEXION CLIENT : LE NUMÉRO CLIENT, PLUS L'EMAIL
+
+   L'email est la moitié PUBLIQUE du couple identifiant/mot de passe : il est
+   imprimé sur les factures, échangé par courrier, revendu dans les fuites des
+   autres services, et il désigne le même titulaire partout. En faire
+   l'identifiant d'une banque, c'est n'avoir qu'un seul secret réel à deviner.
+   Le numéro client, lui, n'existe que chez cette banque.
+
+   Le schéma zod est VOLONTAIREMENT permissif (une chaîne, bornée) : c'est la
+   normalisation qui juge la forme, et un numéro mal formé reçoit exactement le
+   même refus qu'un numéro inconnu. Un 400 « attendu : 10 chiffres » renseignerait
+   sur la forme des identifiants sans rien apporter au client légitime, à qui la
+   page rappelle déjà le format.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const clientLoginSchema = z.object({
+  customerNumber: z.string().max(64, "Numéro client invalide"),
+  password: z.string().min(1),
+});
+
+/**
+ * Refus UNIFORME de la connexion client.
+ *
+ * Le même texte pour « ce numéro n'existe pas » et « mot de passe faux » : sans
+ * cela, l'API devient un oracle qui dit lesquels des 9 milliards de numéros
+ * correspondent à un vrai titulaire, ce qui est précisément ce que le passage à
+ * un identifiant non public cherche à éviter.
+ */
+const REFUS_CONNEXION = "Numéro client ou mot de passe incorrect";
+
+/**
+ * EMPREINTE LEURRE — CE QUI FERME L'ORACLE TEMPOREL DE LA CONNEXION.
+ *
+ * `!user || !(await verifyPassword(...))` court-circuite : un numéro inconnu ne
+ * payait AUCUN bcrypt, un numéro existant en payait un à coût 12. Corps et code
+ * HTTP étaient pourtant identiques — mais l'écart de durée (mesuré : ~0,21 s
+ * contre ~0,54 s, sans le moindre recouvrement) suffisait à trier, en une seule
+ * requête, les numéros qui correspondent à un vrai titulaire. Tout le bénéfice
+ * du passage à un identifiant non public tombait avec.
+ *
+ * On compare donc TOUJOURS, contre cette empreinte quand le dossier n'existe
+ * pas. Même coût (12, celui de hashPassword), donc même durée. Le calcul est
+ * fait une fois au chargement du module ; le mot de passe leurre n'est jamais
+ * comparable à rien de réel puisque personne ne connaît son sel.
+ */
+const HACHE_LEURRE = bcrypt.hashSync(crypto.randomBytes(24).toString("hex"), 12);
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PLAFOND PAR TITULAIRE SUR LE MOT DE PASSE — INDÉPENDANT DE L'ADRESSE IP
+
+   lib/authRateLimit.ts compte par IP (et, depuis le correctif, par couple
+   IP + numéro). Cela ne suffit pas : un attaquant qui change d'adresse à chaque
+   essai — un carnet de proxys coûte quelques euros — retrouve un seau vierge à
+   chaque coup et peut marteler UN compte précis indéfiniment. La seconde étape
+   (le code à usage unique) a son compteur par titulaire depuis longtemps ; le
+   mot de passe, lui, n'en avait aucun.
+
+   Ce compteur-ci est indexé sur l'identifiant du DOSSIER, toutes adresses
+   confondues : dix mots de passe erronés par quart d'heure, point. Il est
+   effacé dès qu'un mot de passe correct est présenté — un client légitime qui
+   se trompe deux fois puis réussit ne le rencontre jamais.
+
+   Il n'est consommé qu'APRÈS avoir résolu le dossier, et seulement si celui-ci
+   existe : un numéro inconnu n'a pas de seau, donc la réponse ne peut pas non
+   plus servir d'oracle (« ce numéro se fait verrouiller, donc il existe »).
+   Le refus est d'ailleurs le MÊME 401 que d'habitude, pas un 429 : annoncer le
+   verrouillage renseignerait sur l'existence du dossier et sur le rythme tenu.
+
+   En mémoire du processus, comme les autres compteurs de la banque (instance
+   unique sur Render, cf. lib/authRateLimit.ts).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const MAX_ECHECS_MDP_PAR_NUMERO = 10;
+const FENETRE_ECHECS_MDP_MS = 15 * 60_000;
+const TAILLE_MAX_ECHECS_MDP = 10_000;
+
+interface SeauMotDePasse {
+  compte: number;
+  debut: number;
+  /** Le titulaire a-t-il déjà été prévenu pour CETTE fenêtre ? */
+  notifie: boolean;
+}
+
+/**
+ * Seaux indexés sur le NUMÉRO CLIENT — pas sur l'identifiant interne du dossier.
+ *
+ * C'est ce qui garde le refus muet : un numéro qui ne correspond à personne
+ * accumule et se fait suspendre exactement comme un numéro réel, avec le même
+ * texte et le même code. Le 429 ne dit donc pas « ce dossier existe ». Indexer
+ * sur user.id aurait fait de la suspension elle-même un oracle d'existence.
+ */
+const echecsMotDePasse = new Map<string, SeauMotDePasse>();
+
+function purgerEchecsMotDePasse(now: number) {
+  for (const [cle, seau] of echecsMotDePasse) {
+    if (now - seau.debut >= FENETRE_ECHECS_MDP_MS) echecsMotDePasse.delete(cle);
+  }
+  // Un balayage sur des millions de numéros inventés ne doit pas faire enfler la
+  // mémoire du processus : perdre les compteurs vaut mieux que saturer, et les
+  // seaux par IP de lib/authRateLimit.ts restent en place.
+  if (echecsMotDePasse.size > TAILLE_MAX_ECHECS_MDP) echecsMotDePasse.clear();
+}
+
+/** Le seau de la fenêtre en cours, créé au besoin. */
+function seauMotDePasse(numero: string, now: number): SeauMotDePasse {
+  const existant = echecsMotDePasse.get(numero);
+  if (existant && now - existant.debut < FENETRE_ECHECS_MDP_MS) return existant;
+  const frais: SeauMotDePasse = { compte: 0, debut: now, notifie: false };
+  echecsMotDePasse.set(numero, frais);
+  return frais;
+}
+
+/** Le numéro est-il suspendu ? Rend le délai restant en ms, 0 sinon. */
+function attenteMotDePasse(numero: string): number {
+  const now = Date.now();
+  const seau = echecsMotDePasse.get(numero);
+  if (!seau || now - seau.debut >= FENETRE_ECHECS_MDP_MS) return 0;
+  if (seau.compte < MAX_ECHECS_MDP_PAR_NUMERO) return 0;
+  return seau.debut + FENETRE_ECHECS_MDP_MS - now;
+}
+
+/** Mot de passe erroné : on consomme. Rend true si le plafond vient d'être atteint. */
+function compterEchecMotDePasse(numero: string): boolean {
+  const now = Date.now();
+  if (echecsMotDePasse.size > TAILLE_MAX_ECHECS_MDP) purgerEchecsMotDePasse(now);
+  const seau = seauMotDePasse(numero, now);
+  seau.compte += 1;
+  if (seau.compte >= MAX_ECHECS_MDP_PAR_NUMERO && !seau.notifie) {
+    seau.notifie = true;
+    return true;
+  }
+  return false;
+}
+
+/** Mot de passe correct : l'ardoise du numéro est effacée. */
+function effacerEchecsMotDePasse(numero: string) {
+  echecsMotDePasse.delete(numero);
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    CONNEXION EN DEUX TEMPS QUAND LA DOUBLE AUTHENTIFICATION EST ACTIVE
@@ -229,11 +377,24 @@ export async function authRoutes(app: FastifyInstance) {
     });
     if (existing) return reply.code(409).send({ error: "Cet email est déjà utilisé" });
 
+    /**
+     * NUMÉRO CLIENT ATTRIBUÉ DÈS MAINTENANT — et non à l'approbation du dossier.
+     *
+     * C'est le seul instant où le demandeur peut l'apprendre : il ne peut pas se
+     * connecter pour le lire (c'est justement ce numéro qu'on lui demanderait), et
+     * aucun serveur SMTP n'est branché sur cette banque pour le lui écrire.
+     * Attribué à l'approbation, il aurait été inconnaissable.
+     *
+     * Il est renvoyé dans la réponse ci-dessous, que la page affiche en grand.
+     */
+    const customerNumber = await generateCustomerNumber();
+
     let user;
     try {
       user = await prisma.user.create({
         data: {
           email,
+          customerNumber,
           passwordHash: await hashPassword(password),
           firstName,
           lastName,
@@ -242,7 +403,19 @@ export async function authRoutes(app: FastifyInstance) {
       });
     } catch (err) {
       // Course entre la vérification et l'écriture : l'index unique sur lower(email) tranche.
+      // Le même code P2002 couvre la collision (très improbable) de numéro client :
+      // on ne peut pas la distinguer ici sans lire le détail, et dans les deux cas
+      // le demandeur doit simplement renvoyer son formulaire.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        const cible = (err.meta?.target ?? []) as string[] | string;
+        const surLeNumero = Array.isArray(cible)
+          ? cible.some((c) => c.includes("customerNumber"))
+          : String(cible).includes("customerNumber");
+        if (surLeNumero) {
+          return reply
+            .code(409)
+            .send({ error: "Réessayez : impossible d'attribuer un numéro client à cet instant." });
+        }
         return reply.code(409).send({ error: "Cet email est déjà utilisé" });
       }
       throw err;
@@ -263,6 +436,7 @@ export async function authRoutes(app: FastifyInstance) {
     notifierTelegram("inscription", "Nouvelle demande d'ouverture de compte", [
       { label: "Demandeur", valeur: `${user.firstName} ${user.lastName}` },
       { label: "Email", valeur: user.email },
+      { label: "Numéro client", valeur: formatCustomerNumber(customerNumber) ?? customerNumber },
       { label: "À traiter dans", valeur: "Admin → Clients (file « en attente »)" },
     ]);
 
@@ -289,18 +463,86 @@ export async function authRoutes(app: FastifyInstance) {
           "conseiller ; votre compte sera activé après validation par un administrateur.",
       userId: user.id,
       status: user.status,
+      // ⚠️ Le seul endroit de toute l'application où le demandeur peut lire son
+      // numéro sans être connecté. La page d'inscription DOIT l'afficher.
+      customerNumber,
+      customerNumberFormate: formatCustomerNumber(customerNumber),
     });
   });
 
   app.post("/api/auth/client/login", async (request, reply) => {
-    const parsed = loginSchema.safeParse(request.body);
+    const parsed = clientLoginSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
-    const { email, password } = parsed.data;
+    const { password } = parsed.data;
 
-    const user = await prisma.user.findUnique({ where: { email } });
-    if (!user || !(await verifyPassword(password, user.passwordHash))) {
-      return reply.code(401).send({ error: "Email ou mot de passe incorrect" });
+    // Espaces et tirets acceptés : le client recopie son numéro tel qu'il l'a noté,
+    // ou tel qu'un conseiller vient de le lui dicter. Une forme invalide donne le
+    // même refus qu'un numéro inconnu — jamais un indice sur ce qui existe.
+    const customerNumber = normalizeCustomerNumber(parsed.data.customerNumber);
+
+    /**
+     * PLAFOND PAR NUMÉRO, avant tout le reste. Il ne dépend d'aucune adresse IP :
+     * c'est lui, et lui seul, qui tient face à un attaquant qui change de sortie
+     * internet à chaque essai. Un numéro mal formé n'a pas de seau — il n'y a
+     * rien à protéger derrière, et la réponse reste le refus habituel.
+     */
+    if (customerNumber) {
+      const attente = attenteMotDePasse(customerNumber);
+      if (attente > 0) {
+        const secondes = Math.max(1, Math.ceil(attente / 1000));
+        return reply.code(429).header("Retry-After", String(secondes)).send({
+          error:
+            "Trop de tentatives de connexion sur ce numéro client. Par sécurité, la connexion " +
+            "est suspendue pendant quinze minutes.",
+          retryAfter: secondes,
+        });
+      }
     }
+
+    const user = customerNumber
+      ? await prisma.user.findUnique({ where: { customerNumber } })
+      : null;
+
+    /**
+     * Le bcrypt est TOUJOURS payé, y compris quand le dossier n'existe pas : le
+     * `??` fait comparer contre HACHE_LEURRE. Sans cela, le court-circuit du `||`
+     * rendait la réponse d'un numéro inconnu deux fois et demie plus rapide que
+     * celle d'un numéro réel — une seule requête suffisait alors à dire si un
+     * numéro correspond à un titulaire, malgré un corps et un code identiques.
+     */
+    const motDePasseValide = await verifyPassword(password, user?.passwordHash ?? HACHE_LEURRE);
+
+    if (!user || !motDePasseValide) {
+      if (customerNumber) {
+        const plafondAtteint = compterEchecMotDePasse(customerNumber);
+        // Notifié une seule fois par fenêtre, et seulement si le dossier existe.
+        // C'est un canal latéral, invisible dans la réponse : il ne renseigne
+        // donc pas l'auteur des tentatives sur l'existence du compte.
+        if (plafondAtteint && user) {
+          await journaliser(app, user.id, "CLIENT_LOGIN_BLOQUE", { ip: request.ip });
+          await notify(
+            user.id,
+            "SECURITY",
+            "Trop de mots de passe erronés",
+            "Plusieurs mots de passe erronés viennent d'être saisis pour se connecter à votre " +
+              "espace. La connexion à votre numéro client est suspendue pendant quinze minutes. " +
+              "Si vous n'êtes pas à l'origine de ces tentatives, quelqu'un cherche peut-être à " +
+              "entrer sur votre compte : prévenez votre conseiller.",
+            "/app/notifications.html"
+          );
+          notifierTelegram("securite", "Connexion suspendue : trop de mots de passe erronés", [
+            { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
+            { label: "Adresse IP", valeur: request.ip },
+            { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+            "Dix mots de passe erronés en quinze minutes sur ce numéro client. La connexion est suspendue.",
+          ]);
+        }
+      }
+      return reply.code(401).send({ error: REFUS_CONNEXION });
+    }
+
+    // Mot de passe correct : l'ardoise du numéro repart de zéro.
+    if (customerNumber) effacerEchecsMotDePasse(customerNumber);
     if (user.status !== "ACTIVE") {
       const messages: Record<string, string> = {
         PENDING: "Votre compte est en attente de validation par un administrateur.",
@@ -311,12 +553,7 @@ export async function authRoutes(app: FastifyInstance) {
     }
 
     /**
-     * SECOND FACTEUR — uniquement pour qui l'a activé lui-même.
-     *
-     * totpEnabledAt à null (le cas de toute la clientèle existante, et de tout
-     * client qui ne veut pas de cette option) : on ne change RIEN, la session
-     * est délivrée ici même comme avant. Un client ne peut pas se retrouver
-     * bloqué par une fonction qu'il n'a pas demandée.
+     * SECOND FACTEUR ACTIF — la session se gagne à l'étape suivante.
      */
     if (user.totpEnabledAt !== null) {
       return reply.send({
@@ -328,17 +565,31 @@ export async function authRoutes(app: FastifyInstance) {
       });
     }
 
-    const token = signToken({ sub: user.id, role: "CLIENT", tv: user.tokenVersion });
-    notifierTelegram("connexion_client", "Connexion d'un client", [
-      { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
-      { label: "Email", valeur: user.email },
-      { label: "Adresse IP", valeur: request.ip },
-      { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
-      { label: "Second facteur", valeur: "non activé sur ce compte" },
-    ]);
+    /* ═════════════════════════════════════════════════════════════════════════
+       SECOND FACTEUR ABSENT → ENRÔLEMENT FORCÉ, PAS DE SESSION
+
+       La double authentification est désormais exigée de tous. Le mot de passe
+       seul ne délivre donc plus de session — mais le refuser sèchement
+       enfermerait dehors, du jour au lendemain, TOUTE la clientèle existante :
+       aucun de ces comptes n'a de second facteur, et il n'y a pas de courrier
+       pour le leur demander (aucun SMTP branché sur cette banque).
+
+       On remet donc un JETON D'ENRÔLEMENT — fabriqué par routes/security.ts, qui
+       en décrit le contrat — qui n'ouvre QUE la configuration du second facteur.
+       C'est /api/client/security/enroll/confirm, et lui seul, qui délivre la
+       session, une fois le second facteur réellement posé et les codes de secours
+       remis au client.
+       ═════════════════════════════════════════════════════════════════════════ */
+    await journaliser(app, user.id, "CLIENT_2FA_ENROLLMENT_REQUIRED", { ip: request.ip });
     return reply.send({
-      token,
-      user: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName },
+      enrollmentRequired: true,
+      enrollToken: signerJetonEnrolement(user.id, user.tokenVersion),
+      // Le prénom seul : de quoi personnaliser l'écran d'activation sans livrer
+      // le dossier à qui n'a présenté qu'un mot de passe.
+      prenom: user.firstName,
+      message:
+        "Votre espace exige désormais une double authentification. Activez-la maintenant : " +
+        "c'est l'affaire d'une minute, et elle vous sera demandée à chaque connexion.",
     });
   });
 
@@ -469,7 +720,13 @@ export async function authRoutes(app: FastifyInstance) {
 
     return reply.send({
       token,
-      user: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName },
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        customerNumber: user.customerNumber,
+      },
       ...(parCodeDeSecours ? { codeDeSecoursUtilise: true } : {}),
     });
   });

@@ -577,7 +577,129 @@ td.actions button { padding: 7px 16px; font-size: var(--ek-fs-xs); }
 
 
 /* ==========================================================================
-   11. RESPONSIVE DU BACK-OFFICE — 320 → 1440 px
+   11. ÉCRAN « CONFIGURATION » (config.html)
+   Envoi d'e-mails (SMTP), modèles d'e-mails, notifications Telegram.
+   Tout repose sur le socle (.card, .tabs, .msg, .badge, .hint, .modal) ; on
+   n'ajoute ici que ce qui n'existe nulle part ailleurs.
+   ========================================================================== */
+
+/* --- Liste de cases à cocher (événements notifiés) ----------------------
+   Sans cette classe, chaque ligne était habillée en style inline. Surtout,
+   on n'utilise PAS .row : le socle y pose flex:1 1 220px sur chaque enfant,
+   ce qui étirerait chaque case sur 220 pixels de large. */
+.check-list > .check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: var(--ek-sp-3);
+}
+.check-list > .check-row > input[type="checkbox"] { flex: 0 0 auto; margin-top: 3px; }
+.check-list > .check-row > div { min-width: 0; }
+.check-list > .check-row label { margin: 0; font-weight: 400; }
+.check-list > .check-row .hint { margin: 2px 0 0; }
+/* Un événement verrouillé (e-mail indispensable) reste lisible mais inerte. */
+.check-list > .check-row.locked label { color: var(--ek-gray-strong); }
+
+/* --- Champ + bouton collé (mot de passe, adresse d'essai) ---------------- */
+.field-inline {
+  display: flex;
+  gap: var(--ek-sp-3);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.field-inline > input { flex: 1 1 240px; min-width: 0; }
+.field-inline > button { flex: 0 0 auto; }
+
+/* --- Résumé « ce que le serveur utilisera réellement » ------------------- */
+.cfg-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--ek-sp-4);
+  margin: var(--ek-sp-4) 0 0;
+  padding: var(--ek-sp-4);
+  background: var(--ek-cream-soft);
+  border: 1px solid var(--ek-line-strong);
+  border-left: 3px solid var(--ek-green);
+  border-radius: var(--ek-r-card);
+}
+.cfg-summary.unset { border-left-color: var(--ek-gold-warm); }
+.cfg-summary dt {
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+}
+.cfg-summary dd {
+  margin: 2px 0 0;
+  color: var(--ek-ink);
+  font-size: var(--ek-fs-sm);
+  overflow-wrap: anywhere;
+}
+
+/* --- Modèles d'e-mails --------------------------------------------------- */
+.tpl-card { border-top: 3px solid var(--ek-line-strong); }
+.tpl-card.off { border-top-color: var(--ek-gold-warm); }
+
+.tpl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ek-sp-3);
+  flex-wrap: wrap;
+}
+.tpl-head h3 { margin: 0; font-size: var(--ek-fs-h3); font-weight: 600; }
+.tpl-badges { display: flex; gap: var(--ek-sp-2); flex-wrap: wrap; }
+
+/* Corps HTML : c'est du code, il se lit en chasse fixe. */
+textarea.code {
+  font-family: var(--ek-font-mono);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+
+/* Variables insérables : une pastille cliquable par variable. */
+.var-chips { display: flex; gap: var(--ek-sp-2); flex-wrap: wrap; margin-top: var(--ek-sp-2); }
+.var-chip {
+  padding: 5px 12px;
+  background: var(--ek-green-050);
+  border: 1px solid var(--ek-line-strong);
+  border-radius: var(--ek-r-pill);
+  color: var(--ek-green);
+  font-family: var(--ek-font-mono);
+  font-size: var(--ek-fs-xs);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.var-chip:hover { background: var(--ek-green); border-color: var(--ek-green); color: var(--ek-on-green); }
+
+/* --- Aperçu d'un modèle -------------------------------------------------
+   Le HTML affiché est saisi par un administrateur : il est rendu dans une
+   iframe CLOISONNÉE (sandbox vide = ni script, ni formulaire, ni navigation),
+   jamais par innerHTML — sans quoi un modèle mal saisi s'exécuterait dans le
+   back-office, avec la session administrateur. */
+.preview-frame {
+  display: block;
+  width: 100%;
+  height: 60vh;
+  min-height: 320px;
+  border: 1px solid var(--ek-line-strong);
+  border-radius: var(--ek-r-field);
+  background: #ffffff;
+}
+
+@media (max-width: 720px) {
+  .cfg-summary { grid-template-columns: 1fr; }
+  .preview-frame { height: 55vh; min-height: 260px; }
+}
+
+
+/* ==========================================================================
+   12. RESPONSIVE DU BACK-OFFICE — 320 → 1440 px
    --------------------------------------------------------------------------
    UNE SEULE stratégie de tableau, appliquée à TOUS les tableaux du
    back-office sans exception :

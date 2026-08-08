@@ -13,10 +13,12 @@ import { adminRoutes } from "./routes/admin.js";
 import { transferRoutes } from "./routes/transfers.js";
 import { siteRoutes } from "./routes/site.js";
 import { adminSiteRoutes } from "./routes/adminSite.js";
+import { adminConfigRoutes } from "./routes/adminConfig.js";
 import { profileRoutes } from "./routes/profile.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { documentRoutes } from "./routes/documents.js";
 import { securityRoutes } from "./routes/security.js";
+import { adminSecurityRoutes } from "./routes/adminSecurity.js";
 import { qrLoginRoutes } from "./routes/qrLogin.js";
 import { UPLOADS_DIR, ensureUploadsDir, MAX_UPLOAD_BYTES } from "./lib/uploads.js";
 import { CODE_ROOT } from "./lib/storage.js";
@@ -156,14 +158,23 @@ await app.register(adminRoutes);
 await app.register(transferRoutes);
 await app.register(siteRoutes);
 await app.register(adminSiteRoutes);
+// Back-office → « Configuration » : serveur SMTP servant TOUS les envois,
+// interrupteurs par type d'e-mail et modèles d'e-mails.
+await app.register(adminConfigRoutes);
 // Espace client : profil (mot de passe / email / téléphone), boîte de notifications
 // et documents PDF (relevé de compte, attestation d'IBAN).
 await app.register(profileRoutes);
 await app.register(notificationRoutes);
 await app.register(documentRoutes);
-// Réglages de sécurité du titulaire : double authentification (TOTP) et code PIN
-// de confirmation des connexions par QR code.
+// Réglages de sécurité du titulaire : double authentification (TOTP, obligatoire)
+// et code PIN de confirmation des connexions par QR code. Contient aussi
+// l'ENRÔLEMENT FORCÉ — les deux seules routes qui acceptent un jeton
+// d'enrôlement, c'est-à-dire le chemin d'un client qui n'a pas encore de second
+// facteur et à qui la connexion n'a donc pas délivré de session.
 await app.register(securityRoutes);
+// Procédure de SECOURS du back-office : réarmer le second facteur d'un client qui
+// a perdu son téléphone et ses codes de secours (motif écrit obligatoire).
+await app.register(adminSecurityRoutes);
 
 // Connexion par QR code : l'ordinateur affiche un QR éphémère, le téléphone déjà
 // connecté le scanne et confirme avec le code PIN défini ci-dessus.

@@ -22,6 +22,19 @@
         <p class="hint" style="margin-bottom:0;">Dossiers ouverts sur EKBANKING. Filtrez par statut, puis ouvrez une fiche pour agir sur les comptes.</p>
       </div>
       <div style="display:flex;align-items:center;gap:var(--ek-sp-3);flex-wrap:wrap;">
+        <!-- Recherche par numéro client : la requête d'un conseiller qui a le
+             titulaire au bout du fil et doit lui redonner son identifiant de
+             connexion. Espaces et tirets tolérés côté serveur : le conseiller
+             saisit le numéro tel que le client le lui dicte. -->
+        <label for="numero-filter" style="margin:0;white-space:nowrap;">Numéro client</label>
+        <input
+          type="search"
+          id="numero-filter"
+          inputmode="numeric"
+          autocomplete="off"
+          placeholder="Rechercher un numéro client"
+          style="width:auto;min-width:230px;"
+        />
         <label for="status-filter" style="margin:0;white-space:nowrap;">Statut</label>
         <select id="status-filter" style="width:auto;min-width:210px;">
           <option value="">Tous les statuts</option>
@@ -40,6 +53,9 @@
   </div>
 
   <script src="app.js"></script>
+<!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
+     module s execute apres renderNav(), donc sur une barre deja construite. -->
+<script src="/shared/mobile-nav.js" defer></script>
   <script>
     requireAuth();
     renderNav("clients.html");
@@ -153,18 +169,37 @@
       }
     }
 
+    /* Numéro affiché : la forme lisible du serveur, sinon le brut regroupé ici.
+       Un dossier hérité sans numéro ne casse pas la ligne, il affiche un tiret. */
+    function numeroLisible(u) {
+      if (u && u.customerNumberFormate) return u.customerNumberFormate;
+      const chiffres = String((u && u.customerNumber) || "").replace(/\D+/g, "");
+      if (!chiffres) return "—";
+      return chiffres.length === 10 ? chiffres.replace(/(\d{2})(?=\d)/g, "$1 ").trim() : chiffres;
+    }
+
     async function loadClients() {
       const el = document.getElementById("clients");
       const status = document.getElementById("status-filter").value;
-      const users = await api(`/api/admin/users${status ? "?status=" + encodeURIComponent(status) : ""}`);
+      const numero = document.getElementById("numero-filter").value.trim();
+
+      const params = new URLSearchParams();
+      if (status) params.set("status", status);
+      // La route accepte espaces et tirets, et rend [] si la forme est invalide :
+      // on transmet la saisie telle quelle plutôt que de juger ici.
+      if (numero) params.set("numero", numero);
+      const query = params.toString();
+
+      const users = await api(`/api/admin/users${query ? "?" + query : ""}`);
       if (!users.length) { el.innerHTML = `<div class="empty">Aucun client ne correspond à ce filtre.</div>`; return; }
       el.innerHTML = `
         <div class="table-scroll" tabindex="0" role="region" aria-label="Liste des clients">
         <table>
-          <thead><tr><th>Client</th><th>Email</th><th>Comptes</th><th>Statut</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th>Client</th><th>Numéro client</th><th>Email</th><th>Comptes</th><th>Statut</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
           <tbody>${users.map(u => `
             <tr>
               <td><strong>${esc(u.firstName)} ${esc(u.lastName)}</strong></td>
+              <td style="font-variant-numeric:tabular-nums;white-space:nowrap;">${esc(numeroLisible(u))}</td>
               <td>
                 ${esc(u.email)}
                 <div style="margin-top:6px;">${emailBadge(u)}</div>
@@ -184,8 +219,31 @@
       }));
     }
 
-    document.getElementById("status-filter").addEventListener("change", loadClients);
-    loadClients();
+    /* Un échec réseau ne doit pas laisser la carte sur « Chargement… » :
+       la page reste utilisable, et le filtre peut être rejoué. */
+    function rafraichir() {
+      loadClients().catch((e) => {
+        document.getElementById("clients").innerHTML =
+          `<div class="empty">Liste indisponible. ${esc(e && e.message ? e.message : "Réessayez.")}</div>`;
+      });
+    }
+
+    document.getElementById("status-filter").addEventListener("change", rafraichir);
+
+    /* Recherche différée : on n'interroge pas le serveur à chaque chiffre tapé
+       d'un numéro à 10 chiffres. */
+    let minuteurNumero = null;
+    const champNumero = document.getElementById("numero-filter");
+    champNumero.addEventListener("input", () => {
+      clearTimeout(minuteurNumero);
+      minuteurNumero = setTimeout(rafraichir, 300);
+    });
+    champNumero.addEventListener("search", rafraichir);
+    champNumero.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); clearTimeout(minuteurNumero); rafraichir(); }
+    });
+
+    rafraichir();
   </script>
 </body>
 </html>

@@ -21,6 +21,7 @@ import {
   montantLisible,
   compteMasque,
 } from "../lib/telegram.js";
+import { notifierParEmail, baseUrlPublique } from "../lib/mailer.js";
 import {
   storePrivateDocument,
   readPrivateDocument,
@@ -218,6 +219,62 @@ function alerterDecisionVirement(
 }
 
 type LigneDecision = string | { label: string; valeur: unknown };
+
+/**
+ * Référence de l'opération citée dans les courriers. Le modèle n'a pas de
+ * colonne dédiée : on dérive un identifiant court et stable de l'identifiant du
+ * virement, que le client peut redonner à son conseiller.
+ */
+function referenceVirement(transfer: Transfer): string {
+  return `VIR-${transfer.id.replace(/-/g, "").slice(0, 10).toUpperCase()}`;
+}
+
+/**
+ * Courrier au DONNEUR D'ORDRE après une décision définitive sur son virement.
+ *
+ * Comme alerterDecisionVirement, l'appel n'est PAS attendu : l'argent a déjà
+ * bougé (ou le refus est déjà écrit), rien de ce qui se passe ici ne peut le
+ * remettre en cause. La lecture de l'adresse du titulaire se fait elle aussi
+ * hors du chemin critique, et une seule fois pour les deux résolutions.
+ */
+function alerterClientVirement(
+  cle: "virement_execute" | "virement_rejete",
+  transfer: Transfer,
+  complements: Record<string, unknown> = {}
+) {
+  let charge: Promise<{ email: string; prenom: string } | null> | null = null;
+  const titulaire = () => {
+    if (!charge) {
+      charge = (async () => {
+        if (!transfer.fromAccountId) return null;
+        const compte = await prisma.account.findUnique({
+          where: { id: transfer.fromAccountId },
+          select: { user: { select: { email: true, firstName: true } } },
+        });
+        if (!compte?.user?.email) return null;
+        return { email: compte.user.email, prenom: compte.user.firstName };
+      })();
+    }
+    return charge;
+  };
+
+  notifierParEmail(
+    cle,
+    async () => (await titulaire())?.email ?? null,
+    async () => ({
+      prenom: (await titulaire())?.prenom ?? "",
+      montant: montantLisible(transfer.amount, transfer.currency).replace(
+        ` ${transfer.currency}`,
+        ""
+      ),
+      devise: transfer.currency,
+      beneficiaire: transfer.beneficiaryName ?? "bénéficiaire non renseigné",
+      reference: referenceVirement(transfer),
+      lienEspace: `${baseUrlPublique()}/app/login.html`,
+      ...complements,
+    })
+  );
+}
 
 /** En-têtes de téléchargement d'un justificatif (jamais rendu inline). */
 function sendDocument(reply: FastifyReply, transfer: Transfer, buffer: Buffer) {
@@ -836,6 +893,10 @@ async function adminTransferRoutes(app: FastifyInstance) {
     alerterDecisionVirement("Virement EXÉCUTÉ (100 %)", completed, () => nomAdmin(request.auth!.sub), [
       "L'argent a été débité : cette opération est définitive.",
     ]);
+    // Le client n'est prévenu QU'ICI, à l'exécution effective. Les paliers
+    // intermédiaires (25 / 50 / 75 %) ne déclenchent aucun courrier : un e-mail
+    // à chaque étape noierait le client et étalerait son activité bancaire.
+    alerterClientVirement("virement_execute", completed);
     return reply.send({ message: "Virement exécuté (100 %).", transfer: completed });
   });
 
@@ -1029,6 +1090,10 @@ async function adminTransferRoutes(app: FastifyInstance) {
     alerterDecisionVirement("Virement REJETÉ", updated, () => nomAdmin(request.auth!.sub), [
       { label: "Motif communiqué au client", valeur: parsed.data.reason },
     ]);
+    // Le motif est repris tel quel dans le courrier : il est ÉCHAPPÉ à la
+    // substitution (lib/mailer, substituerHtml), il ne peut donc pas injecter
+    // de balise dans le message reçu par le client.
+    alerterClientVirement("virement_rejete", updated, { motif: parsed.data.reason });
     return reply.send({ message: "Virement rejeté", transfer: updated });
   });
 

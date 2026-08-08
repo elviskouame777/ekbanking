@@ -5,6 +5,7 @@ import { requireClient } from "../lib/auth.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
 import { notify } from "../lib/notifications.js";
 import { genererReleve, genererAttestationIban, type MarqueBanque } from "../lib/pdf.js";
+import { formatCustomerNumber } from "../lib/identifiers.js";
 
 /**
  * Documents PDF remis au client : relevé de compte et attestation d'IBAN.
@@ -100,7 +101,12 @@ export async function documentRoutes(app: FastifyInstance) {
     // Propriété vérifiée par le couple (id du compte, id du porteur du jeton).
     const account = await prisma.account.findFirst({
       where: { id, userId: request.auth!.sub },
-      include: { user: { select: { firstName: true, lastName: true, email: true } } },
+      // Le numéro client figure sur les documents édités : c'est, avec le profil,
+      // le seul endroit où un titulaire qui ne l'a pas noté à l'inscription peut
+      // le relire (aucun SMTP n'est branché sur cette banque).
+      include: {
+        user: { select: { firstName: true, lastName: true, email: true, customerNumber: true } },
+      },
     });
     if (!account) return reply.code(404).send({ error: "Compte introuvable" });
 
@@ -114,6 +120,7 @@ export async function documentRoutes(app: FastifyInstance) {
     const titulaire = {
       nom: `${account.user.firstName} ${account.user.lastName}`,
       email: account.user.email,
+      numeroClient: formatCustomerNumber(account.user.customerNumber),
     };
 
     const pdf = await genererReleve({
@@ -164,7 +171,12 @@ export async function documentRoutes(app: FastifyInstance) {
 
     const account = await prisma.account.findFirst({
       where: { id, userId: request.auth!.sub },
-      include: { user: { select: { firstName: true, lastName: true, email: true } } },
+      // Le numéro client figure sur les documents édités : c'est, avec le profil,
+      // le seul endroit où un titulaire qui ne l'a pas noté à l'inscription peut
+      // le relire (aucun SMTP n'est branché sur cette banque).
+      include: {
+        user: { select: { firstName: true, lastName: true, email: true, customerNumber: true } },
+      },
     });
     if (!account) return reply.code(404).send({ error: "Compte introuvable" });
 
@@ -180,6 +192,15 @@ export async function documentRoutes(app: FastifyInstance) {
 
     const pdf = await genererAttestationIban({
       marque,
+      /**
+       * PAS de numéro client ici, à la différence du relevé.
+       *
+       * L'attestation d'IBAN est le document que le titulaire REMET À UN TIERS
+       * (employeur, organisme, fournisseur) pour être payé. Y imprimer son
+       * identifiant de connexion le distribuerait à des gens qui n'ont aucune
+       * raison de le connaître, alors que le relevé — document personnel — et le
+       * profil de l'espace client suffisent à le lui rappeler.
+       */
       titulaire: {
         nom: `${account.user.firstName} ${account.user.lastName}`,
         email: account.user.email,

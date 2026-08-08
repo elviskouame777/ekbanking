@@ -31,15 +31,92 @@
   #qr-panel[hidden],
   #qr-image[hidden] { display: none !important; }
 
+  /* Le séparateur « ou » porte display:flex : sans cette règle, l'attribut
+     [hidden] posé par le script ne le masquait pas, et un « ou » orphelin
+     restait affiché sous le second facteur comme sous l'enrôlement. */
+  .qr-separateur[hidden] { display: none !important; }
+
   /* Même précaution pour le second facteur : .btn et les blocs internes ne
      doivent pas l'emporter sur [hidden]. */
   #twofa-panel[hidden] { display: none !important; }
+  #oubli-numero[hidden] { display: none !important; }
   .twofa-panel { margin-top: var(--ek-sp-5); }
   .twofa-panel h2 { margin: 0 0 var(--ek-sp-2); font-size: 1.1rem; }
   #twofa-code { letter-spacing: 0.25em; text-align: center; }
 
   .qr-panel { margin-top: var(--ek-sp-5); }
   .qr-panel h2 { margin: 0 0 var(--ek-sp-2); font-size: 1.1rem; }
+
+  /* « J'ai oublié mon numéro client » : replié par défaut, il ne doit pas
+     concurrencer le formulaire, mais rester atteignable en un clic. */
+  .oubli { margin-top: var(--ek-sp-3); }
+  .oubli > summary {
+    cursor: pointer;
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-sm);
+  }
+  .oubli > summary:hover { color: var(--ek-ink, inherit); }
+  .oubli-corps { margin-top: var(--ek-sp-3); }
+  .oubli-corps p { margin: 0 0 var(--ek-sp-2); }
+  .oubli-coord { list-style: none; margin: 0; padding: 0; }
+  .oubli-coord li { margin-bottom: 4px; }
+  .oubli-coord li[hidden] { display: none !important; }
+  #oubli-repli[hidden] { display: none !important; }
+  #customerNumber { letter-spacing: 0.12em; }
+
+  /* Enrôlement forcé du second facteur. Même précaution [hidden] que partout
+     ailleurs sur cette page : .btn et les blocs internes ne doivent pas
+     l'emporter sur l'attribut. */
+  #enroll-panel[hidden],
+  #enroll-etape1[hidden],
+  #enroll-etape2[hidden],
+  #enroll-back[hidden],
+  #enroll-qr[hidden] { display: none !important; }
+  .enroll-panel { margin-top: var(--ek-sp-5); }
+  .enroll-panel h2 { margin: 0 0 var(--ek-sp-2); font-size: 1.1rem; }
+  .enroll-etapes { margin: 0 0 var(--ek-sp-4); padding-left: 1.25em; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+  .enroll-etapes li { margin-bottom: 4px; }
+  .enroll-cadre {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 236px;
+    margin: var(--ek-sp-4) 0;
+    padding: 8px;
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-card);
+    background: var(--ek-white);
+  }
+  .enroll-cadre img { display: block; width: 100%; max-width: 220px; height: auto; }
+  .enroll-secret {
+    margin: 0 0 var(--ek-sp-4);
+    padding: var(--ek-sp-2);
+    border: 1px dashed var(--ek-line);
+    border-radius: var(--ek-r-card);
+    font-family: var(--ek-font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
+    font-size: 1.05rem;
+    letter-spacing: 0.12em;
+    text-align: center;
+    word-break: break-all;
+  }
+  #enroll-code { letter-spacing: 0.25em; text-align: center; }
+  .enroll-codes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
+    list-style: none;
+    margin: var(--ek-sp-4) 0;
+    padding: 0;
+  }
+  .enroll-codes li {
+    padding: 8px;
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-card);
+    font-family: var(--ek-font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
+    font-size: 1rem;
+    letter-spacing: 0.06em;
+    text-align: center;
+  }
 
   /* Le cadre garde sa place même sans image : le panneau ne saute pas. */
   .qr-cadre {
@@ -95,13 +172,63 @@
 
         <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
 
+        <!-- ── IDENTIFIANT DE CONNEXION : LE NUMÉRO CLIENT ────────────────
+             Et non plus l'email. L'email est la moitié publique du couple : il
+             circule sur les factures, il fuit dans les incidents des autres
+             services, et il désigne le même titulaire partout. Le numéro
+             client n'existe que chez cette banque.
+
+             type="text" et non "number" : un champ numérique ampute les zéros
+             non significatifs, refuse les espaces de recopie et affiche des
+             flèches d'incrément qui n'ont aucun sens ici. inputmode="numeric"
+             suffit à faire apparaître le pavé de chiffres sur téléphone. -->
         <form id="login-form">
-          <label for="email">Email</label>
-          <input type="email" id="email" required autocomplete="email" />
+          <label for="customerNumber">Numéro client</label>
+          <input
+            type="text"
+            id="customerNumber"
+            required
+            inputmode="numeric"
+            autocomplete="username"
+            maxlength="20"
+            placeholder="0000000000"
+            aria-describedby="numero-aide"
+          />
+          <p id="numero-aide" class="hint">
+            Vos 10 chiffres, remis à l'ouverture de votre compte. Les espaces et
+            les tirets sont acceptés.
+          </p>
           <label for="password">Mot de passe</label>
           <input type="password" id="password" required autocomplete="current-password" />
           <button type="submit">Se connecter</button>
         </form>
+
+        <!-- ── NUMÉRO OUBLIÉ ──────────────────────────────────────────────
+             Sans ce recours, un client qui a égaré son numéro n'a plus AUCUN
+             chemin vers son argent : son email ne se connecte plus, et aucun
+             serveur d'envoi n'est branché sur cette banque pour le lui
+             rappeler. Les coordonnées viennent des réglages (data-ek) ; si
+             elles sont vides, le repli affiché juste en dessous prend le
+             relais — la page ne renvoie jamais vers le vide. -->
+        <details id="oubli-numero" class="oubli">
+          <summary>J'ai oublié mon numéro client</summary>
+          <div class="oubli-corps">
+            <p class="hint">
+              Votre numéro vous a été remis à l'ouverture de votre compte. Par
+              sécurité, il ne peut pas être renvoyé automatiquement : un
+              conseiller vous le redonne après avoir vérifié votre identité.
+            </p>
+            <ul class="oubli-coord">
+              <li id="oubli-li-email" hidden>Email : <a data-ek="contact-email" href="#"></a></li>
+              <li id="oubli-li-phone" hidden>Téléphone : <a data-ek="contact-phone" href="#"></a></li>
+            </ul>
+            <p class="hint" id="oubli-repli">
+              Contactez votre conseiller par les moyens habituels (agence, ou
+              coordonnées figurant sur vos documents bancaires) : il vous
+              redonnera votre numéro client après vérification de votre identité.
+            </p>
+          </div>
+        </details>
 
         <!-- ── Second facteur ─────────────────────────────────────────────
              Masqué tant que le serveur ne l'a pas réclamé. Il ne s'affiche
@@ -138,6 +265,75 @@
 
           <div class="actions">
             <button type="button" id="twofa-back" class="btn secondary">Revenir au mot de passe</button>
+          </div>
+        </section>
+
+        <!-- ── Enrôlement FORCÉ du second facteur ─────────────────────────
+             Le chemin que TOUS les clients existants empruntent à leur
+             prochaine visite : mot de passe correct, mais aucun second facteur
+             sur le compte. Le serveur n'a pas délivré de session — seulement un
+             jeton d'enrôlement, qui n'ouvre que ces deux appels. La session
+             arrive à la toute fin, avec les codes de secours. -->
+        <section id="enroll-panel" class="enroll-panel" hidden aria-labelledby="enroll-titre">
+          <h2 id="enroll-titre">Activez votre double authentification</h2>
+          <p id="enroll-intro" class="hint">
+            Votre espace exige désormais un code à usage unique en plus de votre
+            mot de passe.
+          </p>
+
+          <div id="enroll-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+          <!-- Étape 1 : l'application d'authentification -->
+          <div id="enroll-etape1" hidden>
+            <ol class="enroll-etapes">
+              <li>
+                Installez une application d'authentification (Google Authenticator,
+                Microsoft Authenticator, FreeOTP…).
+              </li>
+              <li>Scannez ce QR code, ou saisissez la clé à la main.</li>
+              <li>Recopiez ci-dessous le code à 6 chiffres qu'elle affiche.</li>
+            </ol>
+
+            <div class="enroll-cadre">
+              <img id="enroll-qr" width="220" height="220" alt="QR code à scanner avec votre application d'authentification" hidden />
+              <p id="enroll-qr-etat" class="qr-etat">Préparation…</p>
+            </div>
+
+            <p class="hint">Clé à saisir manuellement :</p>
+            <p class="enroll-secret" id="enroll-secret"></p>
+
+            <form id="enroll-form" autocomplete="off">
+              <label for="enroll-code">Code à 6 chiffres</label>
+              <input
+                type="text"
+                id="enroll-code"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="10"
+                required
+                placeholder="123456"
+              />
+              <button type="submit">Activer et me connecter</button>
+            </form>
+          </div>
+
+          <!-- Étape 2 : les codes de secours, montrés UNE SEULE FOIS -->
+          <div id="enroll-etape2" hidden>
+            <p class="numero-alerte">
+              Notez ces codes de secours et gardez-les en lieu sûr : ils ne seront
+              plus jamais affichés, et chacun ne sert qu'une fois. Ce sont eux qui
+              vous feront entrer si vous perdez votre téléphone.
+            </p>
+            <ul class="enroll-codes" id="enroll-codes"></ul>
+            <div class="actions">
+              <button type="button" id="enroll-continuer" class="btn">
+                J'ai noté mes codes, accéder à mon espace
+              </button>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button type="button" id="enroll-back" class="btn secondary">Revenir au mot de passe</button>
           </div>
         </section>
 
@@ -207,23 +403,27 @@
        Il s'agit d'un simple confort d'affichage — la vraie limitation est
        appliquée côté serveur (backend/src/lib/authRateLimit.ts).
 
-       Le verrou SUIT L'ADRESSE, parce que le serveur compte par IP + email.
-       Un verrou global à la page interdisait plus que la banque elle-même :
-       le client qui avait tapé son adresse de travers voyait son compteur
-       s'épuiser sur une adresse inexistante, puis ne pouvait plus rien tenter
-       pendant quinze minutes — alors que sa VRAIE adresse, elle, n'avait
-       jamais été refusée. On mémorise donc l'adresse concernée et on ne ferme
-       le bouton que si c'est bien celle qui est saisie.
+       Le verrou SUIT L'IDENTIFIANT SAISI. Un verrou global à la page
+       interdisait plus que la banque elle-même : le client qui avait tapé son
+       identifiant de travers voyait son compteur s'épuiser sur un identifiant
+       inexistant, puis ne pouvait plus rien tenter pendant quinze minutes —
+       alors que le SIEN n'avait jamais été refusé. On mémorise donc
+       l'identifiant concerné et on ne ferme le bouton que s'il est ressaisi.
+
+       Cet identifiant est désormais le NUMÉRO CLIENT, plus l'email.
        ═══════════════════════════════════════════════════════════════════════ */
     (function () {
       var CLE_BLOCAGE = "ek_client_login_bloque_jusqua";
       var form = document.getElementById("login-form");
       var msg = document.getElementById("msg");
-      var champEmail = document.getElementById("email");
+      var champNumero = document.getElementById("customerNumber");
       var bouton = form.querySelector("button[type=submit]");
       var libelleInitial = bouton.textContent;
       var minuteur = null;
-      /** Blocage en cours : { jusqua: horodatage, email: adresse refusée }. */
+      /** Blocage en cours : { jusqua: horodatage, email: identifiant refusé }.
+          La clé « email » est conservée telle quelle : elle porte désormais le
+          numéro client, et changer son nom rendrait illisibles les blocages
+          déjà écrits dans le localStorage des clients. */
       var blocage = null;
 
       /** « 2:05 » : lisible d'un coup d'œil, et sans ambiguïté sur l'unité. */
@@ -233,9 +433,9 @@
         return m + " min " + (s < 10 ? "0" : "") + s + " s";
       }
 
-      /** Adresse saisie, sous la même forme canonique que celle du serveur. */
-      function emailCourant() {
-        return (champEmail.value || "").trim().toLowerCase();
+      /** Numéro saisi, sous la même forme que celle du serveur : chiffres seuls. */
+      function numeroCourant() {
+        return (champNumero.value || "").replace(/\D+/g, "");
       }
 
       /** Relit le blocage mémorisé. Tolère l'ancien format (un simple nombre). */
@@ -270,8 +470,8 @@
         if (!blocage) return;
         if (blocage.jusqua <= Date.now()) return deverrouiller();
 
-        /* Le refus visait une AUTRE adresse : rien n'empêche d'essayer celle-ci. */
-        if (blocage.email && blocage.email !== emailCourant()) {
+        /* Le refus visait un AUTRE numéro : rien n'empêche d'essayer celui-ci. */
+        if (blocage.email && blocage.email !== numeroCourant()) {
           relacherBouton();
           if (msg.classList.contains("error")) showMsg(msg, "", "info");
           return;
@@ -285,9 +485,9 @@
           bouton.textContent = "Réessayez dans " + chrono(reste);
           showMsg(
             msg,
-            "Trop de tentatives de connexion sur cette adresse. Par sécurité, elle est " +
-              "suspendue pendant " + chrono(reste) + ". Si vous avez oublié votre mot de passe, " +
-              "contactez votre conseiller.",
+            "Trop de tentatives de connexion sur ce numéro client. Par sécurité, il est " +
+              "suspendu pendant " + chrono(reste) + ". Si vous avez oublié votre mot de passe " +
+              "ou votre numéro client, contactez votre conseiller.",
             "error"
           );
         }
@@ -295,17 +495,17 @@
         minuteur = setInterval(afficher, 1000);
       }
 
-      function verrouiller(jusqua, email) {
-        blocage = { jusqua: jusqua, email: email };
+      function verrouiller(jusqua, identifiant) {
+        blocage = { jusqua: jusqua, email: identifiant };
         try { localStorage.setItem(CLE_BLOCAGE, JSON.stringify(blocage)); } catch (e) { /* mode privé */ }
         appliquerVerrou();
       }
 
       /* Blocage encore en cours au chargement ? On le réarme — mais il ne se
-         refermera que lorsque l'adresse concernée sera de nouveau saisie. */
+         refermera que lorsque le numéro concerné sera de nouveau saisi. */
       blocage = lireBlocage();
       appliquerVerrou();
-      champEmail.addEventListener("input", appliquerVerrou);
+      champNumero.addEventListener("input", appliquerVerrou);
 
       /** Message lisible à partir du corps d'erreur de l'API (texte ou zod). */
       function messageErreur(data, statut) {
@@ -326,6 +526,22 @@
         if (bouton.disabled) return;
         showMsg(msg, "", "info");
 
+        /* Contrôle de forme AVANT l'appel : inutile de consommer une tentative
+           (le serveur en compte cinq par quart d'heure) pour un numéro qui ne
+           peut de toute façon appartenir à personne. Le message reste le même
+           que celui du serveur : la page ne dit jamais quel numéro existe. */
+        var numero = numeroCourant();
+        if (numero.length !== 10 || numero.charAt(0) === "0") {
+          showMsg(
+            msg,
+            "Votre numéro client comporte 10 chiffres et ne commence pas par 0. " +
+              "Vérifiez votre saisie, ou dépliez « J'ai oublié mon numéro client ».",
+            "error"
+          );
+          champNumero.focus();
+          return;
+        }
+
         var res, data;
         bouton.disabled = true;
         bouton.textContent = "Connexion…";
@@ -334,7 +550,7 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              email: document.getElementById("email").value.trim(),
+              customerNumber: numero,
               password: document.getElementById("password").value,
             }),
           });
@@ -352,7 +568,7 @@
           var secondes = Number(data && data.retryAfter);
           if (!secondes || secondes < 0) secondes = Number(res.headers.get("Retry-After"));
           if (!secondes || secondes < 0) secondes = 15 * 60;
-          verrouiller(Date.now() + secondes * 1000, emailCourant());
+          verrouiller(Date.now() + secondes * 1000, numero);
           return;
         }
 
@@ -372,6 +588,17 @@
            bord, et le client bouclait sans jamais pouvoir entrer. */
         if (data && data.twoFactorRequired && data.challenge) {
           afficherEtape2FA(data.challenge, data.message);
+          return;
+        }
+
+        /* ── ENRÔLEMENT FORCÉ ────────────────────────────────────────────
+           Mot de passe correct, mais aucun second facteur sur le compte :
+           le serveur répond 200 SANS jeton et remet un « jeton
+           d'enrôlement », qui n'ouvre que la configuration du second
+           facteur. C'est le chemin de TOUS les clients existants à leur
+           prochaine visite ; il mène à la session, pas à un cul-de-sac. */
+        if (data && data.enrollmentRequired && data.enrollToken) {
+          demarrerEnrolement(data.enrollToken, data.message, data.prenom);
           return;
         }
 
@@ -409,6 +636,7 @@
       var separateurQr = document.querySelector(".qr-separateur");
       var boutonQr = document.getElementById("qr-toggle");
       var panneauQr = document.getElementById("qr-panel");
+      var oubliNumero = document.getElementById("oubli-numero");
       var defiCourant = null;
 
       /** Masque ou remontre tout ce qui n'est pas la seconde étape. */
@@ -416,7 +644,13 @@
         if (form) form.hidden = actif;
         if (separateurQr) separateurQr.hidden = actif;
         if (boutonQr) boutonQr.hidden = actif;
+        // Le rappel « numéro oublié » n'a plus lieu d'être : le numéro a été
+        // accepté, c'est le code à usage unique qu'on attend maintenant.
+        if (oubliNumero) oubliNumero.hidden = actif;
         if (actif && panneauQr) panneauQr.hidden = true;
+        // Les deux panneaux s'excluent : un compte a soit un second facteur
+        // (code demandé), soit pas (enrôlement) — jamais les deux à l'écran.
+        if (actif && panneauEnrol) panneauEnrol.hidden = true;
         if (panneau2FA) panneau2FA.hidden = !actif;
       }
 
@@ -506,6 +740,219 @@
           showMsg(msg2FA, messageErreur(data2, res2.status), "error");
           champCode.value = "";
           champCode.focus();
+        });
+      }
+
+      /* ════════════════════════════════════════════════════════════════════
+         ENRÔLEMENT FORCÉ DU SECOND FACTEUR
+
+         Deux appels, et une seule sortie : la session.
+           1. /api/client/security/enroll/start   → secret + QR code
+           2. /api/client/security/enroll/confirm → activation, codes de
+              secours, ET le jeton de session.
+
+         Le jeton d'enrôlement ne quitte JAMAIS cette variable : ni
+         localStorage, ni URL. Il vit quinze minutes et n'ouvre que ces deux
+         appels — présenté ailleurs, il est refusé.
+
+         Rien ici ne laisse le client sans issue : chaque échec affiche une
+         phrase et laisse soit réessayer sur place, soit revenir au mot de
+         passe. Les codes de secours, eux, ne sont montrés qu'une fois : la
+         session n'est ouverte QUE lorsque le client dit les avoir notés.
+         ════════════════════════════════════════════════════════════════════ */
+      var panneauEnrol = document.getElementById("enroll-panel");
+      var introEnrol = document.getElementById("enroll-intro");
+      var msgEnrol = document.getElementById("enroll-msg");
+      var etape1Enrol = document.getElementById("enroll-etape1");
+      var etape2Enrol = document.getElementById("enroll-etape2");
+      var imageEnrol = document.getElementById("enroll-qr");
+      var etatQrEnrol = document.getElementById("enroll-qr-etat");
+      var secretEnrol = document.getElementById("enroll-secret");
+      var formEnrol = document.getElementById("enroll-form");
+      var champCodeEnrol = document.getElementById("enroll-code");
+      var listeCodesEnrol = document.getElementById("enroll-codes");
+      var boutonContinuer = document.getElementById("enroll-continuer");
+      var retourEnrol = document.getElementById("enroll-back");
+      var jetonEnrol = null;
+      /** Session gagnée à l'étape 2, ouverte seulement au clic « J'ai noté ». */
+      var sessionEnrol = null;
+
+      function basculerVersEnrolement(actif) {
+        if (form) form.hidden = actif;
+        if (separateurQr) separateurQr.hidden = actif;
+        if (boutonQr) boutonQr.hidden = actif;
+        if (oubliNumero) oubliNumero.hidden = actif;
+        if (actif && panneauQr) panneauQr.hidden = true;
+        if (actif && panneau2FA) panneau2FA.hidden = true;
+        if (panneauEnrol) panneauEnrol.hidden = !actif;
+      }
+
+      function quitterEnrolement(texte, type) {
+        jetonEnrol = null;
+        sessionEnrol = null;
+        champCodeEnrol.value = "";
+        basculerVersEnrolement(false);
+        showMsg(msgEnrol, "", "info");
+        if (texte) showMsg(msg, texte, type || "info");
+        document.getElementById("password").value = "";
+        document.getElementById("password").focus();
+      }
+
+      if (retourEnrol) {
+        retourEnrol.addEventListener("click", function () {
+          quitterEnrolement("", "info");
+        });
+      }
+
+      /** Étape 1 : on affiche le panneau AVANT l'appel — jamais d'écran vide. */
+      async function demarrerEnrolement(jeton, message, prenom) {
+        jetonEnrol = jeton;
+        sessionEnrol = null;
+        showMsg(msg, "", "info");
+        showMsg(msgEnrol, "", "info");
+        if (introEnrol && message) {
+          /* « Awa, votre espace… » : la minuscule après la virgule, sinon le
+             message du serveur, écrit pour commencer une phrase, produit un
+             « Awa, Votre espace… » qui saute aux yeux. */
+          introEnrol.textContent = prenom
+            ? prenom + ", " + message.charAt(0).toLowerCase() + message.slice(1)
+            : message;
+        }
+        etape2Enrol.hidden = true;
+        etape1Enrol.hidden = false;
+        imageEnrol.hidden = true;
+        imageEnrol.removeAttribute("src");
+        etatQrEnrol.hidden = false;
+        etatQrEnrol.textContent = "Préparation…";
+        secretEnrol.textContent = "";
+        champCodeEnrol.value = "";
+        basculerVersEnrolement(true);
+
+        var res, data;
+        try {
+          res = await fetch("/api/client/security/enroll/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enrollToken: jeton }),
+          });
+          data = await res.json().catch(function () { return {}; });
+        } catch (err) {
+          etatQrEnrol.textContent = "Serveur injoignable.";
+          showMsg(msgEnrol, "Serveur injoignable. Vérifiez votre connexion internet, puis réessayez.", "error");
+          return;
+        }
+
+        if (!res.ok || !data || !data.secret) {
+          etatQrEnrol.textContent = "Activation indisponible.";
+          showMsg(msgEnrol, messageErreur(data, res.status), "error");
+          return;
+        }
+
+        /* Le QR est un confort : l'image vient de NOTRE API, en data:. S'il
+           manque, la clé en clair suffit à configurer l'application à la main —
+           on n'interrompt jamais une activation pour une image. */
+        if (data.qrDataUrl) {
+          imageEnrol.src = data.qrDataUrl;
+          imageEnrol.hidden = false;
+          etatQrEnrol.hidden = true;
+        } else {
+          etatQrEnrol.textContent = "QR code indisponible : saisissez la clé ci-dessous à la main.";
+        }
+        secretEnrol.textContent = data.secret;
+        champCodeEnrol.focus();
+      }
+
+      /** Étape 2 : le code prouve l'installation, et la session arrive avec. */
+      if (formEnrol) {
+        formEnrol.addEventListener("submit", async function (e) {
+          e.preventDefault();
+          if (!jetonEnrol) {
+            quitterEnrolement("Reprenez la connexion depuis votre mot de passe.", "info");
+            return;
+          }
+          var code = (champCodeEnrol.value || "").replace(/\s+/g, "");
+          if (!code) {
+            showMsg(msgEnrol, "Saisissez le code affiché par votre application.", "error");
+            champCodeEnrol.focus();
+            return;
+          }
+
+          var boutonValider = formEnrol.querySelector("button[type=submit]");
+          var libelleValider = boutonValider.textContent;
+          boutonValider.disabled = true;
+          boutonValider.textContent = "Activation…";
+          showMsg(msgEnrol, "", "info");
+
+          var res, data;
+          try {
+            res = await fetch("/api/client/security/enroll/confirm", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enrollToken: jetonEnrol, code: code }),
+            });
+            data = await res.json().catch(function () { return {}; });
+          } catch (err) {
+            boutonValider.disabled = false;
+            boutonValider.textContent = libelleValider;
+            showMsg(msgEnrol, "Serveur injoignable. Vérifiez votre connexion internet, puis réessayez.", "error");
+            return;
+          }
+
+          boutonValider.disabled = false;
+          boutonValider.textContent = libelleValider;
+
+          /* Jeton d'enrôlement expiré (15 min) : le champ ne sert plus à rien,
+             on ramène au mot de passe plutôt que de laisser s'acharner. */
+          if (res.status === 401) {
+            quitterEnrolement(messageErreur(data, res.status), "error");
+            return;
+          }
+
+          if (!res.ok || !data || !data.token) {
+            showMsg(msgEnrol, messageErreur(data, res.status), "error");
+            champCodeEnrol.value = "";
+            champCodeEnrol.focus();
+            return;
+          }
+
+          /* Activation acquise en base. La session est mise de côté le temps
+             que le client note ses codes de secours — les afficher puis filer
+             au tableau de bord les lui ferait perdre définitivement. */
+          jetonEnrol = null;
+          sessionEnrol = { token: data.token, user: data.user };
+          afficherCodesDeSecours(data.codesDeSecours, data.message);
+        });
+      }
+
+      function afficherCodesDeSecours(codes, message) {
+        listeCodesEnrol.textContent = "";
+        var liste = Array.isArray(codes) ? codes : [];
+        for (var i = 0; i < liste.length; i++) {
+          var li = document.createElement("li");
+          li.textContent = String(liste[i]); // jamais innerHTML
+          listeCodesEnrol.appendChild(li);
+        }
+        if (liste.length === 0) {
+          var vide = document.createElement("li");
+          vide.textContent = "Codes indisponibles — régénérez-les depuis votre profil.";
+          listeCodesEnrol.appendChild(vide);
+        }
+        etape1Enrol.hidden = true;
+        etape2Enrol.hidden = false;
+        if (retourEnrol) retourEnrol.hidden = true; // revenir en arrière n'a plus de sens
+        showMsg(msgEnrol, message || "Double authentification activée.", "success");
+        boutonContinuer.focus();
+      }
+
+      if (boutonContinuer) {
+        boutonContinuer.addEventListener("click", function () {
+          if (!sessionEnrol || !sessionEnrol.token) {
+            quitterEnrolement("Reprenez la connexion depuis votre mot de passe.", "info");
+            return;
+          }
+          setSession(sessionEnrol.token, sessionEnrol.user);
+          sessionEnrol = null;
+          window.location.href = "/app/dashboard.html";
         });
       }
 
@@ -726,11 +1173,14 @@
         planifier(INTERVALLE_MS);
       }
 
+      var oubli = document.getElementById("oubli-numero");
+
       function ouvrir() {
         ouvert = true;
         panneau.hidden = false;
         bouton.hidden = true;
         if (formulaire) formulaire.hidden = true;
+        if (oubli) oubli.hidden = true;
         nouveauCode();
       }
 
@@ -744,6 +1194,7 @@
         panneau.hidden = true;
         bouton.hidden = false;
         if (formulaire) formulaire.hidden = false;
+        if (oubli) oubli.hidden = false;
         afficher("", "info");
       }
 
@@ -771,6 +1222,65 @@
       /* Page quittée ou mise en cache : plus rien ne tourne. */
       window.addEventListener("pagehide", arreter);
       window.addEventListener("beforeunload", arreter);
+    })();
+  </script>
+  <script>
+    /* ═══════════════════════════════════════════════════════════════════════
+       COORDONNÉES DU CONSEILLER, SOUS « J'AI OUBLIÉ MON NUMÉRO CLIENT »
+
+       Elles viennent des réglages de la banque (contrat data-ek de
+       shared/site-config.js, qui masque lui-même un élément dont la valeur est
+       vide). Ce bloc-ci ne fait que deux choses de plus, et elles comptent :
+
+         • il masque la PUCE entière (« Email : … ») quand la coordonnée est
+           absente, pour ne pas laisser une étiquette suivie de rien ;
+         • il garde un REPLI visible tant qu'aucune coordonnée n'est affichable
+           — réglages vides, API injoignable, script de configuration absent.
+           Un client qui a perdu son identifiant de connexion ne doit JAMAIS
+           tomber sur un encadré vide : c'est son seul chemin de retour.
+
+       Entièrement défensif : la moindre panne ici laisse la page de connexion
+       intacte, repli affiché.
+       ═══════════════════════════════════════════════════════════════════════ */
+    (function () {
+      var repli = document.getElementById("oubli-repli");
+      var lignes = [
+        { li: document.getElementById("oubli-li-email"), valeur: document.querySelector('#oubli-numero [data-ek="contact-email"]') },
+        { li: document.getElementById("oubli-li-phone"), valeur: document.querySelector('#oubli-numero [data-ek="contact-phone"]') }
+      ];
+
+      /** Une coordonnée n'est utilisable que si elle porte un texte ET reste visible. */
+      function utilisable(el) {
+        if (!el) return false;
+        if (el.style && el.style.display === "none") return false;
+        return (el.textContent || "").trim() !== "";
+      }
+
+      function majCoordonnees() {
+        var visibles = 0;
+        for (var i = 0; i < lignes.length; i++) {
+          var ok = utilisable(lignes[i].valeur);
+          if (lignes[i].li) lignes[i].li.hidden = !ok;
+          if (ok) visibles++;
+        }
+        /* Le repli disparaît dès qu'une vraie coordonnée est affichée, et
+           réapparaît sinon : il n'y a jamais « ni l'un ni l'autre ». */
+        if (repli) repli.hidden = visibles > 0;
+      }
+
+      majCoordonnees(); // état initial : puces masquées, repli affiché
+
+      try {
+        if (window.EKSite && typeof window.EKSite.onReady === "function") {
+          window.EKSite.onReady(function () {
+            /* Après le rendu du contrat data-ek, pas pendant. */
+            setTimeout(majCoordonnees, 0);
+          });
+        }
+      } catch (e) {
+        /* Configuration indisponible : le repli reste affiché, c'est exactement
+           le comportement voulu. */
+      }
     })();
   </script>
 </body>

@@ -22,6 +22,12 @@
     <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
 
     <div class="section-title">
+      <h2>Sécurité du compte</h2>
+      <span class="hint" style="margin:0;">Double authentification obligatoire — réarmement sur demande identifiée</span>
+    </div>
+    <div id="security" class="card"><div class="empty">Chargement de l'état de sécurité…</div></div>
+
+    <div class="section-title">
       <h2>Comptes du client</h2>
       <span class="hint" style="margin:0;">IBAN, devise, solde, blocage, ajustement, cartes et historique</span>
     </div>
@@ -35,6 +41,9 @@
   </div>
 
   <script src="app.js"></script>
+<!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
+     module s execute apres renderNav(), donc sur une barre deja construite. -->
+<script src="/shared/mobile-nav.js" defer></script>
   <script>
   /* ======================================================================
      FICHE CLIENT — back-office
@@ -306,6 +315,63 @@
         txt(user.email + (user.phone ? " · " + user.phone : "") + " · client depuis le " + formatDate(user.createdAt))
       ]);
 
+      /* ── NUMÉRO CLIENT ────────────────────────────────────────────────────
+         L'identifiant de CONNEXION du titulaire. Il a sa propre ligne, et non
+         un coin de la ligne grise : c'est la donnée qu'un conseiller vient
+         chercher ici quand un client l'appelle parce qu'il ne peut plus entrer
+         dans son espace. Le client ne le voit qu'une fois, à l'inscription, et
+         aucun email ne peut le lui renvoyer (pas de serveur d'envoi sur cette
+         banque) : sans cet affichage, la procédure de secours annoncée sur
+         l'écran de connexion — « votre conseiller vous le redonne » — n'existe
+         pas, et le titulaire reste dehors avec son argent dedans. */
+      var numeroBrut = String(user.customerNumber || "").replace(/\D+/g, "");
+      var numeroLisible = user.customerNumberFormate || numeroBrut || "non attribué";
+      var numeroRetour = el("span", { class: "hint", style: "margin:0;" });
+
+      var numeroLigne = el("p", {
+        class: "hint",
+        style: "margin:var(--ek-sp-2) 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--ek-sp-2);"
+      }, [
+        txt("Numéro client : "),
+        el("strong", { style: "font-variant-numeric:tabular-nums;letter-spacing:0.06em;", text: numeroLisible })
+      ]);
+
+      if (numeroBrut) {
+        var copier = el("button", {
+          type: "button",
+          class: "secondary",
+          style: "padding:4px 12px;font-size:var(--ek-fs-xs);",
+          text: "Copier"
+        });
+        copier.addEventListener("click", function () {
+          function repli() {
+            /* navigator.clipboard n'existe pas hors contexte sûr : on sélectionne
+               le numéro pour que le conseiller le copie lui-même. */
+            try {
+              var plage = document.createRange();
+              plage.selectNodeContents(numeroLigne.querySelector("strong"));
+              var selection = window.getSelection();
+              selection.removeAllRanges();
+              selection.addRange(plage);
+              numeroRetour.textContent = "Numéro sélectionné : Ctrl+C pour le copier.";
+            } catch (e) {
+              numeroRetour.textContent = "Copie impossible : recopiez le numéro à la main.";
+            }
+          }
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(numeroBrut).then(function () {
+                numeroRetour.textContent = "Numéro copié.";
+              }, repli);
+              return;
+            }
+          } catch (e) { /* repli ci-dessous */ }
+          repli();
+        });
+        numeroLigne.appendChild(copier);
+      }
+      numeroLigne.appendChild(numeroRetour);
+
       var actions = el("div", { class: "actions" });
       if (user.status === "ACTIVE") {
         var suspend = el("button", { class: "danger", id: "suspend-btn", text: "Suspendre ce client" });
@@ -326,37 +392,165 @@
         actions.appendChild(suspend);
       }
 
-      /* RÉARMEMENT DE LA DOUBLE AUTHENTIFICATION.
-         Seule issue d'un titulaire ayant perdu à la fois son téléphone et ses
-         codes de secours : la désactivation depuis l'espace client réclame un
-         code valide, qu'il ne peut plus produire — et il ne peut même plus se
-         connecter pour la demander. Le bouton n'apparaît que si l'option est
-         réellement posée sur le compte. */
-      if (user.totpEnabledAt) {
-        var reset2fa = el("button", { class: "secondary", text: "Réinitialiser la double authentification" });
-        reset2fa.addEventListener("click", function () {
-          confirmDialog("Réinitialiser la double authentification ?", [
-            { text: user.firstName + " " + user.lastName + " pourra de nouveau se connecter avec son seul mot de passe.", strong: true },
-            "À ne faire qu'à la demande du titulaire, après l'avoir identifié : cette action retire une protection de son compte. Le client en est notifié, et l'action est journalisée."
-          ], { confirmLabel: "Réinitialiser" }).then(function (yes) {
-            if (!yes) return;
-            withBusy(reset2fa, "Réinitialisation…", function () {
-              return api("/api/admin/users/" + userId + "/2fa/reset", { method: "POST" });
-            }).then(function () {
-              flash("Double authentification réinitialisée. Le client en a été notifié.", "success");
-              load();
-            }).catch(function (e) { flash(errText(e), "error"); });
-          });
-        });
-        actions.appendChild(reset2fa);
-      }
+      /* Le réarmement de la double authentification a quitté cet en-tête : il vit
+         désormais dans le bloc « Sécurité du compte » ci-dessous, où il s'accompagne
+         de l'état réel du second facteur et d'un motif écrit obligatoire. */
 
       headerEl.appendChild(el("div", { class: "card" }, [
         el("div", {
           style: "display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--ek-sp-4);"
-        }, [el("div", {}, [title, sub]), actions])
+        }, [el("div", {}, [title, sub, numeroLigne]), actions])
       ]));
     }
+
+    /* ======================================================================
+       SÉCURITÉ DU COMPTE — état du second facteur et procédure de SECOURS
+
+       La double authentification est OBLIGATOIRE côté client : personne
+       n'entre sans elle. Un titulaire qui perd à la fois son téléphone et ses
+       huit codes de secours n'a donc plus aucun chemin — il ne peut même plus
+       se connecter pour demander de l'aide. Le bouton ci-dessous est cette
+       issue, et c'est aussi, mot pour mot, la manœuvre d'une prise de contrôle
+       réussie : obtenir le mot de passe, puis appeler la banque en se faisant
+       passer pour le client. D'où le motif écrit obligatoire, la confirmation
+       explicite, la trace d'audit, la notification au titulaire et l'alerte
+       Telegram immédiate.
+       ====================================================================== */
+
+    /* Ligne « libellé / valeur ».
+       PAS la classe .row du socle : sa base flex de 220px devient une HAUTEUR
+       imposée dès que la grille passe en colonne (écran étroit), et chaque ligne
+       traînait alors 200 px de vide. Flex maison, sans base. */
+    function secRow(key, value, hint) {
+      return el("div", {
+        style: "display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--ek-sp-3);" +
+               "padding:var(--ek-sp-3) 0;border-bottom:1px solid var(--ek-line);"
+      }, [
+        el("span", {
+          class: "hint",
+          style: "flex:0 0 12em;margin:0;text-transform:uppercase;letter-spacing:var(--ek-track-caps);",
+          text: key
+        }),
+        el("div", { style: "flex:1 1 12em;min-width:0;" }, [
+          typeof value === "string" ? el("span", { text: value }) : value,
+          hint ? el("div", { class: "hint", style: "margin:2px 0 0;", text: hint }) : null
+        ])
+      ]);
+    }
+
+    function renderSecurity(host, etat, user) {
+      clear(host);
+
+      var active = !!(etat && etat.active);
+      var enCours = !!(etat && etat.enrolementEnCours);
+      var codes = (etat && etat.codesDeSecours) || { restants: 0, total: 8 };
+
+      host.appendChild(el("div", { class: "section-title", style: "margin-top:0;" }, [
+        el("h3", { style: "margin:0;border:0;padding:0;", text: "Double authentification" })
+      ]));
+
+      host.appendChild(secRow(
+        "État",
+        el("span", {
+          class: "badge " + (active ? "active" : enCours ? "pending" : "blocked"),
+          text: active
+            ? "Activée"
+            : enCours
+              ? "Activation commencée, jamais confirmée"
+              : "Aucune application enrôlée"
+        }),
+        active
+          ? "Le client saisit un code à usage unique à chaque connexion."
+          : "À sa prochaine connexion, le client devra enrôler une application avant d'accéder à son espace."
+      ));
+
+      if (active && etat.activeeLe) {
+        host.appendChild(secRow("Activée le", formatDate(etat.activeeLe)));
+      }
+      host.appendChild(secRow(
+        "Codes de secours",
+        String(codes.restants) + " restant(s) sur " + String(codes.total),
+        codes.restants === 0 && active
+          ? "Plus aucun code : si le client perd son téléphone, seul un réarmement le fera rentrer."
+          : null
+      ));
+      host.appendChild(secRow(
+        "Code PIN (QR)",
+        etat && etat.pinDefini ? "Défini" : "Non défini",
+        "Sert uniquement à confirmer une connexion par QR code depuis le téléphone du client."
+      ));
+
+      /* Rien à réarmer sur un compte qui n'a ni application enrôlée ni
+         enrôlement en cours : on n'affiche pas un bouton qui répondrait 409. */
+      if (!active && !enCours) {
+        host.appendChild(el("p", {
+          class: "hint",
+          style: "margin-top:var(--ek-sp-4);",
+          text: "Rien à réinitialiser sur ce compte : le client posera lui-même son second facteur à sa prochaine connexion."
+        }));
+        return;
+      }
+
+      var nom = user ? (user.firstName + " " + user.lastName) : "Ce client";
+      var reset = el("button", { class: "danger", text: "Réinitialiser la double authentification" });
+
+      reset.addEventListener("click", function () {
+        confirmDialog("Réinitialiser la double authentification ?", [
+          {
+            text: nom + " devra enrôler de nouveau une application d'authentification à sa " +
+                  "prochaine connexion, et notera de nouveaux codes de secours. Son compte ne " +
+                  "sera JAMAIS accessible au seul mot de passe.",
+            strong: true
+          },
+          "Toutes ses sessions ouvertes seront fermées immédiatement — y compris celle d'un éventuel intrus.",
+          "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : c'est exactement la manœuvre que tenterait quelqu'un qui aurait volé son mot de passe.",
+          "Le client en est notifié, et l'action est journalisée avec le motif que vous allez saisir."
+        ], { confirmLabel: "Continuer" }).then(function (yes) {
+          if (!yes) return;
+          return promptReason(
+            "Motif de la réinitialisation",
+            "Comment le titulaire a-t-il été identifié, et pourquoi cette demande ?"
+          ).then(function (raison) {
+            if (!raison) return;
+            clearFlash();
+            return withBusy(reset, "Réinitialisation…", function () {
+              return api("/api/admin/users/" + encodeURIComponent(userId) + "/security/2fa/reset", {
+                method: "POST",
+                body: { reason: raison }
+              });
+            }).then(function (r) {
+              flash((r && r.message) ||
+                "Double authentification réinitialisée. Le client en a été notifié.", "success");
+              loadSecurity();
+            }).catch(function (e) { flash(errText(e), "error"); });
+          });
+        });
+      });
+
+      host.appendChild(el("div", {
+        class: "actions",
+        style: "margin-top:var(--ek-sp-5);"
+      }, [reset]));
+    }
+
+    /** Chargement isolé : son échec ne prive l'admin d'aucun autre bloc. */
+    function loadSecurity(user) {
+      var host = document.getElementById("security");
+      if (!host || !userId) return Promise.resolve();
+      return api("/api/admin/users/" + encodeURIComponent(userId) + "/security/2fa")
+        .then(function (etat) { renderSecurity(host, etat, user || dernierClient); })
+        .catch(function (e) {
+          clear(host);
+          host.appendChild(el("div", {
+            class: "empty",
+            text: "État de sécurité indisponible. " + errText(e)
+          }));
+        });
+    }
+
+    /* Mémorisé au chargement de la fiche : sert à nommer le client dans la
+       confirmation, sans refaire un appel. */
+    var dernierClient = null;
 
     /* ======================================================================
        BLOC IBAN
@@ -959,6 +1153,7 @@
         return Promise.resolve();
       }
       return api("/api/admin/users/" + userId).then(function (user) {
+        dernierClient = user;
         renderHeader(user);
         clear(accountsEl);
         var list = Array.isArray(user.accounts) ? user.accounts : [];
@@ -977,7 +1172,7 @@
       });
     }
 
-    loadCurrencies().then(load).then(loadBeneficiaries);
+    loadCurrencies().then(load).then(loadBeneficiaries).then(function () { return loadSecurity(); });
   })();
   </script>
 </body>

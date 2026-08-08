@@ -262,6 +262,9 @@
   <script src="/shared/site-config.js"></script>
   <script src="/shared/icons.js"></script>
   <script src="app.js"></script>
+<!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
+     module s execute apres renderNav(), donc sur une barre deja construite. -->
+<script src="/shared/mobile-nav.js" defer></script>
   <script>
     "use strict";
     requireAuth();

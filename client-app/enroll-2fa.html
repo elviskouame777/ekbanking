@@ -1,0 +1,705 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Activation de la double authentification — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     ACTIVATION OBLIGATOIRE DU SECOND FACTEUR.
+
+     C'est l'écran que TOUS les clients existants verront à leur
+     prochaine visite : il doit rassurer, expliquer, et ne jamais
+     laisser quelqu'un sans issue. Uniquement des tokens var(--ek-*).
+     ------------------------------------------------------------------ */
+  .enroll-wrap { max-width: 720px; margin: 0 auto; }
+
+  .page-head { margin-bottom: var(--ek-sp-5); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; color: var(--ek-gray); }
+
+  /* Fil des étapes : le client sait toujours où il en est. */
+  .steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ek-sp-2);
+    margin-bottom: var(--ek-sp-5);
+    padding: 0;
+    list-style: none;
+  }
+  .steps li {
+    flex: 1 1 150px;
+    padding: var(--ek-sp-2) var(--ek-sp-3);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+    font-size: var(--ek-fs-sm);
+    color: var(--ek-gray);
+  }
+  .steps li[aria-current="step"] {
+    border-color: var(--ek-green);
+    background: var(--ek-green-soft);
+    color: inherit;
+    font-weight: 600;
+  }
+  .steps .n {
+    display: inline-block;
+    min-width: 1.6em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .why {
+    display: flex;
+    gap: var(--ek-sp-3);
+    padding: var(--ek-sp-4);
+    border: 1px solid var(--ek-line);
+    border-left: 3px solid var(--ek-green);
+    border-radius: var(--ek-r-field);
+    background: var(--ek-green-soft);
+    margin-bottom: var(--ek-sp-5);
+  }
+  .why p { margin: 0 0 var(--ek-sp-2); }
+  .why p:last-child { margin-bottom: 0; }
+
+  /* QR d'enrôlement : image data: servie par notre API, jamais par un tiers. */
+  .qr-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--ek-sp-4);
+    padding: var(--ek-sp-4);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+  }
+  .qr-box img {
+    flex: none;
+    width: min(200px, 100%);
+    height: auto;
+    aspect-ratio: 1;
+    background: #fff;
+    border-radius: var(--ek-r-field);
+  }
+  .qr-box .qr-side { flex: 1 1 220px; min-width: min(200px, 100%); }
+  .secret-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ek-sp-2);
+    margin-top: var(--ek-sp-2);
+  }
+  .secret-value {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: var(--ek-fs-sm);
+    letter-spacing: 0.08em;
+    word-break: break-all;
+  }
+
+  /* Liste des applications : le client qui n'en a aucune ne doit pas rester bloqué. */
+  .apps { margin: var(--ek-sp-3) 0 0; padding-left: var(--ek-sp-5); }
+  .apps li { padding: 2px 0; }
+
+  details.helper {
+    margin-top: var(--ek-sp-4);
+    padding: var(--ek-sp-3) var(--ek-sp-4);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+  }
+  details.helper summary { cursor: pointer; font-weight: 600; }
+  details.helper p { margin: var(--ek-sp-3) 0 0; }
+
+  /* Codes de secours : montrés une seule fois, donc très en évidence. */
+  .backup-box {
+    padding: var(--ek-sp-4);
+    border: 1px solid var(--ek-line);
+    border-left: 3px solid var(--ek-green);
+    border-radius: var(--ek-r-field);
+    background: var(--ek-green-soft);
+  }
+  .backup-codes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: var(--ek-sp-2);
+    margin: var(--ek-sp-3) 0;
+    padding: 0;
+    list-style: none;
+  }
+  .backup-codes li {
+    padding: 8px 10px;
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+    background: var(--ek-white, #fff);
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: var(--ek-fs-sm);
+    letter-spacing: 0.06em;
+    text-align: center;
+  }
+  .backup-warn { font-weight: 600; }
+  .confirm-line {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ek-sp-2);
+    margin: var(--ek-sp-4) 0 var(--ek-sp-3);
+  }
+  .confirm-line input { width: auto; margin: 4px 0 0; }
+
+  .contact-list { margin: var(--ek-sp-3) 0 0; padding: 0; list-style: none; }
+  .contact-list li {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--ek-sp-2);
+    padding: 2px 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .contact-list li[hidden] { display: none; }
+  .contact-list .k {
+    flex: none;
+    min-width: 7.5em;
+    font-size: var(--ek-fs-xs);
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-gray);
+  }
+
+  .step[hidden] { display: none; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav"><a href="login.html">Retour à la connexion</a></div>
+  </div>
+
+  <div class="container">
+    <div class="enroll-wrap">
+
+      <div class="page-head">
+        <h1>Une dernière étape avant d'entrer</h1>
+        <p>
+          Votre mot de passe est correct. Il reste à protéger votre compte par un
+          second facteur : c'est désormais obligatoire pour tous les clients de la
+          banque. Comptez deux minutes, une seule fois.
+        </p>
+      </div>
+
+      <ol class="steps" id="steps">
+        <li id="step-1" aria-current="step"><span class="n">1.</span> Installer l'application</li>
+        <li id="step-2"><span class="n">2.</span> Enregistrer votre compte</li>
+        <li id="step-3"><span class="n">3.</span> Noter vos codes de secours</li>
+      </ol>
+
+      <div class="why">
+        <span data-icon="shield" aria-hidden="true"></span>
+        <div>
+          <p>
+            <strong>Pourquoi la banque l'exige.</strong> Un mot de passe se devine,
+            se réutilise d'un site à l'autre, et se retrouve dans les fuites de
+            données d'autres services. Il ne suffit plus à protéger de l'argent.
+          </p>
+          <p>
+            À partir de maintenant, entrer dans votre espace demandera aussi un code
+            à 6 chiffres, valable trente secondes, calculé <em>hors ligne</em> par une
+            application installée sur votre téléphone. Quelqu'un qui obtiendrait
+            votre mot de passe n'aurait toujours pas ce code.
+          </p>
+        </div>
+      </div>
+
+      <div id="enroll-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+      <!-- ================= Étape 1-2 : enrôlement de l'application ============ -->
+      <div class="card step" id="step-enroll" hidden>
+        <div class="section-title"><h2>Enregistrez votre compte dans l'application</h2></div>
+
+        <div class="qr-box">
+          <img id="enroll-qr" alt="QR code à scanner dans votre application d'authentification" style="display:none" />
+          <div class="qr-side">
+            <p class="hint" style="margin-top:0">
+              Ouvrez votre application d'authentification, choisissez
+              « Ajouter un compte » puis « Scanner un QR code », et visez l'image
+              ci-contre.
+            </p>
+            <p class="hint">
+              Vous ne pouvez pas scanner ? Choisissez « Saisir une clé » et recopiez
+              celle-ci :
+            </p>
+            <div class="secret-line">
+              <span class="secret-value" id="enroll-secret">&nbsp;</span>
+              <button type="button" class="btn secondary" id="enroll-copy-secret">Copier</button>
+            </div>
+            <p class="hint" id="enroll-account"></p>
+          </div>
+        </div>
+
+        <details class="helper" id="no-app">
+          <summary>Je n'ai pas d'application d'authentification</summary>
+          <p>
+            C'est une petite application gratuite, à installer une fois depuis la
+            boutique de votre téléphone. Elle fonctionne sans internet et sans carte
+            SIM : elle ne fait que calculer un code à partir de l'heure.
+          </p>
+          <ul class="apps">
+            <li><strong>Google Authenticator</strong> — Android et iPhone, la plus répandue.</li>
+            <li><strong>Microsoft Authenticator</strong> — Android et iPhone.</li>
+            <li><strong>Authy</strong> — Android, iPhone et ordinateur, avec sauvegarde.</li>
+            <li><strong>FreeOTP</strong> ou <strong>Aegis</strong> — libres, sans compte à créer.</li>
+          </ul>
+          <p class="hint">
+            Cherchez l'un de ces noms dans le Play Store ou l'App Store, installez-le,
+            puis revenez ici et scannez le QR code. Cette page vous attend.
+          </p>
+        </details>
+
+        <form id="enroll-form" style="margin-top: var(--ek-sp-5)">
+          <label for="enroll-code">Code à 6 chiffres affiché par l'application</label>
+          <input type="text" id="enroll-code" inputmode="numeric" autocomplete="one-time-code"
+                 maxlength="7" required placeholder="123456" />
+          <p class="hint">
+            Le code change toutes les 30 secondes : saisissez celui qui est affiché à
+            l'instant où vous validez. Si le code est refusé, vérifiez que l'heure de
+            votre téléphone est réglée automatiquement — c'est la cause la plus
+            fréquente.
+          </p>
+          <div class="actions">
+            <button type="submit">Confirmer et activer</button>
+            <button type="button" class="btn secondary" id="enroll-restart">Afficher un nouveau QR code</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- ================= Étape 3 : codes de secours ========================= -->
+      <div class="card step" id="step-backup" hidden>
+        <div class="section-title"><h2>Vos codes de secours</h2></div>
+        <div class="backup-box">
+          <p class="backup-warn">
+            Notez ces huit codes maintenant. Ils ne seront <strong>plus jamais
+            affichés</strong>, et chacun ne fonctionne qu'une seule fois.
+          </p>
+          <ul class="backup-codes" id="backup-codes"></ul>
+          <div class="actions">
+            <button type="button" class="btn secondary" id="backup-copy">Copier les codes</button>
+            <button type="button" class="btn secondary" id="backup-download">Enregistrer en fichier</button>
+            <button type="button" class="btn secondary" id="backup-print">Imprimer</button>
+          </div>
+          <p class="hint">
+            Ce sont vos clés de rechange : si vous perdez votre téléphone, l'un de ces
+            codes vous laisse entrer et enrôler un nouvel appareil. Conservez-les
+            ailleurs que sur ce téléphone — sur papier, dans un tiroir fermé.
+          </p>
+        </div>
+
+        <div class="confirm-line">
+          <input type="checkbox" id="backup-ack" />
+          <label for="backup-ack" style="margin:0">
+            J'ai noté mes huit codes de secours et je les ai rangés en lieu sûr.
+          </label>
+        </div>
+        <div class="actions">
+          <button type="button" id="backup-done" disabled>Accéder à mon espace</button>
+        </div>
+      </div>
+
+      <!-- ================= Aide ============================================== -->
+      <div class="card" id="help-card">
+        <div class="section-title"><h2>Un problème ? Vous n'êtes pas bloqué</h2></div>
+        <p class="hint">
+          Si vous ne parvenez pas à installer l'application ou si le code est
+          systématiquement refusé, votre conseiller règle la situation avec vous. Il
+          peut réarmer cette étape sur votre compte après vous avoir identifié.
+        </p>
+        <ul class="contact-list" id="contact-list">
+          <li id="contact-email-row">
+            <span class="k">Email</span>
+            <a data-ek="contact-email" href="#">&nbsp;</a>
+          </li>
+          <li id="contact-phone-row">
+            <span class="k">Téléphone</span>
+            <a data-ek="contact-phone" href="#">&nbsp;</a>
+          </li>
+        </ul>
+        <p class="hint" id="contact-fallback" hidden>
+          Présentez-vous en agence ou appelez le numéro figurant sur vos documents
+          bancaires : un conseiller débloquera votre accès.
+        </p>
+        <p class="hint">
+          <a href="login.html">Revenir à la page de connexion</a>
+        </p>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script>
+  /* ======================================================================
+     ENRÔLEMENT FORCÉ DU SECOND FACTEUR
+
+     Cette page ne s'ouvre PAS avec une session : le client n'en a pas
+     encore. Elle travaille avec un JETON D'ENRÔLEMENT, remis par
+     POST /api/auth/client/login quand le mot de passe est bon mais que le
+     compte n'a pas de second facteur :
+
+         { enrollmentRequired: true, enrollToken: "<jwt 15 min>" }
+
+     ⚠️ CONTRAT AVEC login.html (fichier d'un autre chantier) : à la
+     réception de cette réponse, la page de connexion doit faire
+
+         sessionStorage.setItem("ek_enroll_token", data.enrollToken);
+         window.location.href = "/app/enroll-2fa.html";
+
+     Le repli « #token=… » dans l'adresse est également accepté, pour le cas
+     où la connexion préférerait passer le jeton ainsi ; il est effacé de la
+     barre d'adresse dès la lecture, et jamais envoyé au serveur dans une URL.
+
+     Aucune donnée d'API n'est insérée en innerHTML : tout passe par
+     textContent. Aucune ressource externe : l'image du QR est le data:
+     produit par notre propre serveur.
+     ====================================================================== */
+  (function () {
+    "use strict";
+
+    var CLE_JETON = "ek_enroll_token";
+    var msg = document.getElementById("enroll-msg");
+    var jeton = null;
+
+    /* ---------------- utilitaires ---------------- */
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = text;
+      return node;
+    }
+
+    function montrer(id, visible) {
+      var node = document.getElementById(id);
+      if (node) node.hidden = !visible;
+    }
+
+    function etape(n) {
+      for (var i = 1; i <= 3; i += 1) {
+        var li = document.getElementById("step-" + i);
+        if (!li) continue;
+        if (i === n) li.setAttribute("aria-current", "step");
+        else li.removeAttribute("aria-current");
+      }
+    }
+
+    /* Message d'erreur LISIBLE : api() rend « [object Object] » sur une erreur
+       de validation zod, ce qui n'apprend rien à personne. */
+    function texteErreur(err, repli) {
+      var m = err && err.message ? String(err.message) : "";
+      if (!m || m === "[object Object]" || m === "undefined") return repli;
+      return m;
+    }
+
+    /** Appel JSON sans session : le jeton d'enrôlement voyage dans le corps. */
+    function poster(url, corps) {
+      return fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(corps)
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          if (res.ok) return data;
+          var texte =
+            (data && typeof data.error === "string" && data.error) ||
+            (data && data.error && data.error.formErrors && data.error.formErrors[0]) ||
+            ("Erreur " + res.status);
+          var err = new Error(texte);
+          err.status = res.status;
+          throw err;
+        });
+      });
+    }
+
+    /* Presse-papiers : absent hors HTTPS et sur d'anciens navigateurs. On ne
+       laisse jamais un bouton « ne rien faire en silence ». */
+    function copier(texte, bouton) {
+      var fini = function () {
+        var libelle = bouton.textContent;
+        bouton.textContent = "Copié";
+        setTimeout(function () { bouton.textContent = libelle; }, 2000);
+      };
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error("indisponible");
+        navigator.clipboard.writeText(texte).then(fini, function () {
+          showMsg(msg, "Copie impossible sur ce navigateur : sélectionnez le texte à la main.", "info");
+        });
+      } catch (e) {
+        showMsg(msg, "Copie impossible sur ce navigateur : sélectionnez le texte à la main.", "info");
+      }
+    }
+
+    /* ---------------- lecture du jeton d'enrôlement ---------------- */
+
+    function lireJeton() {
+      var stocke = null;
+      try { stocke = sessionStorage.getItem(CLE_JETON); } catch (e) { stocke = null; }
+      if (stocke && stocke !== "undefined" && stocke !== "null") return stocke;
+
+      var hash = window.location.hash || "";
+      var m = /(?:^#|&)token=([^&]+)/.exec(hash);
+      if (m) {
+        var valeur = decodeURIComponent(m[1]);
+        try { sessionStorage.setItem(CLE_JETON, valeur); } catch (e) { /* mode privé */ }
+        // Retiré de la barre d'adresse : un jeton n'a rien à faire dans
+        // l'historique du navigateur ni dans un lien recopié.
+        try {
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        } catch (e) { window.location.hash = ""; }
+        return valeur;
+      }
+      return null;
+    }
+
+    function sansJeton() {
+      showMsg(
+        msg,
+        "Votre session d'activation est introuvable ou a expiré. Reconnectez-vous avec votre " +
+        "numéro client et votre mot de passe : l'activation reprendra à cette même étape.",
+        "error"
+      );
+      montrer("step-enroll", false);
+      montrer("step-backup", false);
+    }
+
+    /* ---------------- étape 1 : QR code ---------------- */
+
+    function demarrer() {
+      showMsg(msg, "", "info");
+      poster("/api/client/security/enroll/start", { enrollToken: jeton })
+        .then(function (data) {
+          var img = document.getElementById("enroll-qr");
+          if (data.qrDataUrl) {
+            img.src = data.qrDataUrl;          /* data: de notre serveur */
+            img.style.display = "";
+          } else {
+            img.removeAttribute("src");
+            img.style.display = "none";
+            showMsg(
+              msg,
+              "L'image du QR code n'a pas pu être produite : enregistrez le compte à la main " +
+              "avec la clé affichée ci-dessous.",
+              "info"
+            );
+          }
+          document.getElementById("enroll-secret").textContent = data.secret || "";
+          var compte = document.getElementById("enroll-account");
+          if (compte) {
+            compte.textContent = data.compte
+              ? "Le compte apparaîtra dans votre application sous le nom « " +
+                (data.issuer || "EKBANKING") + " : " + data.compte + " »."
+              : "";
+          }
+          montrer("step-enroll", true);
+          etape(2);
+          var champ = document.getElementById("enroll-code");
+          if (champ) { try { champ.focus(); } catch (e) { /* ignoré */ } }
+        })
+        .catch(function (err) {
+          montrer("step-enroll", false);
+          if (err && err.status === 409) {
+            // Le second facteur est déjà posé (autre onglet, ou retour en arrière).
+            showMsg(msg, texteErreur(err, "Double authentification déjà active."), "info");
+            return;
+          }
+          showMsg(
+            msg,
+            texteErreur(
+              err,
+              "L'activation n'a pas pu démarrer. Vérifiez votre connexion, puis rechargez cette page."
+            ),
+            "error"
+          );
+        });
+    }
+
+    /* ---------------- étape 2 : confirmation ---------------- */
+
+    document.getElementById("enroll-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var champ = document.getElementById("enroll-code");
+      var btn = e.target.querySelector("button[type=submit]");
+      var code = (champ.value || "").trim();
+      showMsg(msg, "", "info");
+
+      if (!/^[0-9\s-]{6,8}$/.test(code)) {
+        showMsg(msg, "Saisissez le code à 6 chiffres affiché par votre application.", "error");
+        try { champ.focus(); } catch (err) { /* ignoré */ }
+        return;
+      }
+
+      btn.disabled = true;
+      var libelle = btn.textContent;
+      btn.textContent = "Vérification…";
+
+      poster("/api/client/security/enroll/confirm", { enrollToken: jeton, code: code })
+        .then(function (data) {
+          champ.value = "";
+
+          /* La session est adoptée IMMÉDIATEMENT : si le client ferme la page
+             pendant qu'il recopie ses codes, il reste connecté et n'a pas à
+             refaire toute l'opération. Le jeton d'enrôlement, lui, a fini son
+             office : on l'efface. */
+          if (data.token) setSession(data.token, data.user || null);
+          try { sessionStorage.removeItem(CLE_JETON); } catch (err) { /* ignoré */ }
+
+          var liste = document.getElementById("backup-codes");
+          var codes = Array.isArray(data.codesDeSecours) ? data.codesDeSecours : [];
+          liste.replaceChildren.apply(
+            liste,
+            codes.map(function (c) { return el("li", null, c); })
+          );
+
+          montrer("step-enroll", false);
+          montrer("step-backup", true);
+          etape(3);
+          showMsg(msg, data.message || "Double authentification activée.", "success");
+          try { document.getElementById("step-backup").scrollIntoView({ block: "start" }); }
+          catch (err) { /* ignoré */ }
+        })
+        .catch(function (err) {
+          if (err && err.status === 401) {
+            sansJeton();
+            return;
+          }
+          showMsg(msg, texteErreur(err, "Activation impossible. Réessayez dans un instant."), "error");
+          try { champ.focus(); champ.select(); } catch (e2) { /* ignoré */ }
+        })
+        .then(function () {
+          btn.disabled = false;
+          btn.textContent = libelle;
+        });
+    });
+
+    document.getElementById("enroll-restart").addEventListener("click", function (e) {
+      var btn = e.currentTarget;
+      btn.disabled = true;
+      // Rejouable sans dommage : le serveur écrase le secret provisoire précédent.
+      Promise.resolve().then(demarrer).then(function () { btn.disabled = false; },
+                                            function () { btn.disabled = false; });
+    });
+
+    document.getElementById("enroll-copy-secret").addEventListener("click", function (e) {
+      copier(document.getElementById("enroll-secret").textContent || "", e.currentTarget);
+    });
+
+    /* ---------------- étape 3 : codes de secours ---------------- */
+
+    function codesEnTexte() {
+      return Array.prototype.map
+        .call(document.querySelectorAll("#backup-codes li"), function (li) { return li.textContent; })
+        .join("\n");
+    }
+
+    document.getElementById("backup-copy").addEventListener("click", function (e) {
+      copier(codesEnTexte(), e.currentTarget);
+    });
+
+    document.getElementById("backup-download").addEventListener("click", function () {
+      /* Fichier fabriqué DANS le navigateur : aucun appel réseau, les codes ne
+         repartent nulle part. */
+      try {
+        var marque =
+          window.EKSite && window.EKSite.config && window.EKSite.config.brand
+            ? window.EKSite.config.brand
+            : null;
+        var titre = (marque && marque.full) ? String(marque.full) : "EKBANKING";
+        var contenu =
+          titre + " — codes de secours\n" +
+          "Émis le " + new Date().toLocaleString("fr-FR") + "\n" +
+          "Chaque code ne fonctionne qu'une seule fois. Ne les partagez avec personne :\n" +
+          "aucun conseiller ne vous les demandera jamais.\n\n" +
+          codesEnTexte() + "\n";
+        var blob = new Blob([contenu], { type: "text/plain;charset=utf-8" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = "codes-de-secours.txt";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 20000);
+      } catch (e) {
+        showMsg(msg, "Enregistrement impossible sur ce navigateur : copiez les codes à la main.", "info");
+      }
+    });
+
+    document.getElementById("backup-print").addEventListener("click", function () {
+      try { window.print(); }
+      catch (e) { showMsg(msg, "Impression indisponible sur ce navigateur.", "info"); }
+    });
+
+    document.getElementById("backup-ack").addEventListener("change", function (e) {
+      document.getElementById("backup-done").disabled = !e.currentTarget.checked;
+    });
+
+    document.getElementById("backup-done").addEventListener("click", function () {
+      // Les codes disparaissent de l'écran ET de la mémoire de la page.
+      document.getElementById("backup-codes").replaceChildren();
+      if (getToken()) {
+        window.location.href = "dashboard.html";
+      } else {
+        // Session perdue (stockage local refusé) : on ne laisse pas l'écran mort.
+        showMsg(
+          msg,
+          "Votre second facteur est activé. Reconnectez-vous avec votre numéro client, votre " +
+          "mot de passe, puis le code de votre application.",
+          "success"
+        );
+        window.location.href = "login.html";
+      }
+    });
+
+    /* ---------------- coordonnées de la banque ---------------- */
+
+    function ajusterContacts() {
+      var lignes = ["contact-email-row", "contact-phone-row"];
+      var visibles = 0;
+      lignes.forEach(function (id) {
+        var li = document.getElementById(id);
+        if (!li) return;
+        var valeur = li.querySelector("[data-ek]");
+        var rempli = valeur && valeur.style.display !== "none" && valeur.textContent.trim() !== "";
+        li.hidden = !rempli;
+        if (rempli) visibles += 1;
+      });
+      var repli = document.getElementById("contact-fallback");
+      if (repli) repli.hidden = visibles > 0;
+    }
+
+    if (window.EKSite && window.EKSite.ready && typeof window.EKSite.ready.then === "function") {
+      window.EKSite.ready.then(ajusterContacts).catch(ajusterContacts);
+    } else {
+      ajusterContacts();
+    }
+
+    /* ---------------- démarrage ---------------- */
+
+    applyIcons(document);
+
+    jeton = lireJeton();
+    if (!jeton) {
+      sansJeton();
+    } else {
+      /* Une session locale périmée traîne peut-être dans ce navigateur : elle
+         n'a plus cours puisque la connexion vient de renvoyer un enrôlement.
+         On l'efface pour ne pas laisser deux états contradictoires. */
+      clearSession();
+      etape(1);
+      demarrer();
+    }
+  })();
+  </script>
+</body>
+</html>

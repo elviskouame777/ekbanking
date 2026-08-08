@@ -6,6 +6,34 @@
 <title>Ouvrir un compte — EKBANKING</title>
 <link rel="stylesheet" href="/shared/theme.css" />
 <link rel="stylesheet" href="style.css" />
+<style>
+  /* Bloc « votre numéro client », révélé après une inscription acceptée.
+     Uniquement des var(--ek-*) : aucune couleur en dur, aucune ressource externe. */
+  #numero-bloc[hidden] { display: none !important; }
+  .numero-bloc {
+    margin: var(--ek-sp-5) 0;
+    padding: var(--ek-sp-5);
+    border: 2px solid var(--ek-green, var(--ek-line));
+    border-radius: var(--ek-r-card);
+    background: var(--ek-white);
+  }
+  .numero-bloc h2 { margin: 0 0 var(--ek-sp-2); font-size: 1.05rem; }
+  .numero-valeur {
+    margin: var(--ek-sp-3) 0;
+    padding: var(--ek-sp-3) var(--ek-sp-2);
+    border: 1px dashed var(--ek-line);
+    border-radius: var(--ek-r-card);
+    background: var(--ek-bg, transparent);
+    font-family: var(--ek-font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
+    font-size: clamp(1.6rem, 6vw, 2.4rem);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-align: center;
+    word-break: break-all;
+  }
+  .numero-alerte { font-weight: 600; }
+  .numero-actions { margin-top: var(--ek-sp-4); }
+</style>
 </head>
 <body class="auth-page">
   <main class="auth-split">
@@ -57,6 +85,36 @@
           <button type="submit">Envoyer ma demande</button>
         </form>
 
+        <!-- ── NUMÉRO CLIENT ───────────────────────────────────────────────
+             Révélé après une inscription acceptée, et JAMAIS masqué ensuite :
+             c'est le seul moment de toute l'application où le demandeur peut
+             lire son identifiant de connexion sans être connecté. Il ne peut
+             pas se connecter pour l'apprendre (c'est justement ce numéro qu'on
+             lui demanderait) et aucun serveur d'envoi d'email n'est branché sur
+             cette banque. La page ne redirige donc nulle part : c'est lui qui
+             décide de continuer, une fois son numéro noté. -->
+        <section id="numero-bloc" class="numero-bloc" hidden aria-labelledby="numero-titre">
+          <h2 id="numero-titre">Votre numéro client</h2>
+          <p class="numero-alerte">
+            Notez-le maintenant : c'est avec ce numéro, et non avec votre email,
+            que vous vous connecterez à votre espace.
+          </p>
+
+          <p class="numero-valeur" id="numero-valeur" aria-live="polite"></p>
+
+          <div id="numero-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+          <div class="actions numero-actions">
+            <button type="button" id="numero-copier" class="btn">Copier mon numéro</button>
+            <a class="btn secondary" href="/app/login.html">J'ai noté, aller à la connexion</a>
+          </div>
+
+          <p class="hint">
+            Vous l'avez perdu ? Votre conseiller peut vous le redonner : il figure
+            aussi dans votre espace client, sur votre profil.
+          </p>
+        </section>
+
         <!-- Révélé après une inscription acceptée : sans SMTP configuré, le
              courrier ne part pas, et ce rappel est ce qui évite au demandeur
              d'attendre indéfiniment un email qui n'arrivera jamais. -->
@@ -79,29 +137,114 @@
   <script src="/shared/icons.js"></script>
   <script src="app.js"></script>
   <script>
-    document.getElementById("register-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const msg = document.getElementById("msg");
-      showMsg(msg, "", "info");
-      try {
-        const data = await api("/api/auth/client/register", {
-          method: "POST",
-          body: {
-            firstName: firstName.value.trim(),
-            lastName: lastName.value.trim(),
-            email: email.value.trim(),
-            phone: phone.value.trim() || undefined,
-            password: password.value,
-          },
-        });
-        showMsg(msg, data.message, "success");
-        document.getElementById("register-form").reset();
-        const hint = document.getElementById("verif-hint");
-        if (hint) hint.hidden = false;
-      } catch (err) {
-        showMsg(msg, err.message, "error");
+    /* ═══════════════════════════════════════════════════════════════════════
+       INSCRIPTION — ET L'AFFICHAGE DU NUMÉRO CLIENT
+
+       Le serveur attribue le numéro de connexion à l'inscription et le renvoie
+       ici. C'est la SEULE occasion de le montrer au demandeur : il ne peut pas
+       se connecter pour le lire, et aucun email ne partira le lui rappeler. La
+       page ne redirige donc vers rien du tout — c'est le demandeur qui clique
+       « J'ai noté », une fois son numéro recopié.
+
+       Tout ce qui vient de l'API est inséré avec textContent.
+       ═══════════════════════════════════════════════════════════════════════ */
+    (function () {
+      var formulaire = document.getElementById("register-form");
+      var msg = document.getElementById("msg");
+      var bloc = document.getElementById("numero-bloc");
+      var valeur = document.getElementById("numero-valeur");
+      var msgNumero = document.getElementById("numero-msg");
+      var boutonCopier = document.getElementById("numero-copier");
+      /** Numéro brut (chiffres seuls) : c'est LUI qu'on copie et qu'on saisit. */
+      var numeroBrut = "";
+
+      /** « 6835651015 » → « 68 35 65 10 15 ». Repli local si l'API ne le formate pas. */
+      function grouper(n) {
+        var chiffres = String(n || "").replace(/\D+/g, "");
+        if (chiffres.length !== 10) return String(n || "");
+        return chiffres.replace(/(\d{2})(?=\d)/g, "$1 ");
       }
-    });
+
+      function afficherNumero(brut, formate) {
+        numeroBrut = String(brut || "").replace(/\D+/g, "");
+        if (!numeroBrut) return false;
+        valeur.textContent = formate ? String(formate) : grouper(numeroBrut);
+        bloc.hidden = false;
+        /* Le formulaire disparaît : le renvoyer créerait un second dossier, et
+           surtout ferait perdre de vue le numéro qui vient d'être attribué. */
+        formulaire.hidden = true;
+        bloc.scrollIntoView({ block: "start" });
+        return true;
+      }
+
+      /** Copie, avec repli : navigator.clipboard n'existe pas hors contexte sûr. */
+      async function copier() {
+        if (!numeroBrut) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(numeroBrut);
+            showMsg(msgNumero, "Numéro copié : " + grouper(numeroBrut) + ". Notez-le aussi sur papier.", "success");
+            return;
+          }
+        } catch (e) { /* refus du navigateur : on tombe sur le repli */ }
+
+        /* Repli : on sélectionne le numéro pour que le client le copie lui-même. */
+        try {
+          var plage = document.createRange();
+          plage.selectNodeContents(valeur);
+          var selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(plage);
+          showMsg(msgNumero, "Votre numéro est sélectionné : copiez-le avec Ctrl+C (ou ⌘+C).", "info");
+        } catch (e) {
+          showMsg(msgNumero, "Copie impossible sur ce navigateur : recopiez votre numéro à la main.", "info");
+        }
+      }
+
+      if (boutonCopier) boutonCopier.addEventListener("click", copier);
+
+      formulaire.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        showMsg(msg, "", "info");
+        var bouton = formulaire.querySelector("button[type=submit]");
+        var libelle = bouton.textContent;
+        bouton.disabled = true;
+        bouton.textContent = "Envoi…";
+        try {
+          var data = await api("/api/auth/client/register", {
+            method: "POST",
+            body: {
+              firstName: document.getElementById("firstName").value.trim(),
+              lastName: document.getElementById("lastName").value.trim(),
+              email: document.getElementById("email").value.trim(),
+              phone: document.getElementById("phone").value.trim() || undefined,
+              password: document.getElementById("password").value,
+            },
+          });
+
+          var affiche = afficherNumero(data.customerNumber, data.customerNumberFormate);
+          showMsg(
+            msg,
+            affiche
+              ? data.message
+              : /* Numéro absent de la réponse (API plus ancienne, ou champ perdu) :
+                   le dossier EXISTE quand même. On ne laisse surtout pas croire à
+                   un échec, on renvoie vers le conseiller pour l'identifiant. */
+                data.message +
+                  " Votre numéro client, qui vous servira à vous connecter, vous sera communiqué par votre conseiller.",
+            "success"
+          );
+          if (!affiche) formulaire.reset();
+          var hint = document.getElementById("verif-hint");
+          if (hint) hint.hidden = false;
+        } catch (err) {
+          showMsg(msg, err.message, "error");
+        } finally {
+          bouton.disabled = false;
+          bouton.textContent = libelle;
+        }
+      });
+    })();
   </script>
 </body>
 </html>

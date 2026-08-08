@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireAdmin } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
-import { envoyerEmailVerification, lienVerification, smtpEstConfigure } from "../lib/mailer.js";
+import { notifierVerificationParEmail, lienVerification, smtpEstConfigure } from "../lib/mailer.js";
 
 /**
  * VÉRIFICATION DE L'ADRESSE EMAIL
@@ -52,24 +52,36 @@ export async function creerJetonVerification(userId: string): Promise<{ token: s
 }
 
 /**
- * Émet un jeton et tente l'envoi. Ne lève jamais : un e-mail qui ne part pas ne
- * doit annuler ni l'inscription ni le renvoi (le filet est côté admin).
+ * Émet un jeton et DÉCLENCHE l'envoi, sans l'attendre.
+ *
+ * ⚠️ Les deux moitiés n'ont pas le même statut, et c'est tout l'objet de cette
+ * fonction : l'émission du jeton est une écriture en base, elle doit réussir et
+ * elle est donc attendue ; l'envoi, lui, dépend d'un tiers (le serveur SMTP) et
+ * ne doit RIEN retenir. Attendre l'envoi mettait la requête HTTP à la merci du
+ * serveur d'envoi — une inscription passait de 0,6 s à 8 s sur un hôte mal
+ * orthographié, et la route publique de renvoi devenait un oracle : réponse
+ * instantanée pour une adresse inconnue, plusieurs secondes pour un client de
+ * la banque, de quoi énumérer la clientèle sans même avoir de compte.
+ *
+ * Ne lève jamais : un e-mail qui ne part pas ne doit annuler ni l'inscription ni
+ * le renvoi (le filet est côté admin, via /verification-link).
  */
 export async function emettreEtEnvoyerVerification(user: {
   id: string;
   email: string;
   firstName: string;
-}): Promise<{ envoye: boolean }> {
+}): Promise<{ emis: boolean }> {
   try {
     const { token } = await creerJetonVerification(user.id);
-    const resultat = await envoyerEmailVerification(user.email, user.firstName, token);
-    return { envoye: resultat.envoye };
+    // Aucun await : la fonction rend la main dès le jeton écrit.
+    notifierVerificationParEmail(user.email, user.firstName, token);
+    return { emis: true };
   } catch (err) {
     console.warn(
       `[verify] Émission du jeton de vérification impossible pour ${user.id} — ` +
         `${err instanceof Error ? err.message : String(err)}`
     );
-    return { envoye: false };
+    return { emis: false };
   }
 }
 

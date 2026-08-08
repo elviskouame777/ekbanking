@@ -2,6 +2,7 @@ import { prisma } from "./lib/prisma.js";
 import { hashPassword } from "./lib/auth.js";
 import { env } from "./lib/env.js";
 import { SINGLETON_ID, getSiteSetting } from "./lib/siteConfig.js";
+import { EMAIL_MODELES } from "./lib/mailer.js";
 
 /**
  * Administrateur initial. Idempotent : ne fait rien si l'e-mail existe déjà.
@@ -156,11 +157,47 @@ async function seedBrandLogos() {
   console.log(`Logos par défaut renseignés: ${Object.keys(data).join(", ")}`);
 }
 
+/**
+ * Modèles d'e-mails livrés avec le produit (catalogue : lib/mailer.ts).
+ *
+ * STRICTEMENT IDEMPOTENT et NON DESTRUCTIF : une clé déjà présente en base n'est
+ * jamais réécrite. Le seed tourne à chaque déploiement (start:prod) ; réécrire
+ * ici effacerait à chaque mise en ligne le texte que l'administrateur a rédigé.
+ * La remise au texte d'origine se demande explicitement depuis le back-office
+ * (POST /api/admin/config/templates/:cle/reinitialiser).
+ *
+ * ⚠️ « verification_email » reproduit à l'identique le courrier de confirmation
+ * d'adresse qui existait avant les modèles : c'est le seul e-mail branché sur un
+ * parcours client (routes/verify.ts), il doit partir exactement comme avant.
+ */
+async function seedEmailTemplates() {
+  const existantes = await prisma.emailTemplate.findMany({ select: { cle: true } });
+  const dejaLa = new Set(existantes.map((t) => t.cle));
+
+  const aCreer = EMAIL_MODELES.filter((m) => !dejaLa.has(m.cle)).map((m) => ({
+    cle: m.cle,
+    libelle: m.libelle,
+    sujet: m.sujet,
+    corpsHtml: m.corpsHtml,
+    actif: true,
+  }));
+
+  if (aCreer.length === 0) {
+    console.log(`Modèles d'e-mails déjà présents (${dejaLa.size}) — aucune création.`);
+    return;
+  }
+
+  // skipDuplicates : deux instances qui démarrent en même temps ne se marchent pas dessus.
+  await prisma.emailTemplate.createMany({ data: aCreer, skipDuplicates: true });
+  console.log(`${aCreer.length} modèle(s) d'e-mail créé(s): ${aCreer.map((t) => t.cle).join(", ")}`);
+}
+
 async function main() {
   await seedAdmin();
   await seedHeroSlides();
   await seedSiteImages();
   await seedBrandLogos();
+  await seedEmailTemplates();
 }
 
 main()

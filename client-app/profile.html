@@ -49,6 +49,26 @@
      alors la carte, puis la page. C'est ce qui permet à `word-break` d'agir. */
   .info-val { min-width: 0; text-align: right; word-break: break-word; }
 
+  /* ---------- Numéro client ----------
+     C'est l'identifiant de CONNEXION. Le client ne le voit qu'une fois, sur
+     l'écran d'inscription, et aucun email ne peut le lui rappeler (la banque
+     n'a pas de serveur d'envoi) : cette ligne est son seul moyen de le relire.
+     D'où la mise en valeur et le bouton de copie. */
+  .client-number-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ek-sp-2);
+  }
+  .client-number-value {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.06em;
+  }
+  .client-number-copy { padding: 4px 12px; font-size: var(--ek-fs-xs); }
+  .client-number-hint { margin: var(--ek-sp-1) 0 0; text-align: right; }
+
   /* Un compte du client : numéro, IBAN et documents à éditer. */
   .account-block {
     padding: var(--ek-sp-4) 0;
@@ -276,35 +296,74 @@
           </div>
 
           <p class="hint" id="twofa-intro">
-            Une fois activée, votre espace client demande à chaque connexion un code
-            à 6 chiffres affiché par une application d'authentification
-            (Google Authenticator, Authy, FreeOTP…). Sans cette application, un mot
-            de passe volé ne suffit plus à entrer.
+            Elle est <strong>obligatoire pour tous les clients</strong> de la banque :
+            elle ne peut plus être désactivée. À chaque connexion, votre espace
+            demande le code à 6 chiffres affiché par votre application
+            d'authentification (Google Authenticator, Authy, FreeOTP…). Un mot de
+            passe volé ne suffit donc jamais à entrer.
           </p>
 
-          <!-- Le mot de passe est exigé pour POSER le second facteur, comme pour
-               le retirer : un jeton emprunté ne doit pas permettre d'enrôler
-               l'application d'authentification de quelqu'un d'autre. -->
-          <div id="twofa-actions" hidden>
-            <label for="twofa-on-password">Mot de passe actuel</label>
-            <input type="password" id="twofa-on-password" autocomplete="current-password" />
+          <!-- Cas anormal : plus aucun second facteur sur ce compte (un conseiller
+               vient de le réarmer). On ne laisse pas l'écran muet : le chemin de
+               sortie est la reconnexion, qui proposera l'activation d'emblée. -->
+          <div class="sec-step" id="twofa-actions" hidden>
             <p class="hint">
-              Il est vérifié avant tout enrôlement : sans lui, une session laissée
-              ouverte suffirait à poser un second facteur sur votre compte.
+              Aucune application d'authentification n'est enrôlée sur ce compte.
+              Déconnectez-vous puis reconnectez-vous : l'activation vous sera
+              proposée immédiatement, avant l'accès à votre espace.
             </p>
             <div class="actions">
-              <button type="button" class="btn" id="twofa-start">Activer la double authentification</button>
+              <button type="button" class="btn" id="twofa-relogin">Se déconnecter et activer</button>
             </div>
           </div>
 
-          <!-- Étape 1 : enrôlement de l'application -->
+          <!-- ---- Régénérer les codes de secours ---- -->
+          <div class="sec-step" id="twofa-backup-manage" hidden>
+            <h3>Mes codes de secours</h3>
+            <p class="hint">
+              Ce sont vos clés de rechange : chacune remplace une fois le code de
+              l'application si vous n'avez plus votre téléphone sous la main. Si vous
+              les avez perdus, ou s'il ne vous en reste plus beaucoup, émettez-en une
+              nouvelle série — les huit anciens seront alors annulés.
+            </p>
+            <form id="backup-form">
+              <label for="backup-password">Mot de passe actuel</label>
+              <input type="password" id="backup-password" required autocomplete="current-password" />
+              <label for="backup-code">Code de l'application (ou un code de secours)</label>
+              <input type="text" id="backup-code" autocomplete="one-time-code" maxlength="32" required />
+              <p class="hint">
+                Le mot de passe et un code valide sont exigés tous les deux : qui
+                obtient ces huit codes peut entrer sans votre téléphone.
+              </p>
+              <button type="submit" class="btn secondary">Générer de nouveaux codes de secours</button>
+            </form>
+          </div>
+
+          <!-- ---- Changement de téléphone ---- -->
+          <div class="sec-step" id="twofa-reconfig" hidden>
+            <h3>J'ai changé de téléphone</h3>
+            <p class="hint">
+              Enrôlez votre nouvelle application. Votre application actuelle continue
+              de fonctionner tant que la nouvelle n'est pas confirmée : vous ne
+              risquez pas de rester dehors en cours de route.
+            </p>
+            <form id="reconfig-form">
+              <label for="reconfig-password">Mot de passe actuel</label>
+              <input type="password" id="reconfig-password" required autocomplete="current-password" />
+              <label for="reconfig-code">Code de l'application actuelle (ou un code de secours)</label>
+              <input type="text" id="reconfig-code" autocomplete="one-time-code" maxlength="32" required />
+              <button type="submit">Enrôler une nouvelle application</button>
+            </form>
+          </div>
+
+          <!-- Enrôlement de la nouvelle application : QR + clé + confirmation -->
           <div class="sec-step" id="twofa-enroll" hidden>
             <div class="qr-box">
               <img id="twofa-qr" alt="QR code d'enrôlement de votre application d'authentification" />
               <div class="qr-side">
                 <p class="hint" style="margin-top:0">
-                  Scannez ce QR code dans votre application. Si vous ne pouvez pas
-                  le scanner, saisissez cette clé à la main :
+                  Scannez ce QR code dans votre NOUVELLE application. Si vous ne pouvez
+                  pas le scanner, saisissez cette clé à la main :
                 </p>
                 <div class="secret-line">
                   <span class="secret-value" id="twofa-secret">&nbsp;</span>
@@ -313,17 +372,21 @@
               </div>
             </div>
             <form id="twofa-enable-form" style="margin-top: var(--ek-sp-4)">
-              <label for="twofa-code">Code à 6 chiffres affiché par l'application</label>
+              <label for="twofa-code">Code à 6 chiffres affiché par la nouvelle application</label>
               <input type="text" id="twofa-code" inputmode="numeric" autocomplete="one-time-code"
                      maxlength="7" required placeholder="123456" />
+              <p class="hint">
+                Tant que vous n'avez pas validé ce code, rien n'est changé : votre
+                ancienne application reste celle qui ouvre votre espace.
+              </p>
               <div class="actions">
-                <button type="submit">Confirmer et activer</button>
+                <button type="submit">Confirmer le changement</button>
                 <button type="button" class="btn secondary" id="twofa-cancel">Annuler</button>
               </div>
             </form>
           </div>
 
-          <!-- Étape 2 : codes de secours, montrés UNE SEULE FOIS -->
+          <!-- Codes de secours, montrés UNE SEULE FOIS -->
           <div class="sec-step" id="twofa-backup" hidden>
             <div class="backup-box">
               <p class="backup-warn">
@@ -337,25 +400,12 @@
               </div>
               <p class="hint">
                 Un code de secours remplace le code de l'application si vous perdez
-                votre téléphone : il permet de vous connecter et de désactiver la
-                double authentification.
+                votre téléphone : il vous laisse vous connecter, puis enrôler un
+                nouvel appareil. Si vous perdez à la fois votre téléphone et ces
+                codes, votre conseiller réarmera cette étape après vous avoir
+                identifié.
               </p>
             </div>
-          </div>
-
-          <!-- Désactivation : mot de passe ET code -->
-          <div class="sec-step" id="twofa-off" hidden>
-            <form id="twofa-disable-form">
-              <label for="twofa-off-password">Mot de passe actuel</label>
-              <input type="password" id="twofa-off-password" required autocomplete="current-password" />
-              <label for="twofa-off-code">Code de l'application (ou code de secours)</label>
-              <input type="text" id="twofa-off-code" autocomplete="one-time-code" maxlength="32" required />
-              <p class="hint">
-                Le mot de passe et un code valide sont exigés tous les deux : ni l'un
-                ni l'autre ne suffit à retirer seul cette protection.
-              </p>
-              <button type="submit" class="btn danger">Désactiver la double authentification</button>
-            </form>
           </div>
         </div>
 
@@ -436,6 +486,9 @@
   <script src="/shared/site-config.js"></script>
   <script src="/shared/icons.js"></script>
   <script src="app.js"></script>
+<!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
+     module s execute apres renderNav(), donc sur une barre deja construite. -->
+<script src="/shared/mobile-nav.js" defer></script>
   <script>
     requireAuth();
     renderNav("profile.html");
@@ -541,9 +594,79 @@
     // ---------------------------------------------------------------
     // Rendu
     // ---------------------------------------------------------------
+    /* « 6835651015 » → « 68 35 65 10 15 ». Repli si l'API ne formate pas. */
+    function grouperNumero(n) {
+      const chiffres = String(n || "").replace(/\D+/g, "");
+      if (chiffres.length !== 10) return String(n || "");
+      return chiffres.replace(/(\d{2})(?=\d)/g, "$1 ").trim();
+    }
+
+    /**
+     * Ligne « Numéro client » — l'identifiant de connexion, relisible ici.
+     *
+     * L'écran d'inscription est le seul autre endroit où le client le voit, une
+     * seule fois, et aucun serveur d'envoi d'email n'est branché sur cette
+     * banque pour le lui rappeler. Sans cette ligne, celui qui ne l'a pas noté
+     * n'a plus aucun moyen de le retrouver seul — et la page d'inscription lui
+     * a pourtant promis qu'il le retrouverait « dans son espace, sur son profil ».
+     */
+    function ligneNumeroClient(p) {
+      const brut = String(p.customerNumber || "").replace(/\D+/g, "");
+      const affiche = p.customerNumberFormate || (brut ? grouperNumero(brut) : "") || "—";
+
+      const line = el("div", "info-row");
+      line.appendChild(el("span", "info-key", "Numéro client"));
+
+      const val = el("div", "info-val");
+      const ligne = el("div", "client-number-line");
+      const valeur = el("span", "client-number-value", affiche);
+      ligne.appendChild(valeur);
+
+      const retour = el(
+        "p",
+        "hint client-number-hint",
+        brut
+          ? "C'est avec ce numéro que vous vous connectez."
+          : "Numéro non attribué : demandez-le à votre conseiller."
+      );
+
+      if (brut) {
+        const copier = el("button", "btn secondary client-number-copy", "Copier");
+        copier.type = "button";
+        copier.addEventListener("click", async () => {
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(brut);
+              retour.textContent = "Numéro copié. Notez-le aussi hors de cet écran.";
+              return;
+            }
+          } catch (e) { /* refus du navigateur : on tombe sur le repli */ }
+          /* Repli : hors contexte sûr, navigator.clipboard n'existe pas. On
+             sélectionne le numéro pour que le client le copie lui-même. */
+          try {
+            const plage = document.createRange();
+            plage.selectNodeContents(valeur);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(plage);
+            retour.textContent = "Numéro sélectionné : copiez-le avec Ctrl+C (ou ⌘+C).";
+          } catch (e) {
+            retour.textContent = "Copie impossible sur ce navigateur : recopiez le numéro à la main.";
+          }
+        });
+        ligne.appendChild(copier);
+      }
+
+      val.appendChild(ligne);
+      val.appendChild(retour);
+      line.appendChild(val);
+      return line;
+    }
+
     function renderIdentity(p) {
       const box = document.getElementById("identity");
       box.replaceChildren(
+        ligneNumeroClient(p),
         row("Prénom", p.firstName || "—"),
         row("Nom", p.lastName || "—"),
         row("Email", p.email || "—"),
@@ -779,10 +902,12 @@
         compteur.textContent = active ? `${restants} code(s) de secours restant(s) sur ${total}` : "";
       }
 
-      // Un enrôlement déjà commencé mais jamais confirmé ne protège rien :
-      // le bouton reste « Activer », et un nouvel appel repart d'un secret neuf.
+      // La désactivation n'existe plus : ce que le titulaire peut faire, c'est
+      // réémettre ses codes de secours et enrôler un nouveau téléphone.
+      // « twofa-actions » n'apparaît que dans le cas anormal d'un compte réarmé.
       montrer("twofa-actions", !active);
-      montrer("twofa-off", active);
+      montrer("twofa-backup-manage", active);
+      montrer("twofa-reconfig", active);
       montrer("twofa-enroll", false);
       montrer("twofa-backup", false);
 
@@ -801,28 +926,61 @@
         // La page reste utilisable : on peut toujours tenter une action, et le
         // serveur restera seul juge. On signale simplement la lecture ratée.
         showMsg(twofaMsg, err && err.message ? err.message : "Réglages de sécurité indisponibles.", "error");
-        montrer("twofa-actions", true);
+        // Lecture ratée : on laisse les deux opérations accessibles plutôt que de
+        // présenter une carte vide. Le serveur restera seul juge.
+        montrer("twofa-backup-manage", true);
+        montrer("twofa-reconfig", true);
       }
     }
 
-    // ---------- Étape 1 : enrôlement ----------
-    document.getElementById("twofa-start").addEventListener("click", async (e) => {
-      const btn = e.currentTarget;
-      const champMdp = document.getElementById("twofa-on-password");
-      const motDePasse = champMdp ? champMdp.value : "";
-      if (!motDePasse) {
-        showMsg(twofaMsg, "Saisissez votre mot de passe actuel pour activer la double authentification.", "error");
-        if (champMdp) champMdp.focus();
-        return;
-      }
-      btn.disabled = true;
+    /* Compte sans second facteur (réarmé par un conseiller) : le seul chemin est
+       la reconnexion, qui déclenchera l'enrôlement obligatoire. */
+    document.getElementById("twofa-relogin").addEventListener("click", () => logout());
+
+    // ---------- Régénérer les codes de secours ----------
+    document.getElementById("backup-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const password = document.getElementById("backup-password");
+      const code = document.getElementById("backup-code");
+      const btn = e.target.querySelector("button[type=submit]");
       showMsg(twofaMsg, "", "info");
+      btn.disabled = true;
       try {
-        const data = await api("/api/client/security/totp/setup", {
+        const data = await api("/api/client/security/totp/backup-codes", {
           method: "POST",
-          body: { password: motDePasse },
+          body: { password: password.value, code: code.value.trim() },
         });
-        if (champMdp) champMdp.value = "";
+        e.target.reset();
+        afficherCodes(data.codesDeSecours);
+        showMsg(twofaMsg, (data && data.message) || "Nouveaux codes de secours émis.", "success");
+        refreshNotificationBadge();
+      } catch (err) {
+        showMsg(twofaMsg, err && err.message ? err.message : "Émission impossible.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // ---------- Changement de téléphone : étape 1 ----------
+    /* Billet de reconfiguration renvoyé par le serveur : il porte le NOUVEAU
+       secret, chiffré et signé. Il ne vit que le temps de l'opération. */
+    let billetReconfiguration = null;
+
+    document.getElementById("reconfig-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const password = document.getElementById("reconfig-password");
+      const code = document.getElementById("reconfig-code");
+      const btn = e.target.querySelector("button[type=submit]");
+      showMsg(twofaMsg, "", "info");
+      btn.disabled = true;
+      try {
+        const data = await api("/api/client/security/totp/reconfigure/start", {
+          method: "POST",
+          body: { password: password.value, code: code.value.trim() },
+        });
+        e.target.reset();
+        billetReconfiguration = data.ticket || null;
+
         const img = document.getElementById("twofa-qr");
         if (data.qrDataUrl) {
           // data: renvoyé par notre propre serveur — aucune requête sortante.
@@ -835,10 +993,12 @@
         }
         document.getElementById("twofa-secret").textContent = data.secret || "";
         montrer("twofa-enroll", true);
-        montrer("twofa-actions", false);
+        montrer("twofa-reconfig", false);
+        montrer("twofa-backup-manage", false);
+        showMsg(twofaMsg, (data && data.message) || "", "info");
         document.getElementById("twofa-code").focus();
       } catch (err) {
-        showMsg(twofaMsg, err && err.message ? err.message : "Activation impossible.", "error");
+        showMsg(twofaMsg, err && err.message ? err.message : "Enrôlement impossible.", "error");
       } finally {
         btn.disabled = false;
       }
@@ -849,42 +1009,64 @@
     });
 
     document.getElementById("twofa-cancel").addEventListener("click", () => {
-      // Abandon purement local : le secret provisoire reste en base sans rien
-      // protéger, et le prochain « Activer » l'écrasera.
+      // Abandon SANS conséquence : rien n'a été écrit en base, l'ancienne
+      // application continue d'ouvrir l'espace. Le billet est simplement jeté.
+      billetReconfiguration = null;
       montrer("twofa-enroll", false);
-      montrer("twofa-actions", true);
-      showMsg(twofaMsg, "", "info");
+      montrer("twofa-reconfig", true);
+      montrer("twofa-backup-manage", true);
+      showMsg(twofaMsg, "Changement annulé : votre application actuelle reste valable.", "info");
     });
 
+    // ---------- Changement de téléphone : étape 2 ----------
     document.getElementById("twofa-enable-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const code = document.getElementById("twofa-code");
       const btn = e.target.querySelector("button[type=submit]");
       showMsg(twofaMsg, "", "info");
+
+      if (!billetReconfiguration) {
+        showMsg(twofaMsg, "Enrôlement expiré. Recommencez depuis « Enrôler une nouvelle application ».", "error");
+        montrer("twofa-enroll", false);
+        montrer("twofa-reconfig", true);
+        montrer("twofa-backup-manage", true);
+        return;
+      }
+
       btn.disabled = true;
       try {
-        const data = await api("/api/client/security/totp/enable", {
+        const data = await api("/api/client/security/totp/reconfigure/confirm", {
           method: "POST",
-          body: { code: code.value.trim() },
+          body: { ticket: billetReconfiguration, code: code.value.trim() },
         });
         code.value = "";
+        billetReconfiguration = null;
 
-        const liste = document.getElementById("backup-codes");
-        liste.replaceChildren(
-          ...(data.codesDeSecours || []).map((c) => el("li", null, c))
-        );
         montrer("twofa-enroll", false);
-        montrer("twofa-backup", true);
-        showMsg(twofaMsg, (data && data.message) || "Double authentification activée.", "success");
+        afficherCodes(data.codesDeSecours);
+        showMsg(twofaMsg, (data && data.message) || "Nouvelle application enrôlée.", "success");
         refreshNotificationBadge();
       } catch (err) {
-        showMsg(twofaMsg, err && err.message ? err.message : "Activation impossible.", "error");
+        showMsg(twofaMsg, err && err.message ? err.message : "Enrôlement impossible.", "error");
       } finally {
         btn.disabled = false;
       }
     });
 
     // ---------- Codes de secours ----------
+    /* Affichés une seule fois, en textContent, et effacés de la page dès que le
+       client déclare les avoir notés. */
+    function afficherCodes(codes) {
+      const liste = document.getElementById("backup-codes");
+      liste.replaceChildren(...(Array.isArray(codes) ? codes : []).map((c) => el("li", null, c)));
+      montrer("twofa-backup-manage", false);
+      montrer("twofa-reconfig", false);
+      montrer("twofa-backup", true);
+      try {
+        document.getElementById("twofa-backup").scrollIntoView({ block: "nearest", behavior: "smooth" });
+      } catch { /* ignoré */ }
+    }
+
     document.getElementById("backup-copy").addEventListener("click", (e) => {
       const codes = Array.from(document.querySelectorAll("#backup-codes li"))
         .map((li) => li.textContent)
@@ -900,29 +1082,12 @@
       loadSecurity();
     });
 
-    // ---------- Désactivation ----------
-    document.getElementById("twofa-disable-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const password = document.getElementById("twofa-off-password");
-      const code = document.getElementById("twofa-off-code");
-      const btn = e.target.querySelector("button[type=submit]");
-      showMsg(twofaMsg, "", "info");
-      btn.disabled = true;
-      try {
-        const data = await api("/api/client/security/totp/disable", {
-          method: "POST",
-          body: { password: password.value, code: code.value.trim() },
-        });
-        e.target.reset();
-        showMsg(twofaMsg, (data && data.message) || "Double authentification désactivée.", "success");
-        loadSecurity();
-        refreshNotificationBadge();
-      } catch (err) {
-        showMsg(twofaMsg, err && err.message ? err.message : "Désactivation impossible.", "error");
-      } finally {
-        btn.disabled = false;
-      }
-    });
+    /* ---------- Désactivation : elle n'existe plus ----------
+       Il n'y a volontairement AUCUN formulaire de retrait sur cette page. La
+       double authentification est obligatoire pour tous les clients ; la route
+       serveur correspondante refuse désormais toute désactivation, et le seul
+       réarmement possible passe par un conseiller, qui identifie le titulaire
+       avant d'agir et laisse une trace motivée. */
 
     // ---------- Code PIN ----------
     document.getElementById("pin-form").addEventListener("submit", async (e) => {

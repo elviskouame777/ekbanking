@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import jwt from "jsonwebtoken";
 import { env } from "./env.js";
+import { normalizeCustomerNumber } from "./identifiers.js";
 
 /**
  * LIMITATION STRICTE DES TENTATIVES SUR LES CHEMINS SENSIBLES.
@@ -26,14 +27,21 @@ import { env } from "./env.js";
  *
  *  • Route ANONYME (connexion, inscription, renvoi de lien) → il n'y a pas encore
  *    d'utilisateur. On compte alors sur DEUX clés à la fois :
- *      – IP + email : le vrai garde-fou contre le forçage d'UN compte précis ;
+ *      – IP + identifiant de compte : le vrai garde-fou contre le forçage d'UN
+ *        compte précis. Cet identifiant est le NUMÉRO CLIENT là où il existe
+ *        (connexion client) et l'email ailleurs (inscription, renvoi de lien,
+ *        connexion admin) ;
  *      – IP seule   : plafond de secours contre le balayage (un essai sur mille
- *        adresses différentes ne toucherait jamais la première clé). Ce second
+ *        comptes différents ne toucherait jamais la première clé). Ce second
  *        seau est volontairement plus large (facteurIp), sinon cinq collègues
  *        derrière la même sortie internet se bloqueraient mutuellement.
- *    L'email est lu dans le CORPS de la requête : ce plugin se branche donc en
- *    `preHandler`, une fois le corps analysé — en `onRequest` il serait encore
- *    vide, et la clé IP+email ne se formerait jamais.
+ *    L'identifiant est lu dans le CORPS de la requête : ce plugin se branche donc
+ *    en `preHandler`, une fois le corps analysé — en `onRequest` il serait encore
+ *    vide, et la clé IP+identifiant ne se formerait jamais.
+ *
+ *    Aucune de ces deux clés ne tient face à un attaquant qui CHANGE d'adresse à
+ *    chaque essai : le plafond par titulaire, lui, vit dans routes/auth.ts, hors
+ *    de toute notion d'IP.
  *
  * ─────────────────────────────────────────────────────────────────────────────
  * ON NE COMPTE QUE CE QUI EST SUSPECT
@@ -87,8 +95,8 @@ interface Regle {
   comptage: Comptage;
   /**
    * Multiplicateur du seau « IP seule » sur les routes anonymes. Le seau
-   * IP + email garde le seuil nominal ; celui de l'IP est plus large pour ne pas
-   * punir plusieurs personnes légitimes partageant une sortie internet.
+   * IP + identifiant garde le seuil nominal ; celui de l'IP est plus large pour
+   * ne pas punir plusieurs personnes légitimes partageant une sortie internet.
    */
   facteurIp: number;
 }
@@ -119,8 +127,9 @@ const REGLES: Regle[] = [
      * légitime ne présente qu'un ou deux codes par connexion : 10 par quart
      * d'heure lui laisse toute la place.
      *
-     * Le corps ne porte pas d'email (seulement le défi et le code) : la clé
-     * IP + email ne se forme pas, seul le seau de l'IP joue — d'où facteurIp 3,
+     * Le corps ne porte pas d'identifiant de compte (seulement le défi et le
+     * code) : la clé IP + identifiant ne se forme pas, seul le seau de l'IP
+     * joue — d'où facteurIp 3,
      * qui laisse respirer plusieurs clients derrière une même sortie internet.
      * Le plafond PAR TITULAIRE, lui, est posé dans routes/auth.ts : c'est celui
      * qui tient face à un attaquant qui change d'adresse.
@@ -133,6 +142,94 @@ const REGLES: Regle[] = [
     portee: "anonyme",
     comptage: "tout",
     facteurIp: 3,
+  },
+  {
+    /**
+     * ENRÔLEMENT FORCÉ — étape 1 (secret + QR code).
+     *
+     * Route ANONYME : le client n'a pas encore de session, son jeton d'enrôlement
+     * voyage dans le CORPS et non dans l'en-tête Authorization — `sujetDuJeton`
+     * ne le voit donc pas, et une portée « utilisateur » compterait tout le monde
+     * dans le seau de l'IP. On assume la portée anonyme ici ; le vrai garde-fou
+     * par titulaire est le compteur de routes/security.ts, qui lit le jeton.
+     *
+     * `comptage: "tout"` : chaque appel réussi ÉCRIT un nouveau secret en base et
+     * dessine un QR code. Un succès ne doit donc pas rouvrir le quota, sinon la
+     * route devient un générateur gratuit. Dix par quart d'heure laisse largement
+     * la place à un client qui recharge sa page ou reprend depuis un autre poste.
+     */
+    nom: "enrolement-2fa-debut",
+    methode: "POST",
+    chemin: /^\/api\/client\/security\/enroll\/start\/?$/,
+    max: 10,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "anonyme",
+    comptage: "tout",
+    facteurIp: 3,
+  },
+  {
+    /**
+     * ENRÔLEMENT FORCÉ — étape 2 : on y présente un code à 6 chiffres, donc un
+     * secret devinable en 10^6 essais. Même raisonnement que « code-2fa » : on
+     * compte TOUT, pour qu'une confirmation réussie ne remette pas le compteur à
+     * zéro et n'ouvre pas la boucle « je réussis un enrôlement, je repars ».
+     * Le plafond par titulaire est posé dans routes/security.ts.
+     */
+    nom: "enrolement-2fa-confirmation",
+    methode: "POST",
+    chemin: /^\/api\/client\/security\/enroll\/confirm\/?$/,
+    max: 10,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "anonyme",
+    comptage: "tout",
+    facteurIp: 3,
+  },
+  {
+    /**
+     * Régénération des codes de secours : mot de passe + code valide. Qui obtient
+     * ces huit codes se connecte sans le téléphone du titulaire — c'est une route
+     * où l'on ÉPROUVE des secrets, donc un plafond bas, au nom du porteur du jeton.
+     */
+    nom: "codes-secours-client",
+    methode: "POST",
+    chemin: /^\/api\/client\/security\/totp\/backup-codes\/?$/,
+    max: 5,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "utilisateur",
+    comptage: "echecs",
+    facteurIp: 1,
+  },
+  {
+    // Enrôlement d'une NOUVELLE application (changement de téléphone) : mêmes
+    // secrets éprouvés, même plafond.
+    nom: "reconfiguration-2fa",
+    methode: "POST",
+    chemin: /^\/api\/client\/security\/totp\/reconfigure\/start\/?$/,
+    max: 5,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "utilisateur",
+    comptage: "echecs",
+    facteurIp: 1,
+  },
+  {
+    /**
+     * RÉINITIALISATION ADMINISTRATIVE du second facteur d'un client.
+     *
+     * Rien à deviner ici — l'appelant est déjà administrateur — mais c'est
+     * l'action la plus lourde du back-office : elle retire une protection et
+     * ferme les sessions du titulaire. `comptage: "tout"` et un plafond bas
+     * bornent les dégâts d'un jeton d'administrateur volé, qui ne pourra pas
+     * réarmer la clientèle entière en quelques secondes. Dix par quart d'heure
+     * dépasse de loin le rythme d'un conseiller au téléphone.
+     */
+    nom: "reinitialisation-2fa-admin",
+    methode: "POST",
+    chemin: /^\/api\/admin\/users\/[^/]+\/security\/2fa\/reset\/?$/,
+    max: 10,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
   },
   {
     nom: "connexion-admin",
@@ -300,15 +397,31 @@ function sujetDuJeton(request: FastifyRequest): string | null {
   }
 }
 
-/** Email présent dans le corps, sous forme canonique (comme routes/auth.ts). */
-function emailDuCorps(request: FastifyRequest): string | null {
+/**
+ * IDENTIFIANT DE COMPTE présent dans le corps — numéro client d'abord, email ensuite.
+ *
+ * La connexion client ne porte plus d'email : son corps est {customerNumber,
+ * password}. Ne lire que `corps.email` faisait donc disparaître la clé serrée
+ * « par compte » sur la route la plus sensible de la banque, et il ne restait
+ * que le seau de l'IP — élargi par facteurIp, donc à 20 essais, partagés par
+ * tous les clients d'une même sortie internet.
+ *
+ * Les autres règles anonymes (inscription, renvoi de vérification, connexion
+ * admin) continuent d'y trouver leur email : l'ordre de lecture les laisse
+ * intactes, puisqu'elles ne portent pas de numéro client.
+ */
+function identifiantDuCorps(request: FastifyRequest): string | null {
   const corps = request.body;
   if (!corps || typeof corps !== "object") return null;
+
+  const numero = normalizeCustomerNumber((corps as { customerNumber?: unknown }).customerNumber);
+  if (numero) return `num:${numero}`;
+
   const brut = (corps as { email?: unknown }).email;
   if (typeof brut !== "string") return null;
   const canonique = brut.trim().toLowerCase();
   // Borné : un « email » de 4 Ko ne doit pas devenir une clé de 4 Ko en mémoire.
-  return canonique.length > 0 && canonique.length <= 254 ? canonique : null;
+  return canonique.length > 0 && canonique.length <= 254 ? `mail:${canonique}` : null;
 }
 
 interface CleComptee {
@@ -329,8 +442,8 @@ function clesDeLaRequete(regle: Regle, request: FastifyRequest): CleComptee[] {
   }
 
   const cles: CleComptee[] = [{ cle: `${regle.nom}|ip:${ip}`, max: regle.max * regle.facteurIp }];
-  const email = emailDuCorps(request);
-  if (email) cles.push({ cle: `${regle.nom}|ip+mail:${ip}|${email}`, max: regle.max });
+  const identifiant = identifiantDuCorps(request);
+  if (identifiant) cles.push({ cle: `${regle.nom}|ip+id:${ip}|${identifiant}`, max: regle.max });
   return cles;
 }
 

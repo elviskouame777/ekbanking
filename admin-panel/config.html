@@ -1,0 +1,1409 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Configuration — Admin EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <div>
+        <h1>Configuration</h1>
+        <p class="lead">Tout ce qui sort de la banque : le serveur qui envoie les e-mails aux clients, le texte de ces e-mails, et les alertes Telegram de l'équipe.</p>
+      </div>
+      <div class="actions">
+        <button class="secondary" type="button" id="reload-btn">Recharger</button>
+      </div>
+    </div>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+    <div class="tabs" role="tablist" aria-label="Sections de la configuration">
+      <button type="button" class="tab active" role="tab" id="tab-smtp" aria-controls="panel-smtp" aria-selected="true" data-tab="smtp">Envoi d'e-mails</button>
+      <button type="button" class="tab" role="tab" id="tab-modeles" aria-controls="panel-modeles" aria-selected="false" tabindex="-1" data-tab="modeles">Modèles d'e-mails</button>
+      <button type="button" class="tab" role="tab" id="tab-telegram" aria-controls="panel-telegram" aria-selected="false" tabindex="-1" data-tab="telegram">Notifications Telegram</button>
+    </div>
+
+    <!-- ================= A. ENVOI D'E-MAILS (SMTP) ================= -->
+    <section class="tab-panel" id="panel-smtp" role="tabpanel" aria-labelledby="tab-smtp" tabindex="0">
+      <form class="card" id="smtp-form">
+        <div class="section-title">
+          <h2>Serveur d'envoi</h2>
+          <span class="badge" id="smtp-status">—</span>
+        </div>
+
+        <p class="hint" style="margin-top:0;">
+          Ce serveur envoie <strong>tous</strong> les e-mails destinés aux clients : confirmation
+          d'adresse, ouverture de compte, virement, carte, alerte de sécurité.
+        </p>
+
+        <p class="zone-note soft" id="smtp-warning">
+          Les réglages saisis ici <strong>l'emportent</strong> sur les variables d'environnement
+          <span class="num">SMTP_*</span> de l'hébergeur, qui restent le repli tant que
+          l'interrupteur ci-dessous est éteint ou qu'aucun serveur n'est renseigné.
+        </p>
+
+        <div class="row">
+          <div>
+            <label for="smtp-host">Serveur (hôte)</label>
+            <input type="text" id="smtp-host" autocomplete="off" spellcheck="false" maxlength="200"
+                   placeholder="smtp.exemple.fr" aria-describedby="smtp-host-hint" />
+            <p class="hint" id="smtp-host-hint">Nom de machine fourni par votre hébergeur de messagerie.</p>
+          </div>
+          <div>
+            <label for="smtp-port">Port</label>
+            <input type="number" id="smtp-port" min="1" max="65535" step="1" inputmode="numeric"
+                   placeholder="587" aria-describedby="smtp-port-hint" />
+            <p class="hint" id="smtp-port-hint">Laissez vide pour déduire du mode de chiffrement : 465 ou 587.</p>
+          </div>
+        </div>
+
+        <div class="check-list" style="margin-top:var(--ek-sp-2);">
+          <div class="check-row">
+            <input type="checkbox" id="smtp-secure" />
+            <div>
+              <label for="smtp-secure">Connexion chiffrée dès l'ouverture (TLS implicite)</label>
+              <p class="hint">
+                Cochée, elle va avec le <strong>port 465</strong>. Décochée, la connexion démarre en
+                clair puis passe en TLS (STARTTLS) : c'est le mode du <strong>port 587</strong>, le
+                plus courant. Un mauvais couple port / chiffrement se traduit par une connexion qui
+                n'aboutit jamais.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="smtp-user">Identifiant</label>
+            <input type="text" id="smtp-user" autocomplete="off" spellcheck="false" maxlength="200"
+                   placeholder="banque@exemple.fr" aria-describedby="smtp-user-hint" />
+            <p class="hint" id="smtp-user-hint">Vide = envoi sans authentification (rare, et souvent refusé).</p>
+          </div>
+          <div>
+            <label for="smtp-password">Mot de passe</label>
+            <!-- Pas de .row : cette classe impose flex:1 1 220px à CHAQUE enfant,
+                 ce qui étirerait le bouton « Afficher » sur la moitié de la ligne. -->
+            <div class="field-inline">
+              <input type="password" id="smtp-password" autocomplete="new-password" spellcheck="false"
+                     maxlength="400" aria-describedby="smtp-password-hint" />
+              <button type="button" class="secondary" id="smtp-reveal" aria-pressed="false">Afficher</button>
+            </div>
+            <p class="hint" id="smtp-password-hint">
+              Laissez ce champ <strong>vide</strong> pour conserver le mot de passe déjà enregistré :
+              il n'est jamais réaffiché, même à vous. Saisir une valeur le remplace.
+            </p>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="smtp-from-email">Adresse expéditrice</label>
+            <input type="email" id="smtp-from-email" autocomplete="off" spellcheck="false" maxlength="200"
+                   placeholder="banque@exemple.fr" aria-describedby="smtp-from-hint" />
+            <p class="hint" id="smtp-from-hint">Adresse qui apparaît comme émettrice dans la boîte du client.</p>
+          </div>
+          <div>
+            <label for="smtp-from-name">Nom de l'expéditeur</label>
+            <input type="text" id="smtp-from-name" autocomplete="off" maxlength="120" placeholder="EKBANKING" />
+            <p class="hint">Facultatif. Affiché avant l'adresse : « EKBANKING &lt;banque@exemple.fr&gt; ».</p>
+          </div>
+        </div>
+
+        <div class="check-list" style="margin-top:var(--ek-sp-4);">
+          <div class="check-row">
+            <input type="checkbox" id="smtp-enabled" />
+            <div>
+              <label for="smtp-enabled">Utiliser ce serveur pour envoyer les e-mails</label>
+              <p class="hint">
+                Décoché, la configuration reste enregistrée mais inutilisée : les variables
+                d'environnement de l'hébergeur reprennent la main.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <fieldset>
+          <legend>Types d'e-mails envoyés aux clients</legend>
+          <p class="hint" style="margin-top:0;">
+            Décochez ce qui ne doit pas partir par e-mail. Un type décoché reste
+            <strong>toujours</strong> visible dans l'espace client : seul le courrier cesse.
+            Écrire à chaque étape de chaque virement noierait les clients et étalerait leur
+            activité bancaire dans leur boîte.
+          </p>
+          <div id="smtp-events" class="check-list"></div>
+        </fieldset>
+
+        <div class="section-title" style="margin-top:var(--ek-sp-5);"><h3 style="margin:0;font-size:1.05rem;">Ce que le serveur utilisera réellement</h3></div>
+        <dl class="cfg-summary" id="smtp-effective" aria-live="polite"></dl>
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-smtp">Enregistrer la configuration</button>
+          <button type="button" class="danger" id="smtp-forget">Effacer le mot de passe enregistré</button>
+        </div>
+      </form>
+
+      <section class="card">
+        <div class="section-title"><h2>Envoyer un e-mail d'essai</h2></div>
+        <p class="hint" style="margin-top:0;">
+          L'essai porte sur la configuration <strong>enregistrée</strong> : enregistrez d'abord,
+          testez ensuite. En cas d'échec, le message exact du serveur d'envoi s'affiche ici — c'est
+          lui qui dépanne (« authentification refusée », « hôte introuvable », « certificat invalide »).
+        </p>
+
+        <label for="smtp-test-email">Adresse de destination</label>
+        <div class="field-inline">
+          <input type="email" id="smtp-test-email" autocomplete="off" spellcheck="false"
+                 maxlength="200" placeholder="vous@exemple.fr" />
+          <button type="button" id="smtp-test">Envoyer un e-mail d'essai</button>
+        </div>
+        <p class="hint">
+          La réponse peut demander jusqu'à 8 secondes : au-delà, le serveur d'envoi est considéré
+          comme injoignable et la banque reprend la main.
+        </p>
+
+        <div id="smtp-test-result" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-title"><h2>Où trouver ces réglages</h2></div>
+        <ol class="hint" style="margin-top:0;padding-left:1.2em;line-height:1.7;">
+          <li>
+            <strong>Un mot de passe d'application est presque toujours nécessaire.</strong> Gmail et
+            Outlook refusent le mot de passe de votre compte : il faut activer la double
+            authentification puis générer un « mot de passe d'application » dédié, et le coller
+            ci-dessus. Sans cela, l'essai répondra « authentification refusée ».
+          </li>
+          <li>
+            <strong>Port et chiffrement vont par paires.</strong> Port <span class="num">465</span>
+            avec la case TLS <strong>cochée</strong> ; port <span class="num">587</span> avec la case
+            <strong>décochée</strong> (STARTTLS). Un port 587 coché reste bloqué jusqu'au délai.
+          </li>
+          <li>
+            <strong>L'adresse expéditrice doit appartenir au compte.</strong> La plupart des serveurs
+            refusent d'expédier au nom d'une adresse qui n'est pas la vôtre — l'erreur ressemble
+            alors à « sender address rejected ».
+          </li>
+          <li>
+            Enregistrez, puis cliquez sur <strong>Envoyer un e-mail d'essai</strong>. Si l'e-mail
+            n'arrive pas alors que l'essai a réussi, regardez les courriers indésirables.
+          </li>
+        </ol>
+        <p class="zone-note soft">
+          Le mot de passe est conservé <strong>chiffré</strong> et n'est jamais réaffiché ni renvoyé
+          par l'interface. Il n'apparaît pas non plus dans les messages d'erreur : le serveur le
+          masque avant de les afficher.
+        </p>
+      </section>
+    </section>
+
+    <!-- ================= B. MODÈLES D'E-MAILS ================= -->
+    <section class="tab-panel" id="panel-modeles" role="tabpanel" aria-labelledby="tab-modeles" tabindex="0" hidden>
+      <section class="card">
+        <div class="section-title"><h2>Modèles d'e-mails</h2></div>
+        <p class="hint" style="margin-top:0;" id="templates-help">
+          Chaque type d'e-mail a son texte. Les variables s'écrivent
+          <span class="num">{{nom}}</span> et sont remplacées à l'envoi par du texte échappé.
+        </p>
+
+        <label for="tpl-test-email">Adresse pour les essais</label>
+        <input type="email" id="tpl-test-email" autocomplete="off" spellcheck="false"
+               maxlength="200" placeholder="vous@exemple.fr" aria-describedby="tpl-test-hint" />
+        <p class="hint" id="tpl-test-hint">
+          Utilisée par le bouton « M'envoyer un essai » de chaque modèle ci-dessous. L'essai part avec
+          des données d'exemple et ignore l'interrupteur du type d'e-mail.
+        </p>
+      </section>
+
+      <div id="templates-box"></div>
+    </section>
+
+    <!-- ================= C. NOTIFICATIONS TELEGRAM ================= -->
+    <section class="tab-panel" id="panel-telegram" role="tabpanel" aria-labelledby="tab-telegram" tabindex="0" hidden>
+      <form class="card" id="telegram-form">
+        <div class="section-title">
+          <h2>Notifications Telegram</h2>
+          <span class="badge" id="telegram-status">—</span>
+        </div>
+
+        <p class="hint" style="margin-top:0;">
+          Recevez un message sur Telegram à chaque événement notable de la banque : connexion d'un
+          client, virement demandé, décision d'un administrateur, carte, ouverture de compte.
+        </p>
+
+        <p class="zone-note">
+          <strong>Ces messages sortent de la banque.</strong> Ils contiennent des données de vos
+          clients — nom, montant d'un virement, numéro de compte — et transitent par les serveurs de
+          Telegram, hors de votre infrastructure. Ni mot de passe, ni numéro de carte, ni IBAN
+          complet, ni code de validation n'y figurent jamais. N'activez cette fonction que si vous
+          acceptez cette sortie de données.
+        </p>
+
+        <label for="telegram-token">Jeton du bot</label>
+        <!-- Pas de .row ici : cette classe impose flex:1 1 220px à CHAQUE enfant,
+             ce qui étirerait le bouton « Afficher » sur la moitié de la ligne. -->
+        <div class="field-inline">
+          <input type="password" id="telegram-token" autocomplete="off" spellcheck="false"
+                 maxlength="200" placeholder="123456789:AAF..." aria-describedby="telegram-token-hint" />
+          <button type="button" class="secondary" id="telegram-reveal" aria-pressed="false">Afficher</button>
+        </div>
+        <p class="hint" id="telegram-token-hint">
+          Laissez ce champ <strong>vide</strong> pour conserver le jeton déjà enregistré : il n'est
+          jamais réaffiché, même à vous. Saisir une valeur le remplace.
+        </p>
+
+        <label for="telegram-chat">Identifiant de la conversation</label>
+        <input type="text" id="telegram-chat" autocomplete="off" spellcheck="false"
+               maxlength="120" placeholder="123456789 ou @moncanal" aria-describedby="telegram-chat-hint" />
+        <p class="hint" id="telegram-chat-hint">
+          Destination des messages : votre conversation privée avec le bot, un groupe, ou un canal.
+        </p>
+
+        <div class="check-list" style="margin-top:var(--ek-sp-4);">
+          <div class="check-row">
+            <input type="checkbox" id="telegram-enabled" />
+            <div>
+              <label for="telegram-enabled">Envoyer les notifications Telegram</label>
+              <p class="hint">
+                Décoché, rien n'est envoyé : la configuration reste enregistrée, prête à être rallumée.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <fieldset>
+          <legend>Événements notifiés</legend>
+          <p class="hint" style="margin-top:0;">
+            Décochez ce que vous ne voulez pas recevoir. Un événement décoché n'envoie plus rien,
+            mais reste enregistré dans la banque (journal d'audit et notifications du client).
+          </p>
+          <div id="telegram-events" class="check-list"></div>
+        </fieldset>
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-telegram">Enregistrer la configuration</button>
+          <button type="button" class="secondary" id="telegram-test">Envoyer un message d'essai</button>
+          <button type="button" class="danger" id="telegram-forget">Retirer le jeton enregistré</button>
+        </div>
+
+        <div id="telegram-test-result" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+      </form>
+
+      <section class="card">
+        <div class="section-title"><h2>Comment obtenir ces deux valeurs</h2></div>
+        <ol class="hint" style="margin-top:0;padding-left:1.2em;line-height:1.7;">
+          <li>
+            Dans Telegram, ouvrez une conversation avec <strong>@BotFather</strong> et envoyez
+            <strong>/newbot</strong>. Choisissez un nom, puis un identifiant se terminant par
+            « bot ». BotFather répond avec le <strong>jeton</strong>, de la forme
+            <span class="num">123456789:AAF…</span> — c'est la première valeur ci-dessus.
+          </li>
+          <li>
+            Écrivez ensuite <strong>n'importe quel message à votre bot</strong> (ou ajoutez-le au
+            groupe qui doit recevoir les alertes, puis écrivez-y). Sans ce premier message, Telegram
+            interdit au bot de vous écrire.
+          </li>
+          <li>
+            Ouvrez dans votre navigateur
+            <span class="num">https://api.telegram.org/bot&lt;jeton&gt;/getUpdates</span>
+            en remplaçant <span class="num">&lt;jeton&gt;</span> par le vôtre. Cherchez
+            <span class="num">"chat":{"id":…}</span> dans la réponse : ce nombre est
+            l'<strong>identifiant de conversation</strong>. Pour un groupe, il est négatif — gardez
+            le signe moins.
+          </li>
+          <li>
+            Enregistrez, puis cliquez sur <strong>Envoyer un message d'essai</strong> : la réponse
+            exacte de Telegram s'affiche ici, y compris son message d'erreur s'il refuse.
+          </li>
+        </ol>
+        <p class="zone-note soft">
+          Le jeton donne le contrôle complet du bot à qui le détient. Il est conservé chiffré et
+          n'est jamais réaffiché. Si vous le pensez divulgué, révoquez-le auprès de @BotFather
+          (<strong>/revoke</strong>) et enregistrez le nouveau ici.
+        </p>
+      </section>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+<!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
+     module s execute apres renderNav(), donc sur une barre deja construite. -->
+<script src="/shared/mobile-nav.js" defer></script>
+  <script>
+  /* ======================================================================
+     CONFIGURATION DES ENVOIS (back-office)
+
+     Trois onglets, un seul principe : ce qui SORT de la banque se règle ici.
+
+     · Aucune donnée venant de l'API n'est insérée avec innerHTML — SAUF le
+       HTML d'aperçu d'un modèle, qui est du balisage par nature : il part
+       dans une <iframe sandbox srcdoc>, cloisonnée, jamais dans la page.
+     · Les secrets (mot de passe SMTP, jeton Telegram) ne sont jamais renvoyés
+       par l'API : leur champ reste vide et « vide » signifie « ne change rien ».
+       L'effacement se demande explicitement, par un bouton dédié.
+     · Si un chargement échoue, le formulaire concerné REFUSE d'enregistrer :
+       sans cela on écraserait la configuration en place par des valeurs de repli.
+     ====================================================================== */
+  (function () {
+    "use strict";
+
+    requireAuth();
+    renderNav("config.html");
+
+    /* ---------------- utilitaires DOM ---------------- */
+
+    function el(tag, attrs, kids) {
+      var node = document.createElement(tag);
+      if (attrs) {
+        for (var k in attrs) {
+          if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
+          var v = attrs[k];
+          if (v === null || v === undefined || v === false) continue;
+          if (k === "class") node.className = v;
+          else if (k === "text") node.textContent = v;
+          else if (k.indexOf("on") === 0 && typeof v === "function") node.addEventListener(k.slice(2), v);
+          else node.setAttribute(k, v === true ? "" : String(v));
+        }
+      }
+      if (kids) {
+        var list = Array.isArray(kids) ? kids : [kids];
+        for (var i = 0; i < list.length; i++) {
+          var c = list[i];
+          if (c === null || c === undefined || c === false) continue;
+          node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+        }
+      }
+      return node;
+    }
+
+    function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); }
+    function txt(s) { return document.createTextNode(s); }
+    function byId(id) { return document.getElementById(id); }
+
+    /* api() perd le détail des erreurs de validation (objet zod) : on remet un
+       message français lisible plutôt qu'un « [object Object] ». */
+    function errText(err) {
+      var m = err && err.message ? String(err.message) : "";
+      if (!m || m === "[object Object]" || m === "undefined") {
+        return "Données refusées par le serveur. Vérifiez les champs obligatoires et les longueurs maximales.";
+      }
+      return m;
+    }
+
+    /* ---------------- message global (motif .msg) ---------------- */
+
+    var msgEl = byId("msg");
+
+    function flash(text, type) {
+      clear(msgEl);
+      msgEl.className = "msg " + (type || "info");
+      msgEl.appendChild(txt(text));
+      msgEl.style.display = "block";
+      try { msgEl.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* ignoré */ }
+    }
+
+    function clearFlash() { clear(msgEl); msgEl.style.display = "none"; }
+
+    /** Bouton occupé pendant un appel réseau (les essais durent jusqu'à 8 s). */
+    function withBusy(btn, label, run) {
+      var previous = btn ? btn.textContent : null;
+      if (btn) { btn.disabled = true; btn.textContent = label; }
+      return Promise.resolve()
+        .then(run)
+        .catch(function (e) { flash(errText(e), "error"); throw e; })
+        .then(
+          function (v) { if (btn) { btn.disabled = false; btn.textContent = previous; } return v; },
+          function (e) { if (btn) { btn.disabled = false; btn.textContent = previous; } throw e; }
+        );
+    }
+
+    /** Bloc .msg local à une carte. */
+    function boxMsg(box, text, type) {
+      clear(box);
+      box.className = "msg " + (type || "info");
+      box.appendChild(txt(text));
+      box.style.display = "block";
+    }
+    function boxHide(box) { clear(box); box.style.display = "none"; }
+
+    /** Bascule « Afficher / Masquer » d'un champ de secret. */
+    function brancherReveal(input, bouton) {
+      bouton.addEventListener("click", function () {
+        var masque = input.type === "password";
+        input.type = masque ? "text" : "password";
+        bouton.textContent = masque ? "Masquer" : "Afficher";
+        bouton.setAttribute("aria-pressed", masque ? "true" : "false");
+        try { input.focus(); } catch (e) { /* ignoré */ }
+      });
+    }
+
+    /* ---------------- état ---------------- */
+
+    var state = { smtp: null, templates: null, telegram: null };
+
+    /* ---------------- onglets ---------------- */
+
+    var tabs = Array.prototype.slice.call(document.querySelectorAll(".tab"));
+
+    function selectTab(name, focus) {
+      tabs.forEach(function (t) {
+        var on = t.getAttribute("data-tab") === name;
+        t.setAttribute("aria-selected", on ? "true" : "false");
+        t.className = on ? "tab active" : "tab";
+        t.tabIndex = on ? 0 : -1;
+        var panel = byId("panel-" + t.getAttribute("data-tab"));
+        if (panel) panel.hidden = !on;
+        if (on && focus) t.focus();
+      });
+    }
+
+    tabs.forEach(function (t, i) {
+      t.addEventListener("click", function () { selectTab(t.getAttribute("data-tab"), false); });
+      t.addEventListener("keydown", function (e) {
+        var next = null;
+        if (e.key === "ArrowRight") next = tabs[(i + 1) % tabs.length];
+        else if (e.key === "ArrowLeft") next = tabs[(i - 1 + tabs.length) % tabs.length];
+        else if (e.key === "Home") next = tabs[0];
+        else if (e.key === "End") next = tabs[tabs.length - 1];
+        if (!next) return;
+        e.preventDefault();
+        selectTab(next.getAttribute("data-tab"), true);
+      });
+    });
+
+    /* Une ancre (#modeles, #telegram) ouvre directement le bon onglet : c'est
+       elle que pointe le renvoi laissé dans « Site web ». */
+    (function ouvrirDepuisAncre() {
+      var voulu = (window.location.hash || "").replace("#", "");
+      if (voulu && byId("panel-" + voulu)) selectTab(voulu, false);
+    })();
+
+
+    /* ======================================================================
+       A. ENVOI D'E-MAILS (SMTP)
+
+       · Le mot de passe n'est JAMAIS renvoyé par l'API : le champ reste vide,
+         et vide signifie « garde celui qui est enregistré ».
+       · « effectif » décrit ce que le serveur utilisera RÉELLEMENT (base, ou
+         repli sur les variables d'environnement). C'est la seule information
+         qui dit à l'administrateur si un e-mail partira vraiment.
+       ====================================================================== */
+
+    var smtpHost = byId("smtp-host");
+    var smtpPort = byId("smtp-port");
+    var smtpSecure = byId("smtp-secure");
+    var smtpUser = byId("smtp-user");
+    var smtpPassword = byId("smtp-password");
+    var smtpFromEmail = byId("smtp-from-email");
+    var smtpFromName = byId("smtp-from-name");
+    var smtpEnabled = byId("smtp-enabled");
+    var smtpEventsBox = byId("smtp-events");
+    var smtpStatus = byId("smtp-status");
+    var smtpEffective = byId("smtp-effective");
+    var smtpWarning = byId("smtp-warning");
+    var smtpTestBox = byId("smtp-test-result");
+
+    brancherReveal(smtpPassword, byId("smtp-reveal"));
+
+    /* cle d'événement -> case à cocher, pour relire l'état au moment d'enregistrer. */
+    var smtpEventInputs = {};
+
+    /* Repli si /config/smtp est injoignable : la liste reste alignée sur le
+       catalogue du serveur (lib/mailer.ts), mais l'écran ne reste pas vide. */
+    var SMTP_EVENTS_FALLBACK = [
+      { cle: "verification_email", libelle: "Vérification de l'adresse e-mail", actif: true, verrouille: true },
+      { cle: "compte_ouvert", libelle: "Compte ouvert", actif: true },
+      { cle: "virement_execute", libelle: "Virement exécuté", actif: true },
+      { cle: "virement_rejete", libelle: "Virement refusé", actif: true },
+      { cle: "carte_activee", libelle: "Carte activée", actif: true },
+      { cle: "securite_alerte", libelle: "Alerte de sécurité", actif: true }
+    ];
+
+    function renderSmtpEvents(list) {
+      clear(smtpEventsBox);
+      smtpEventInputs = {};
+      (list || []).forEach(function (ev) {
+        var id = "smtp-ev-" + ev.cle;
+        var input = el("input", { type: "checkbox", id: id });
+        input.checked = ev.actif !== false;
+        input.disabled = ev.verrouille === true;
+        smtpEventInputs[ev.cle] = input;
+
+        var bloc = el("div", null, [
+          el("label", { for: id, text: ev.libelle })
+        ]);
+        if (ev.description) bloc.appendChild(el("p", { class: "hint", text: ev.description }));
+        if (ev.verrouille) {
+          bloc.appendChild(el("p", {
+            class: "hint",
+            text: "Toujours envoyé : sans cet e-mail, aucun client ne peut confirmer son adresse et l'inscription reste bloquée."
+          }));
+        }
+        smtpEventsBox.appendChild(el("div", { class: "check-row" + (ev.verrouille ? " locked" : "") }, [input, bloc]));
+      });
+      if (!smtpEventsBox.firstChild) {
+        smtpEventsBox.appendChild(el("div", { class: "empty", text: "Aucun type d'e-mail disponible." }));
+      }
+    }
+
+    function collectSmtpEvents() {
+      var out = {};
+      for (var cle in smtpEventInputs) {
+        if (!Object.prototype.hasOwnProperty.call(smtpEventInputs, cle)) continue;
+        /* Une case verrouillée est ignorée par le serveur : on ne l'envoie pas. */
+        if (smtpEventInputs[cle].disabled) continue;
+        out[cle] = Boolean(smtpEventInputs[cle].checked);
+      }
+      return out;
+    }
+
+    function paintSmtpStatus(data) {
+      var eff = data && data.effectif;
+      var configure = Boolean(eff && eff.configure);
+      smtpStatus.className = configure ? "badge active" : "badge pending";
+      if (!configure) {
+        smtpStatus.textContent = "aucun envoi possible";
+        return;
+      }
+      smtpStatus.textContent =
+        eff.source === "base" ? "actif · réglages de l'administration" : "actif · variables de l'hébergeur";
+    }
+
+    /** Résumé « ce que le serveur utilisera réellement ». Tout en textContent. */
+    function renderEffective(eff) {
+      clear(smtpEffective);
+      if (!eff) {
+        smtpEffective.className = "cfg-summary unset";
+        smtpEffective.appendChild(el("div", null, [
+          el("dt", { text: "État" }),
+          el("dd", { text: "Inconnu : la configuration n'a pas pu être chargée." })
+        ]));
+        return;
+      }
+      smtpEffective.className = "cfg-summary" + (eff.configure ? "" : " unset");
+
+      if (!eff.configure) {
+        smtpEffective.appendChild(el("div", null, [
+          el("dt", { text: "Aucun envoi" }),
+          el("dd", { text: eff.manque || "Aucun serveur d'envoi configuré : aucun e-mail ne partira." })
+        ]));
+        return;
+      }
+
+      var SOURCES = {
+        base: "Réglages saisis ici (administration)",
+        environnement: "Variables de l'hébergeur (SMTP_*)"
+      };
+      var lignes = [
+        ["Source des réglages", SOURCES[eff.source] || String(eff.source || "—")],
+        ["Serveur", eff.host || "—"],
+        ["Port", eff.port === null || eff.port === undefined ? "—" : String(eff.port)],
+        ["Chiffrement", eff.secure ? "TLS dès l'ouverture" : "STARTTLS"],
+        ["Authentification", eff.authentifie ? "oui, comme « " + (eff.user || "—") + " »" : "aucune"],
+        ["Expéditeur", eff.from || "—"]
+      ];
+      lignes.forEach(function (l) {
+        smtpEffective.appendChild(el("div", null, [
+          el("dt", { text: l[0] }),
+          el("dd", { text: l[1] })
+        ]));
+      });
+    }
+
+    function fillSmtp(data) {
+      var d = data || {};
+      smtpHost.value = d.host || "";
+      smtpPort.value = d.port === null || d.port === undefined ? "" : String(d.port);
+      smtpSecure.checked = Boolean(d.secure);
+      smtpUser.value = d.user || "";
+      smtpFromEmail.value = d.fromEmail || "";
+      smtpFromName.value = d.fromName || "";
+      smtpEnabled.checked = Boolean(d.enabled);
+      /* Le mot de passe n'arrive jamais du serveur : le champ reste vide. */
+      smtpPassword.value = "";
+      smtpPassword.placeholder = d.motDePasseEnregistre ? "•••••••• (enregistré)" : "";
+
+      renderSmtpEvents(
+        Array.isArray(d.evenements) && d.evenements.length ? d.evenements : SMTP_EVENTS_FALLBACK
+      );
+      paintSmtpStatus(d);
+      renderEffective(d.effectif || null);
+
+      if (typeof d.avertissement === "string" && d.avertissement) {
+        clear(smtpWarning);
+        smtpWarning.appendChild(txt(d.avertissement));
+      }
+
+      if (d.motDePasseIllisible) {
+        boxMsg(
+          smtpTestBox,
+          "Un mot de passe est enregistré mais illisible : il a été chiffré avec une autre clé " +
+          "(CARD_ENCRYPTION_KEY a changé). Saisissez-le à nouveau, sinon aucun e-mail ne partira.",
+          "error"
+        );
+      } else if (d.effectif && !d.effectif.configure) {
+        boxMsg(
+          smtpTestBox,
+          "Aucun serveur d'envoi n'est configuré : " + (d.effectif.manque || "renseignez un serveur et une adresse expéditrice, puis activez l'envoi."),
+          "info"
+        );
+      }
+    }
+
+    function loadSmtp() {
+      return api("/api/admin/config/smtp").then(function (data) {
+        state.smtp = data;
+        fillSmtp(data);
+      }).catch(function (e) {
+        state.smtp = null;
+        paintSmtpStatus(null);
+        renderEffective(null);
+        renderSmtpEvents(SMTP_EVENTS_FALLBACK);
+        boxMsg(smtpTestBox, "Configuration d'envoi indisponible : " + errText(e), "error");
+      });
+    }
+
+    byId("smtp-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      boxHide(smtpTestBox);
+
+      /* Le chargement a échoué : le formulaire affiche des valeurs de repli qui
+         n'ont rien à voir avec ce qui est enregistré. Enregistrer dans cet état
+         écraserait la configuration en place — et le message de succès laisserait
+         croire que tout va bien. On refuse. */
+      if (!state.smtp) {
+        flash(
+          "La configuration d'envoi n'a pas pu être chargée. Rechargez la page avant " +
+            "d'enregistrer : en l'état, vous écraseriez les réglages en place.",
+          "error"
+        );
+        return;
+      }
+
+      var host = smtpHost.value.trim();
+      var from = smtpFromEmail.value.trim();
+      var user = smtpUser.value.trim();
+      var motDePasse = smtpPassword.value;
+      var portBrut = smtpPort.value.trim();
+      var port = null;
+
+      if (portBrut !== "") {
+        port = Number(portBrut);
+        if (!isFinite(port) || Math.floor(port) !== port || port < 1 || port > 65535) {
+          flash("Le port doit être un nombre entier entre 1 et 65535.", "error");
+          smtpPort.focus();
+          return;
+        }
+      }
+
+      if (smtpEnabled.checked && !host) {
+        flash("Renseignez le serveur d'envoi avant d'activer : sans lui, aucun e-mail ne peut partir.", "error");
+        smtpHost.focus();
+        return;
+      }
+      if (smtpEnabled.checked && !from) {
+        flash("Renseignez l'adresse expéditrice avant d'activer.", "error");
+        smtpFromEmail.focus();
+        return;
+      }
+      if (smtpEnabled.checked && user && !motDePasse && !state.smtp.motDePasseEnregistre) {
+        flash(
+          "Un identifiant est saisi sans mot de passe : l'authentification échouerait à chaque " +
+            "envoi. Saisissez le mot de passe, ou effacez l'identifiant.",
+          "error"
+        );
+        smtpPassword.focus();
+        return;
+      }
+
+      var patch = {
+        host: host,
+        port: port,
+        secure: smtpSecure.checked,
+        user: user,
+        fromEmail: from,
+        fromName: smtpFromName.value.trim(),
+        enabled: smtpEnabled.checked,
+        events: collectSmtpEvents()
+      };
+      /* Champ vide = on ne touche pas au mot de passe enregistré. */
+      if (motDePasse) patch.password = motDePasse;
+
+      withBusy(byId("save-smtp"), "Enregistrement…", function () {
+        return api("/api/admin/config/smtp", { method: "PUT", body: patch }).then(function (data) {
+          state.smtp = data;
+          fillSmtp(data);
+          rafraichirEnvoiActif(data.evenements);
+          flash(data && data.message ? data.message : "Configuration d'envoi enregistrée.", "success");
+        });
+      }).catch(function () { /* message déjà affiché par withBusy */ });
+    });
+
+    byId("smtp-forget").addEventListener("click", function () {
+      if (!window.confirm(
+        "Effacer le mot de passe enregistré ? Tant qu'un nouveau ne sera pas saisi, " +
+        "l'authentification échouera et aucun e-mail ne partira par ce serveur."
+      )) return;
+      clearFlash();
+      boxHide(smtpTestBox);
+      withBusy(byId("smtp-forget"), "…", function () {
+        return api("/api/admin/config/smtp", {
+          method: "PUT",
+          body: { effacerMotDePasse: true, enabled: false }
+        }).then(function (data) {
+          state.smtp = data;
+          fillSmtp(data);
+          flash("Mot de passe effacé. L'envoi par ce serveur est désactivé.", "success");
+        });
+      }).catch(function () { /* message déjà affiché */ });
+    });
+
+    byId("smtp-test").addEventListener("click", function () {
+      clearFlash();
+      boxHide(smtpTestBox);
+      var dest = byId("smtp-test-email").value.trim();
+      if (!dest) {
+        boxMsg(smtpTestBox, "Saisissez l'adresse qui doit recevoir l'e-mail d'essai.", "error");
+        byId("smtp-test-email").focus();
+        return;
+      }
+
+      withBusy(byId("smtp-test"), "Envoi en cours…", function () {
+        return api("/api/admin/config/smtp/test", { method: "POST", body: { destinataire: dest } })
+          .then(function (r) {
+            /* La réponse est TOUJOURS 200 : le résultat réel est dans r.ok. */
+            if (r && r.ok) {
+              boxMsg(
+                smtpTestBox,
+                (r.message || "Message d'essai envoyé.") +
+                  (r.source === "environnement"
+                    ? " (envoyé avec les variables de l'hébergeur, pas avec les réglages saisis ici)"
+                    : ""),
+                "success"
+              );
+            } else {
+              /* Message BRUT du serveur d'envoi : c'est lui qui dépanne. Posé en
+                 textContent, jamais en HTML. Le mot de passe y est déjà masqué
+                 par le serveur. */
+              boxMsg(
+                smtpTestBox,
+                (r && r.message ? r.message : "Le serveur d'envoi a refusé le message.") +
+                  " — " + ((r && r.raison) || "raison non précisée"),
+                "error"
+              );
+            }
+            if (r && r.effectif) { renderEffective(r.effectif); paintSmtpStatus({ effectif: r.effectif }); }
+          });
+      }).catch(function () { /* message déjà affiché par withBusy */ });
+    });
+
+
+    /* ======================================================================
+       B. MODÈLES D'E-MAILS
+
+       ⚠️ L'aperçu est du HTML rédigé par un administrateur. Il est rendu dans
+          une <iframe sandbox srcdoc> — cloisonnée, sans script ni formulaire —
+          et JAMAIS par innerHTML : sinon un modèle mal saisi s'exécuterait dans
+          le back-office, avec la session administrateur.
+       ====================================================================== */
+
+    var templatesBox = byId("templates-box");
+    /* cle -> { appliquer(modele), setEnvoiActif(bool) } */
+    var templateCards = {};
+
+    function adresseEssai() { return byId("tpl-test-email").value.trim(); }
+
+    /** Insère un texte à la position du curseur d'un champ de saisie. */
+    function insererDans(champ, texte) {
+      var debut = typeof champ.selectionStart === "number" ? champ.selectionStart : champ.value.length;
+      var fin = typeof champ.selectionEnd === "number" ? champ.selectionEnd : debut;
+      champ.value = champ.value.slice(0, debut) + texte + champ.value.slice(fin);
+      var pos = debut + texte.length;
+      try { champ.focus(); champ.setSelectionRange(pos, pos); } catch (e) { /* ignoré */ }
+    }
+
+    /** Ouvre l'aperçu d'un modèle dans une modale (iframe cloisonnée). */
+    function ouvrirApercu(rendu) {
+      var restoreFocus = document.activeElement;
+      var backdrop = el("div", { class: "modal-backdrop" });
+
+      var frame = el("iframe", {
+        class: "preview-frame",
+        /* sandbox VIDE = tout est interdit : script, formulaire, navigation,
+           accès à la page parente. C'est la barrière exigée. */
+        sandbox: "",
+        referrerpolicy: "no-referrer",
+        title: "Aperçu du modèle d'e-mail"
+      });
+      /* srcdoc est une VALEUR d'attribut, pas du balisage inséré dans la page :
+         le contenu est analysé dans le document cloisonné de l'iframe. */
+      frame.setAttribute("srcdoc", String(rendu && rendu.html ? rendu.html : ""));
+
+      var fermer = el("button", { type: "button", class: "secondary", text: "Fermer" });
+
+      var corps = [
+        el("h3", { id: "preview-title", text: "Aperçu — " + String(rendu && rendu.sujet ? rendu.sujet : "") }),
+        el("p", { class: "hint", text: (rendu && rendu.note) || "Aperçu uniquement : aucun e-mail n'a été envoyé." })
+      ];
+
+      /* Variable INDISPENSABLE absente : c'est la casse silencieuse, elle passe
+         en premier et en rouge. L'aperçu ne signalait jusqu'ici que les
+         variables INCONNUES, jamais celles qu'on attendait et qui manquent. */
+      if (rendu && rendu.avertissement) {
+        corps.push(el("p", { class: "msg error", text: String(rendu.avertissement) }));
+      }
+
+      if (rendu && Array.isArray(rendu.variablesManquantes) && rendu.variablesManquantes.length) {
+        corps.push(el("p", {
+          class: "zone-note soft",
+          text:
+            "Variables inconnues, remplacées par du vide à l'envoi : " +
+            rendu.variablesManquantes.join(", ")
+        }));
+      }
+
+      corps.push(frame);
+      corps.push(el("div", { class: "actions", style: "margin-top:var(--ek-sp-5); justify-content:flex-end;" }, [fermer]));
+
+      var modal = el("div", {
+        class: "modal modal-wide",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": "preview-title"
+      }, corps);
+      backdrop.appendChild(modal);
+
+      function close() {
+        document.removeEventListener("keydown", onKey, true);
+        if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+        if (restoreFocus && typeof restoreFocus.focus === "function") {
+          try { restoreFocus.focus(); } catch (e) { /* ignoré */ }
+        }
+      }
+      function onKey(e) { if (e.key === "Escape") { e.preventDefault(); close(); } }
+
+      fermer.addEventListener("click", close);
+      backdrop.addEventListener("mousedown", function (e) { if (e.target === backdrop) close(); });
+      document.addEventListener("keydown", onKey, true);
+      document.body.appendChild(backdrop);
+      try { fermer.focus(); } catch (e) { /* ignoré */ }
+    }
+
+    /** Construit la carte d'un modèle. Renvoie { node, appliquer, setEnvoiActif }. */
+    function creerCarteModele(modele) {
+      var cle = modele.cle;
+      var idSujet = "tpl-sujet-" + cle;
+      var idCorps = "tpl-corps-" + cle;
+      var idActif = "tpl-actif-" + cle;
+
+      var titre = el("h3", { text: modele.libelle || cle });
+      var badges = el("div", { class: "tpl-badges" });
+      var carte = el("section", { class: "card tpl-card" });
+      var boite = el("div", { class: "msg", role: "status", "aria-live": "polite", style: "display:none;" });
+
+      var sujetInput = el("input", {
+        type: "text", id: idSujet, maxlength: "240", autocomplete: "off", spellcheck: "false"
+      });
+      var corpsInput = el("textarea", { id: idCorps, rows: "12", class: "code", spellcheck: "false" });
+      var actifInput = el("input", { type: "checkbox", id: idActif });
+      actifInput.disabled = modele.essentiel === true;
+
+      /* Une pastille de variable s'insère dans le DERNIER champ touché : sinon
+         cliquer « prenom » en revenant du sujet écrirait dans le corps. */
+      var dernierChamp = corpsInput;
+      sujetInput.addEventListener("focus", function () { dernierChamp = sujetInput; });
+      corpsInput.addEventListener("focus", function () { dernierChamp = corpsInput; });
+
+      /* Variables sans lesquelles le serveur refuse l'enregistrement. Les
+         annoncer ici évite à l'administrateur de découvrir la règle par un 400. */
+      var requises = Array.isArray(modele.variablesRequises) ? modele.variablesRequises : [];
+
+      var chips = el("div", { class: "var-chips" });
+      (modele.variables || []).forEach(function (v) {
+        var b = el("button", {
+          type: "button",
+          class: "var-chip",
+          title: (v.description || v.cle) + (v.exemple ? " — exemple : " + v.exemple : ""),
+          text: "{{" + v.cle + "}}"
+        });
+        b.addEventListener("click", function () { insererDans(dernierChamp, "{{" + v.cle + "}}"); });
+        chips.appendChild(b);
+      });
+      if (!chips.firstChild) {
+        chips.appendChild(el("span", { class: "hint", text: "Aucune variable pour ce modèle." }));
+      }
+
+      var btnSave = el("button", { type: "submit", text: "Enregistrer" });
+      var btnPreview = el("button", { type: "button", class: "secondary", text: "Aperçu" });
+      var btnTest = el("button", { type: "button", class: "secondary", text: "M'envoyer un essai" });
+      var btnReset = el("button", { type: "button", class: "danger", text: "Rétablir le texte d'origine" });
+
+      var form = el("form", { class: "editor-body", style: "display:block;" }, [
+        el("label", { for: idSujet, text: "Sujet du message" }),
+        sujetInput,
+        el("p", { class: "hint", text: "Ligne affichée dans la boîte du client. Les variables y fonctionnent aussi." }),
+
+        el("label", { for: idCorps, text: "Corps du message (HTML)" }),
+        corpsInput,
+        el("p", {
+          class: "hint",
+          text: "HTML simple : <p>, <h1>, <ul>, <a>. Un lien portant class=\"bouton\" devient le bouton de la banque. L'habillage aux couleurs de la banque est ajouté automatiquement."
+        }),
+
+        el("p", { class: "hint", style: "margin-bottom:0;", text: "Variables disponibles — cliquez pour insérer :" }),
+        chips,
+        requises.length
+          ? el("p", {
+              class: "zone-note soft",
+              text:
+                "Obligatoire dans le corps : " +
+                requises.map(function (v) { return "{{" + v + "}}"; }).join(", ") +
+                ". Sans cette variable, le client reçoit un message sans lien de confirmation " +
+                "et ne peut plus valider son adresse : l'enregistrement est refusé."
+            })
+          : el("span", { class: "visually-hidden" }),
+
+        el("div", { class: "check-list", style: "margin-top:var(--ek-sp-4);" }, [
+          el("div", { class: "check-row" + (modele.essentiel ? " locked" : "") }, [
+            actifInput,
+            el("div", null, [
+              el("label", { for: idActif, text: "Modèle actif" }),
+              el("p", {
+                class: "hint",
+                text: modele.essentiel
+                  ? "Ce modèle ne peut pas être désactivé : sans lui, aucun client ne peut confirmer son adresse."
+                  : "Décoché, l'e-mail de ce type n'est plus mis en forme ni envoyé."
+              })
+            ])
+          ])
+        ]),
+
+        el("div", { class: "actions form-actions" }, [btnSave, btnPreview, btnTest, btnReset]),
+        boite
+      ]);
+
+      carte.appendChild(el("div", { class: "tpl-head" }, [titre, badges]));
+      carte.appendChild(el("p", { class: "hint", style: "margin-top:0;", text: modele.description || "" }));
+      carte.appendChild(form);
+
+      /* --- rafraîchissement des badges + des champs --- */
+      var courant = modele;
+
+      function peindreBadges() {
+        clear(badges);
+        if (courant.essentiel) badges.appendChild(el("span", { class: "badge", text: "indispensable" }));
+        badges.appendChild(el("span", {
+          class: courant.parDefaut ? "badge pending" : "badge active",
+          text: courant.parDefaut ? "texte d'origine" : "texte personnalisé"
+        }));
+        if (!courant.actif) badges.appendChild(el("span", { class: "badge pending", text: "modèle désactivé" }));
+        if (!courant.envoiActif) badges.appendChild(el("span", { class: "badge pending", text: "envoi éteint" }));
+        if (courant.updatedAt) {
+          var quand = "";
+          try { quand = formatDate(courant.updatedAt); } catch (e) { quand = ""; }
+          if (quand) badges.appendChild(el("span", { class: "badge", text: "modifié le " + quand }));
+        }
+        carte.className = "card tpl-card" + (courant.actif && courant.envoiActif ? "" : " off");
+      }
+
+      function appliquer(m) {
+        courant = m || courant;
+        sujetInput.value = courant.sujet || "";
+        corpsInput.value = courant.corpsHtml || "";
+        actifInput.checked = courant.actif !== false;
+        peindreBadges();
+      }
+
+      function setEnvoiActif(valeur) {
+        courant.envoiActif = Boolean(valeur);
+        peindreBadges();
+      }
+
+      /* --- actions --- */
+
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        clearFlash();
+        boxHide(boite);
+        var sujet = sujetInput.value.trim();
+        var corps = corpsInput.value;
+        if (!sujet) { boxMsg(boite, "Le sujet ne peut pas être vide.", "error"); sujetInput.focus(); return; }
+        if (!corps.trim()) { boxMsg(boite, "Le corps du message ne peut pas être vide.", "error"); corpsInput.focus(); return; }
+
+        /* Même contrôle que le serveur, dit AVANT l'aller-retour. Le serveur
+           reste l'autorité : ce test-ci n'est qu'une politesse. */
+        var absentes = requises.filter(function (v) {
+          return !new RegExp("\\{\\{\\s*" + v + "\\s*\\}\\}").test(corps);
+        });
+        if (absentes.length) {
+          boxMsg(
+            boite,
+            "Ce modèle ne peut pas être enregistré sans " +
+              absentes.map(function (v) { return "{{" + v + "}}"; }).join(", ") +
+              " : sans cette variable, le client reçoit un message sans lien de confirmation " +
+              "et ne peut plus valider son adresse.",
+            "error"
+          );
+          corpsInput.focus();
+          return;
+        }
+
+        withBusy(btnSave, "Enregistrement…", function () {
+          return api("/api/admin/config/templates/" + encodeURIComponent(cle), {
+            method: "PUT",
+            body: { sujet: sujet, corpsHtml: corps, actif: actifInput.checked }
+          }).then(function (r) {
+            if (r && r.modele) appliquer(r.modele);
+            boxMsg(boite, (r && r.message) || "Modèle enregistré.", "success");
+          });
+        }).catch(function () { /* message déjà affiché */ });
+      });
+
+      btnPreview.addEventListener("click", function () {
+        clearFlash();
+        boxHide(boite);
+        withBusy(btnPreview, "Aperçu…", function () {
+          return api("/api/admin/config/templates/" + encodeURIComponent(cle) + "/preview", {
+            method: "POST",
+            /* On prévisualise la SAISIE EN COURS, pas la version enregistrée. */
+            body: { sujet: sujetInput.value, corpsHtml: corpsInput.value }
+          }).then(function (r) { ouvrirApercu(r); });
+        }).catch(function () { /* message déjà affiché */ });
+      });
+
+      btnTest.addEventListener("click", function () {
+        clearFlash();
+        boxHide(boite);
+        var dest = adresseEssai();
+        if (!dest) {
+          boxMsg(boite, "Saisissez d'abord l'adresse d'essai, en haut de cet onglet.", "error");
+          try { byId("tpl-test-email").focus(); } catch (e) { /* ignoré */ }
+          return;
+        }
+        withBusy(btnTest, "Envoi en cours…", function () {
+          return api("/api/admin/config/templates/" + encodeURIComponent(cle) + "/test", {
+            method: "POST",
+            body: { destinataire: dest, sujet: sujetInput.value, corpsHtml: corpsInput.value }
+          }).then(function (r) {
+            if (r && r.ok) {
+              boxMsg(boite, (r.message || "Message d'essai envoyé.") + " Sujet : " + (r.sujet || ""), "success");
+            } else {
+              boxMsg(
+                boite,
+                (r && r.message ? r.message : "Le serveur d'envoi a refusé le message.") +
+                  " — " + ((r && r.raison) || "raison non précisée"),
+                "error"
+              );
+            }
+          });
+        }).catch(function () { /* message déjà affiché */ });
+      });
+
+      btnReset.addEventListener("click", function () {
+        if (!window.confirm(
+          "Rétablir le texte d'origine de « " + (courant.libelle || cle) + " » ? " +
+          "Votre version personnalisée sera perdue."
+        )) return;
+        clearFlash();
+        boxHide(boite);
+        withBusy(btnReset, "…", function () {
+          return api("/api/admin/config/templates/" + encodeURIComponent(cle) + "/reinitialiser", {
+            method: "POST",
+            body: {}
+          }).then(function (r) {
+            if (r && r.modele) appliquer(r.modele);
+            boxMsg(boite, (r && r.message) || "Modèle remis à son texte d'origine.", "success");
+          });
+        }).catch(function () { /* message déjà affiché */ });
+      });
+
+      appliquer(modele);
+      return { node: carte, appliquer: appliquer, setEnvoiActif: setEnvoiActif };
+    }
+
+    function renderTemplates(liste) {
+      clear(templatesBox);
+      templateCards = {};
+      (liste || []).forEach(function (m) {
+        var carte = creerCarteModele(m);
+        templateCards[m.cle] = carte;
+        templatesBox.appendChild(carte.node);
+      });
+      if (!templatesBox.firstChild) {
+        templatesBox.appendChild(el("div", { class: "card" }, [
+          el("div", { class: "empty", text: "Aucun modèle d'e-mail disponible." })
+        ]));
+      }
+    }
+
+    /** Après un enregistrement SMTP, les badges « envoi éteint » changent.
+        On les repeint SANS recharger les modèles : une saisie en cours dans un
+        corps de message ne doit pas être effacée par un enregistrement voisin. */
+    function rafraichirEnvoiActif(evenements) {
+      if (!Array.isArray(evenements)) return;
+      evenements.forEach(function (ev) {
+        var carte = templateCards[ev.cle];
+        if (carte) carte.setEnvoiActif(ev.actif !== false);
+      });
+    }
+
+    function loadTemplates() {
+      return api("/api/admin/config/templates").then(function (data) {
+        state.templates = data;
+        renderTemplates(data && data.modeles);
+        if (data && data.aide) {
+          var aide = byId("templates-help");
+          clear(aide);
+          aide.appendChild(txt(data.aide));
+        }
+      }).catch(function (e) {
+        state.templates = null;
+        clear(templatesBox);
+        templatesBox.appendChild(el("div", { class: "card" }, [
+          el("div", { class: "empty", text: "Modèles indisponibles : " + errText(e) })
+        ]));
+      });
+    }
+
+
+    /* ======================================================================
+       C. NOTIFICATIONS TELEGRAM
+       (déplacé depuis « Site web » : c'est un envoi, sa place est ici)
+
+       · Le jeton n'est JAMAIS renvoyé par l'API : le champ reste vide et « vide »
+         signifie « garde celui qui est enregistré ». L'effacer se demande
+         explicitement, par le bouton dédié.
+       · Tout ce qui vient de l'API (message d'erreur de Telegram compris) est posé
+         en textContent : la réponse d'un service tiers n'entre jamais en HTML.
+       · Si l'API tombe, l'onglet reste utilisable : les champs sont modifiables et
+         un repli lisible remplace la liste des événements.
+       ====================================================================== */
+
+    var tgTokenInput = byId("telegram-token");
+    var tgChatInput = byId("telegram-chat");
+    var tgEnabledInput = byId("telegram-enabled");
+    var tgEventsBox = byId("telegram-events");
+    var tgStatusBadge = byId("telegram-status");
+    var tgTestBox = byId("telegram-test-result");
+
+    brancherReveal(tgTokenInput, byId("telegram-reveal"));
+
+    /* cle d'événement -> case à cocher, pour relire l'état au moment d'enregistrer. */
+    var tgEventInputs = {};
+
+    /* Repli si /telegram est injoignable : la liste reste alignée sur le serveur
+       (lib/telegram.ts), mais l'écran ne doit pas rester vide pour autant. */
+    var TELEGRAM_EVENTS_FALLBACK = [
+      { cle: "connexion_client", libelle: "Connexion d'un client", actif: true },
+      { cle: "inscription", libelle: "Nouvelle demande d'inscription", actif: true },
+      { cle: "virement_cree", libelle: "Virement demandé par un client", actif: true },
+      { cle: "virement_decision", libelle: "Décision sur un virement", actif: true },
+      { cle: "carte_demandee", libelle: "Demande de carte", actif: true },
+      { cle: "carte_decision", libelle: "Décision sur une carte", actif: true },
+      { cle: "beneficiaire_ajoute", libelle: "Carnet de bénéficiaires", actif: true },
+      { cle: "compte_ouvert", libelle: "Ouverture ou refus d'un compte", actif: true },
+      { cle: "ajustement_solde", libelle: "Ajustement manuel d'un solde", actif: true },
+      { cle: "connexion_admin", libelle: "Connexion d'un administrateur", actif: true },
+      { cle: "securite", libelle: "Sécurité (2FA, suspension, blocage)", actif: true }
+    ];
+
+    function renderTelegramEvents(list) {
+      clear(tgEventsBox);
+      tgEventInputs = {};
+      (list || []).forEach(function (ev) {
+        var id = "tg-ev-" + ev.cle;
+        var input = el("input", { type: "checkbox", id: id });
+        input.checked = ev.actif !== false;
+        tgEventInputs[ev.cle] = input;
+        tgEventsBox.appendChild(el("div", { class: "check-row" }, [
+          input,
+          el("div", null, [
+            el("label", { for: id, text: (ev.emoji ? ev.emoji + "  " : "") + ev.libelle })
+          ])
+        ]));
+      });
+      if (!tgEventsBox.firstChild) {
+        tgEventsBox.appendChild(el("div", { class: "empty", text: "Aucun événement disponible." }));
+      }
+    }
+
+    function paintTelegramStatus(data) {
+      var actif = data && data.enabled;
+      var configure = data && data.configure;
+      tgStatusBadge.className = actif && configure ? "badge active" : "badge pending";
+      tgStatusBadge.textContent = !configure
+        ? "aucun jeton enregistré"
+        : actif
+          ? "actif · jeton " + (data.apercuJeton || "enregistré")
+          : "désactivé · jeton " + (data.apercuJeton || "enregistré");
+    }
+
+    function fillTelegram(data) {
+      var d = data || {};
+      tgChatInput.value = d.chatId || "";
+      tgEnabledInput.checked = Boolean(d.enabled);
+      /* Le jeton n'arrive jamais du serveur : le champ reste vide. */
+      tgTokenInput.value = "";
+      paintTelegramStatus(d);
+      renderTelegramEvents(
+        Array.isArray(d.evenements) && d.evenements.length ? d.evenements : TELEGRAM_EVENTS_FALLBACK
+      );
+      if (d.jetonIllisible) {
+        boxMsg(
+          tgTestBox,
+          "Un jeton est enregistré mais illisible : il a été chiffré avec une autre clé " +
+          "(CARD_ENCRYPTION_KEY a changé). Saisissez-le à nouveau, sinon aucune alerte ne partira.",
+          "error"
+        );
+      }
+    }
+
+    function collectTelegramEvents() {
+      var out = {};
+      for (var cle in tgEventInputs) {
+        if (!Object.prototype.hasOwnProperty.call(tgEventInputs, cle)) continue;
+        out[cle] = Boolean(tgEventInputs[cle].checked);
+      }
+      return out;
+    }
+
+    function loadTelegram() {
+      return api("/api/admin/site/telegram").then(function (data) {
+        state.telegram = data;
+        fillTelegram(data);
+      }).catch(function (e) {
+        state.telegram = null;
+        paintTelegramStatus(null);
+        renderTelegramEvents(TELEGRAM_EVENTS_FALLBACK);
+        boxMsg(tgTestBox, "Configuration Telegram indisponible : " + errText(e), "error");
+      });
+    }
+
+    byId("telegram-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      boxHide(tgTestBox);
+
+      /* Le chargement a échoué (réseau coupé, quota, redémarrage) : le formulaire
+         affiche alors des valeurs de repli — champs vides et TOUS les événements
+         cochés — qui n'ont rien à voir avec ce qui est enregistré. Enregistrer
+         dans cet état écraserait la configuration en place par ce repli, et le
+         message de succès laisserait croire que tout va bien. On refuse. */
+      if (!state.telegram) {
+        flash(
+          "La configuration Telegram n'a pas pu être chargée. Rechargez la page avant " +
+            "d'enregistrer : en l'état, vous écraseriez les réglages en place.",
+          "error"
+        );
+        return;
+      }
+
+      var jeton = tgTokenInput.value.trim();
+      var chat = tgChatInput.value.trim();
+      var patch = { chatId: chat, enabled: tgEnabledInput.checked, events: collectTelegramEvents() };
+      /* Champ vide = on ne touche pas au jeton enregistré. */
+      if (jeton) patch.botToken = jeton;
+
+      var configure = state.telegram && state.telegram.configure;
+      if (patch.enabled && !jeton && !configure) {
+        flash("Saisissez d'abord le jeton du bot : sans lui, aucune notification ne peut partir.", "error");
+        tgTokenInput.focus();
+        return;
+      }
+      if (patch.enabled && !chat) {
+        flash("Saisissez l'identifiant de la conversation destinataire.", "error");
+        tgChatInput.focus();
+        return;
+      }
+
+      withBusy(byId("save-telegram"), "Enregistrement…", function () {
+        return api("/api/admin/site/telegram", { method: "PUT", body: patch }).then(function (data) {
+          state.telegram = data;
+          fillTelegram(data);
+          flash(data && data.message ? data.message : "Configuration Telegram enregistrée.", "success");
+        });
+      }).catch(function () { /* message déjà affiché */ });
+    });
+
+    byId("telegram-test").addEventListener("click", function () {
+      clearFlash();
+      boxHide(tgTestBox);
+      var body = {};
+      /* Permet d'éprouver un jeton ou une conversation AVANT de les enregistrer. */
+      if (tgTokenInput.value.trim()) body.botToken = tgTokenInput.value.trim();
+      if (tgChatInput.value.trim()) body.chatId = tgChatInput.value.trim();
+
+      withBusy(byId("telegram-test"), "Envoi…", function () {
+        return api("/api/admin/site/telegram/test", { method: "POST", body: body }).then(function (r) {
+          if (r && r.ok) {
+            boxMsg(tgTestBox, "Telegram a accepté l'envoi. Vérifiez la conversation : le message doit y être.", "success");
+          } else {
+            /* Réponse BRUTE de Telegram : c'est elle qui dépanne (« chat not found »,
+               « Unauthorized »…). Posée en textContent, jamais en HTML. */
+            boxMsg(
+              tgTestBox,
+              "Telegram a refusé l'envoi — " + ((r && r.description) || "raison non précisée") +
+              ((r && r.status) ? " (HTTP " + r.status + ")" : ""),
+              "error"
+            );
+          }
+        });
+      }).catch(function () { /* message déjà affiché par withBusy */ });
+    });
+
+    byId("telegram-forget").addEventListener("click", function () {
+      if (!window.confirm(
+        "Retirer le jeton enregistré ? Les notifications Telegram seront désactivées " +
+        "jusqu'à ce qu'un nouveau jeton soit saisi."
+      )) return;
+      clearFlash();
+      boxHide(tgTestBox);
+      withBusy(byId("telegram-forget"), "…", function () {
+        return api("/api/admin/site/telegram", {
+          method: "PUT",
+          body: { botToken: "", enabled: false }
+        }).then(function (data) {
+          state.telegram = data;
+          fillTelegram(data);
+          flash("Jeton retiré. Les notifications Telegram sont désactivées.", "success");
+        });
+      }).catch(function () { /* message déjà affiché */ });
+    });
+
+
+    /* ======================================================================
+       CHARGEMENT
+       ====================================================================== */
+
+    function loadAll() {
+      /* Chaque chargement est isolé : la panne d'un onglet n'emporte pas les autres. */
+      loadSmtp().then(function () {
+        if (state.smtp && Array.isArray(state.smtp.evenements)) rafraichirEnvoiActif(state.smtp.evenements);
+      });
+      loadTemplates();
+      loadTelegram();
+    }
+
+    byId("reload-btn").addEventListener("click", function () {
+      clearFlash();
+      boxHide(smtpTestBox);
+      boxHide(tgTestBox);
+      loadAll();
+    });
+
+    loadAll();
+  })();
+  </script>
+</body>
+</html>

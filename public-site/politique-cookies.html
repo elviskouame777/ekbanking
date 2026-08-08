@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Politique de cookies — EKBANKING</title>
+<meta name="description" content="Ce site ne pose aucun cookie de mesure d'audience et n'installe aucun traceur publicitaire. Il charge en revanche sa police d'écriture depuis les serveurs de Google. Voici précisément ce qui est déposé, pourquoi, combien de temps, et comment revenir sur votre choix." />
+<!-- Ces deux <link> sont EXACTEMENT le tiers que cette page documente : ils
+     ouvrent par avance une connexion vers Google. Ils sont conservés à
+     l'identique des 4 rubriques pour que la vitrine reste homogène, et parce
+     que les retirer ici ne changerait rien — l'@import en tête de
+     /shared/theme.css demande la police de toute façon. Ils disparaîtront
+     avec lui, le jour où le chargement de la police passera par le
+     consentement (voir chargerPoliceDistante() dans /shared/cookies.js). -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="icon" href="/shared/img/logo.svg" />
+
+<!-- ORDRE DE CHARGEMENT COMMUN AUX PAGES DE LA VITRINE :
+     1. /shared/theme.css   design system + socle vitrine (§18)
+     2. <style> local        ce qui n'appartient qu'à CETTE page
+     3. /shared/site-config.js  marque, coordonnées, mentions (contrat data-ek)
+     4. /shared/icons.js        pictogrammes (data-icon)
+     5. /shared/cookies.js      bandeau de consentement (s'auto-injecte) -->
+<link rel="stylesheet" href="/shared/theme.css" />
+<style>
+  /* --------------------------------------------------------------------
+     Styles PROPRES À LA PAGE « POLITIQUE DE COOKIES ».
+     L'en-tête, le pied de page, .ek-wrap, .ek-band-cream et .notice vivent
+     dans /shared/theme.css (§17 et §18) : rien de tout cela n'est redéfini
+     ici. Aucune couleur en dur : uniquement des var(--ek-...).
+     La grammaire est celle des 4 rubriques (voir emprunter.html) : même
+     hero, mêmes titres de bande, mêmes bandes alternées blanc / crème.
+     -------------------------------------------------------------------- */
+
+  /* ==================================================================
+     HERO DE PAGE — bande vert forêt, titre grand et LÉGER (poids 400).
+     ================================================================== */
+  .rub-hero {
+    background: var(--ek-green);
+    border-bottom: 1px solid var(--ek-green-press);
+    padding: clamp(44px, 8vh, 88px) 0 clamp(48px, 9vh, 92px);
+  }
+  .rub-eyebrow {
+    display: block;
+    margin-bottom: var(--ek-sp-3);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-on-green-accent);
+  }
+  .rub-title {
+    max-width: 24ch;
+    margin: 0 0 var(--ek-sp-4);
+    font-size: clamp(1.8rem, 1.05rem + 3vw, 2.9rem);
+    font-weight: 400;              /* titre grand et léger : signature du modèle */
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    color: var(--ek-on-green);
+  }
+  .rub-lede {
+    max-width: 62ch;
+    margin: 0 0 var(--ek-sp-4);
+    color: var(--ek-on-green-muted);
+    font-size: var(--ek-fs-md);
+  }
+  .rub-lede:last-child { margin-bottom: 0; }
+  /* Focus clavier posé sur un aplat sombre : le vert du système disparaît. */
+  .rub-hero :focus-visible { outline: 3px solid var(--ek-gold); outline-offset: 3px; }
+
+  /* --- Bande blanche --------------------------------------------------- */
+  .band-white { padding: clamp(48px, 8vh, 84px) 0; }
+
+  /* --- Titre de bande -------------------------------------------------- */
+  .band-head { max-width: 680px; margin: 0 0 var(--ek-sp-6); }
+  .band-head .eyebrow {
+    display: block;
+    margin-bottom: var(--ek-sp-2);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-mint-ink);
+  }
+  /* Sur fond crème, --ek-mint-ink ne fait que 4,27:1 pour un 11px/600 :
+     sous le seuil AA. On passe au vert forêt (10,35:1) sur les bandes crème. */
+  .ek-band-cream .band-head .eyebrow { color: var(--ek-green); }
+  .band-head h2 { margin: 0 0 var(--ek-sp-3); }
+  .band-head p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-md); }
+
+  /* ==================================================================
+     PROSE — le corps explicatif de la page
+     ================================================================== */
+  .prose { max-width: 72ch; }
+  .prose p { margin: 0 0 var(--ek-sp-4); color: var(--ek-gray); font-size: var(--ek-fs-base); }
+  .prose p:last-child { margin-bottom: 0; }
+  .prose strong { color: var(--ek-ink-soft); font-weight: 600; }
+  .prose h3 {
+    margin: clamp(28px, 5vh, 44px) 0 var(--ek-sp-3);
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--ek-green);
+  }
+  .prose h3:first-child { margin-top: 0; }
+  .prose ul { margin: 0 0 var(--ek-sp-4); padding-left: 22px; }
+  .prose li { margin-bottom: var(--ek-sp-2); color: var(--ek-gray); font-size: var(--ek-fs-base); }
+  .prose li:last-child { margin-bottom: 0; }
+  /* Les liens de prose gardent une cible confortable au doigt. */
+  .prose a { font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+
+  /* ==================================================================
+     FICHES « CE QUI EST DÉPOSÉ »
+     Une fiche par catégorie réelle. Pas de tableau : à 320px, un tableau à
+     quatre colonnes ferait défiler la PAGE.
+     ================================================================== */
+  .depots {
+    display: grid;
+    /* min() : à 320px la piste ne doit pas imposer sa largeur à la grille —
+       sinon la PAGE défile latéralement. */
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: clamp(20px, 3vw, 28px);
+  }
+  .depot {
+    padding: var(--ek-sp-5);
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-card);
+  }
+  .depot .ico { display: block; margin-bottom: var(--ek-sp-3); color: var(--ek-mint-ink); }
+  /* Le pictogramme n'arrive qu'avec icons.js : sans script, le <span> reste
+     vide et la ligne se referme — aucun trou dans la mise en page. */
+  .depot .ico:empty { display: none; }
+  .depot h3 {
+    margin: 0 0 var(--ek-sp-3);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ek-green);
+  }
+  .depot p { margin: 0 0 var(--ek-sp-3); color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+  .depot p:last-child { margin-bottom: 0; }
+  /* Une clé de stockage est une chaîne sans espace : à 320px elle élargirait
+     la page si on ne l'autorisait pas à se couper. */
+  .depot code {
+    display: inline-block;
+    max-width: 100%;
+    padding: 2px 6px;
+    background: var(--ek-cream);
+    border: 1px solid var(--ek-cream-line);
+    border-radius: var(--ek-r-field);
+    color: var(--ek-ink-soft);
+    font-family: var(--ek-font-mono);
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+  .depot .duree {
+    display: block;
+    margin-top: var(--ek-sp-3);
+    padding-top: var(--ek-sp-3);
+    border-top: 1px solid var(--ek-line-soft);
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-xs);
+    line-height: 1.6;
+  }
+  .depot .duree b { color: var(--ek-ink-soft); font-weight: 600; }
+
+  /* ==================================================================
+     PANNEAU « VOTRE CHOIX »
+     Le panneau n'est dévoilé que par /shared/cookies.js (attribut hidden
+     retiré). Sans JavaScript, il reste masqué et c'est le paragraphe de
+     repli qui s'affiche : jamais de bouton mort.
+     ================================================================== */
+  #votre-choix { scroll-margin-top: 96px; }
+  @media (max-width: 1080px) { #votre-choix { scroll-margin-top: 208px; } }
+  @media (max-width: 720px)  { #votre-choix { scroll-margin-top: 24px; } }
+
+  .choix-box {
+    max-width: 760px;
+    padding: var(--ek-sp-5);
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-left: 3px solid var(--ek-mint);
+    border-radius: var(--ek-r-card);
+  }
+  .choix-etat {
+    margin: 0 0 var(--ek-sp-4);
+    color: var(--ek-ink-soft);
+    font-size: var(--ek-fs-base);
+    line-height: 1.6;
+  }
+  .choix-etat b { color: var(--ek-green); font-weight: 600; }
+  .choix-actions { display: flex; flex-wrap: wrap; gap: var(--ek-sp-3); }
+  /* Accepter et refuser ont la MÊME taille et le MÊME format : un retrait
+     plus difficile à trouver que l'accord ne serait pas un consentement
+     libre. */
+  .choix-actions .btn { min-width: 168px; padding: 12px 26px; }
+  /* « Refuser » : pilule ajourée au VERT DE MARQUE, et non au gris de
+     .btn.secondary — à taille et graisse égales, un contour gris pâle se
+     lirait comme une action de second rang. Même traitement que dans le
+     bandeau (/shared/cookies.js). */
+  .choix-actions .btn.refus {
+    background: var(--ek-white);
+    border-color: var(--ek-green);
+    color: var(--ek-green);          /* 10,35:1 sur blanc */
+  }
+  .choix-actions .btn.refus:hover {
+    background: var(--ek-green-soft);
+    border-color: var(--ek-green);
+    color: var(--ek-green);
+  }
+  .choix-actions .btn.refus:active { background: var(--ek-green-soft); }
+  /* Rang secondaire : ouvrir / remettre à zéro, pas décider. */
+  .choix-actions-sec { margin-top: var(--ek-sp-3); }
+  .choix-actions-sec .btn { min-width: 0; }
+  /* theme.css pose `button { display: inline-flex }`, qui l'emporte sur la
+     règle [hidden] du navigateur : sans ceci, « Oublier mon choix » resterait
+     visible alors qu'il n'y a rien à oublier. /shared/cookies.js porte la
+     même règle — on la double ici pour que la page tienne seule. */
+  .choix-actions .btn[hidden] { display: none; }
+  .choix-note {
+    margin: var(--ek-sp-4) 0 0;
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.6;
+  }
+
+  /* --- Renvoi vers les autres rubriques -------------------------------- */
+  .also {
+    margin: clamp(28px, 5vh, 44px) 0 0;
+    padding-top: var(--ek-sp-4);
+    border-top: 1px solid var(--ek-cream-line);
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-sm);
+  }
+  /* Même densité que les liens du pied de page partagé (theme §18.2) :
+     34px au repos, 44px dès qu'on passe au doigt ou au petit écran. */
+  .also a { display: inline-flex; align-items: center; min-height: 34px; font-weight: 500; }
+
+  /* --- Petits écrans ---------------------------------------------------- */
+  @media (max-width: 720px) {
+    .band-white { padding: clamp(36px, 6vh, 60px) 0; }
+    .choix-actions .btn { width: 100%; }
+  }
+
+  /* --- Cibles tactiles : 44 × 44 px minimum ---------------------------
+     Sur pointeur grossier ET sur petit écran, pour que la règle reste
+     vérifiable en redimensionnant une fenêtre de bureau. */
+  @media (pointer: coarse), (max-width: 900px) {
+    .choix-actions .btn { min-height: 44px; }
+    .prose a { display: inline-flex; align-items: center; min-height: 44px; }
+    .also a { display: inline-flex; align-items: center; min-height: 44px; }
+  }
+
+  /* --- Mouvements neutralisés ------------------------------------------ */
+  @media (prefers-reduced-motion: reduce) {
+    .btn:active { transform: none; }
+  }
+</style>
+<!-- Couche de configuration partagée : marque, pied de page, coordonnées.
+     Tolérante aux pannes — si /api/site-config tombe, le HTML en dur fait foi. -->
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js" defer></script>
+<script src="/shared/cookies.js" defer></script>
+</head>
+<body>
+
+  <!-- Lien d'evitement (WCAG 2.4.1). Ecrit en dur : premier element
+       tabulable de la page, il fonctionne sans JavaScript. -->
+  <a class="ek-skip" href="#contenu">Aller au contenu</a>
+
+  <!-- ============================================================
+       EN-TÊTE COMMUN AUX PAGES DE LA VITRINE
+       Écrit EN DUR : sans JavaScript, il reste entier et navigable.
+       Recopié à l'identique de emprunter.html — cette page n'étant
+       pas une rubrique, AUCUN lien n'est marqué courant.
+       ============================================================ -->
+  <header id="ek-header" data-ek-menu="open">
+    <!-- LE BOUTON À TROIS TRAITS. Premier enfant de l'en-tête : il est donc à
+         GAUCHE de l'écran, avant la marque, et premier dans l'ordre de
+         tabulation. Il ne s'affiche que sous 900px (theme.css §18.4).
+         aria-expanded="true" décrit l'état RÉEL du panneau tel qu'il est écrit
+         ici — ouvert. Le script ci-dessous le referme et corrige l'attribut
+         dans le même mouvement : l'annonce ne ment jamais. -->
+    <button type="button" class="ek-burger" id="ek-burger"
+            aria-controls="ek-menu" aria-expanded="true" aria-label="Ouvrir le menu">
+      <svg class="ek-burger-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <svg class="ek-burger-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+    </button>
+
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+
+    <div class="head-right" id="ek-menu">
+      <nav class="nav site-nav" aria-label="Rubriques du site">
+        <a href="/quotidien.html">Gérer mon quotidien</a>
+        <a href="/epargne.html">Épargner</a>
+        <a href="/emprunter.html">Emprunter</a>
+        <a href="/assurer.html">Assurer</a>
+      </nav>
+      <div class="head-cta">
+        <a href="/app/register.html" class="btn">Devenir client</a>
+        <a href="/app/login.html" class="btn secondary">Accéder à mon compte</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============================================================
+       REPLI DU MENU — script posé JUSTE APRÈS l'en-tête.
+       Il s'exécute pendant l'analyse du document, dès que le bouton et le
+       panneau existent : le menu est donc déjà replié au premier affichage,
+       sans clignotement, et sans attendre le moindre fichier externe.
+       SENS DE LA MÉCANIQUE : le HTML livre le panneau OUVERT, le script le
+       REFERME. Script bloqué, en erreur ou jamais chargé = menu déplié, donc
+       site navigable. Ne jamais inverser (voir theme.css §18.4).
+       Recopié à l'identique des 4 rubriques.
+       ============================================================ -->
+  <script>
+  (function () {
+    "use strict";
+
+    var head  = document.getElementById("ek-header");
+    var btn   = document.getElementById("ek-burger");
+    var panel = document.getElementById("ek-menu");
+    if (!head || !btn || !panel) return;      /* markup incomplet : on n'y touche pas */
+
+    /* Un seul endroit écrit l'état : l'attribut du panneau et celui du bouton
+       ne peuvent pas se désynchroniser. */
+    function setOpen(on) {
+      head.setAttribute("data-ek-menu", on ? "open" : "closed");
+      btn.setAttribute("aria-expanded", on ? "true" : "false");
+      btn.setAttribute("aria-label", on ? "Fermer le menu" : "Ouvrir le menu");
+    }
+    function isOpen() { return btn.getAttribute("aria-expanded") === "true"; }
+
+    /* Le script a pris la main. Le CSS n'affiche le bouton a trois traits
+       qu'a partir de cette marque : script bloque = pas de commande morte a
+       l'ecran, le menu restant alors deplie. */
+    head.setAttribute("data-ek-js", "1");
+    setOpen(false);                            /* LE REPLI INITIAL */
+
+    function open() {
+      setOpen(true);
+      /* Le focus entre dans le panneau : au clavier, on est déjà sur la
+         première rubrique et non renvoyé au début de la page. */
+      var first = panel.querySelector("a, button");
+      if (first && typeof first.focus === "function") first.focus();
+    }
+    /* rendre = true quand la fermeture vient de l'utilisateur (bouton, Échap) :
+       le focus revient alors sur le bouton, jamais dans le vide. */
+    function close(rendre) {
+      /* Si le focus est DANS le panneau, il faut l'en sortir avant de masquer :
+         sinon il reste pose sur un element sans boite de rendu, l'anneau de
+         focus disparait et la tabulation suivante repart du debut du document. */
+      var dedans = panel.contains(document.activeElement);
+      setOpen(false);
+      if ((rendre || dedans) && typeof btn.focus === "function") btn.focus();
+    }
+
+    /* Un vrai <button> : Entrée et Espace déclenchent « click » nativement,
+       l'ouverture comme la fermeture se font donc au clavier sans un octet
+       de code supplémentaire. */
+    btn.addEventListener("click", function () {
+      if (isOpen()) close(true); else open();
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (!isOpen()) return;
+      if (ev.key === "Escape" || ev.key === "Esc") { ev.preventDefault(); close(true); }
+    });
+
+    /* Clic hors du panneau. Le bouton est exclu : son propre gestionnaire a
+       déjà tranché, refermer ici rouvrirait aussitôt. */
+    document.addEventListener("click", function (ev) {
+      if (!isOpen()) return;
+      var cible = ev.target;
+      if (btn === cible || btn.contains(cible) || panel.contains(cible)) return;
+      close(false);
+    });
+
+    /* Au-dessus du point de rupture la barre reprend sa forme normale et le
+       bouton disparaît : on remet l'état à plat pour qu'un retour au mobile
+       ne retrouve pas un panneau resté ouvert. */
+    if (typeof window.matchMedia === "function") {
+      var mq = window.matchMedia("(min-width: 901px)");
+      var sync = function (e) { if (e.matches && isOpen()) setOpen(false); };
+      if (typeof mq.addEventListener === "function") mq.addEventListener("change", sync);
+      else if (typeof mq.addListener === "function") mq.addListener(sync);
+    }
+  })();
+  </script>
+
+  <!-- Contenu principal. Cible du lien d'evitement + point de repere
+       « principal » pour les lecteurs d'ecran. -->
+  <main id="contenu">
+
+  <!-- ===================== HERO DE PAGE ===================== -->
+  <section class="rub-hero">
+    <div class="ek-wrap">
+      <span class="rub-eyebrow">Vie privée</span>
+      <h1 class="rub-title">Ce que ce site dépose sur votre appareil</h1>
+      <p class="rub-lede">Cette page dit exactement ce qui est stocké, ce qui est envoyé ailleurs, et ce qui ne l'est pas. Elle décrit ce site-ci, pas un modèle recopié : si vous y lisez qu'il n'y a aucune mesure d'audience, c'est qu'il n'y en a effectivement aucune.</p>
+      <p class="rub-lede">Un seul élément appelle un service extérieur : la police d'écriture, chargée depuis les serveurs de Google. C'est le seul objet du bandeau de consentement, et il se refuse.</p>
+    </div>
+  </section>
+
+  <!-- ============ BANDE BLANCHE : l'essentiel en trois phrases ============ -->
+  <section class="band-white" aria-labelledby="resume-titre">
+    <div class="ek-wrap">
+      <div class="band-head">
+        <span class="eyebrow">En résumé</span>
+        <h2 id="resume-titre">Trois phrases avant les détails</h2>
+      </div>
+
+      <div class="prose">
+        <ul>
+          <li><strong>Aucun cookie n'est posé par ce site.</strong> Ni cookie de session, ni cookie publicitaire, ni cookie tiers. Le mot « cookies » figure dans le titre de cette page parce que c'est celui que tout le monde cherche ; techniquement, ce qui est employé ici est le stockage local du navigateur.</li>
+          <li><strong>Aucune mesure d'audience, aucun traceur.</strong> Il n'y a sur ce site ni Google Analytics, ni Tag Manager, ni Matomo, ni pixel Meta, ni aucun outil équivalent. Votre navigation n'est ni comptée, ni recoupée, ni revendue.</li>
+          <li><strong>Un seul appel extérieur : la police d'écriture.</strong> Elle est demandée aux serveurs de Google, qui reçoivent à cette occasion votre adresse IP. Vous pouvez le refuser d'un clic : le site bascule alors sur une police de votre appareil. Nous expliquons plus bas, sans rien enjoliver, ce que ce refus ne bloque pas encore.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BANDE CRÈME : le détail de ce qui est déposé ============ -->
+  <section class="ek-band-cream" aria-labelledby="depots-titre">
+    <div class="band-head">
+      <span class="eyebrow">Le détail</span>
+      <h2 id="depots-titre">Ce qui est réellement stocké</h2>
+      <p>Deux catégories seulement, et elles n'ont ni le même statut ni la même durée. La première ne se refuse pas — sans elle, il n'y aurait pas d'espace client. La seconde est votre choix, et rien ne dépend de lui.</p>
+    </div>
+
+    <div class="depots">
+      <div class="depot">
+        <span class="ico" data-icon="lock" data-icon-size="26"></span>
+        <h3>Strictement nécessaire au service</h3>
+        <p>Quand vous vous connectez à votre espace client, votre navigateur conserve votre jeton de session et les informations de votre profil affichées à l'écran. Un compteur enregistre aussi les tentatives de connexion ratées, afin de bloquer temporairement l'accès après plusieurs échecs.</p>
+        <p>Clés employées : <code>ek_client_token</code>, <code>ek_client_user</code>, <code>ek_client_login_bloque_jusqua</code>, et leurs équivalents <code>ek_admin_*</code> côté administration. Elles ne sont écrites que dans l'espace client et l'administration — <strong>jamais sur les pages publiques que vous consultez ici</strong>.</p>
+        <p>Sans elles, il faudrait retaper son mot de passe à chaque page et la protection contre les tentatives de connexion en série ne fonctionnerait plus. La loi les range parmi les traitements nécessaires au service que vous demandez : elles ne font donc pas l'objet d'un consentement.</p>
+        <span class="duree"><b>Durée :</b> jusqu'à votre déconnexion, ou jusqu'à ce que vous effaciez les données de site de votre navigateur. Le blocage après échecs, lui, expire tout seul.</span>
+      </div>
+
+      <div class="depot">
+        <span class="ico" data-icon="settings" data-icon-size="26"></span>
+        <h3>Votre choix sur cette page</h3>
+        <p>Quand vous répondez au bandeau, votre réponse est enregistrée dans le stockage local sous la clé <code>ek_consentement_cookies</code>, avec la date et le numéro de version de la présente politique.</p>
+        <p>La date et la version servent à une seule chose : si ce texte change parce que ce que dépose le site a changé, votre ancienne réponse cesse d'être valable et la question vous est reposée. Un accord donné sur un autre texte ne vaut pas accord sur celui-ci.</p>
+        <p>Cet enregistrement reste sur votre appareil. Il n'est envoyé à aucun serveur, pas même au nôtre.</p>
+        <span class="duree"><b>Durée :</b> jusqu'à ce que vous changiez d'avis, que cette politique change de version, ou que vous effaciez les données de site de votre navigateur.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BANDE BLANCHE : le tiers ============ -->
+  <section class="band-white" aria-labelledby="tiers-titre">
+    <div class="ek-wrap">
+      <div class="band-head">
+        <span class="eyebrow">Le seul tiers concerné</span>
+        <h2 id="tiers-titre">La police d'écriture, chargée chez Google</h2>
+      </div>
+
+      <div class="prose">
+        <p>Ce site est écrit en <strong>Montserrat</strong>. Cette police n'est pas hébergée sur nos serveurs : la feuille de style du site la demande à <strong>fonts.googleapis.com</strong>, et les fichiers de caractères eux-mêmes viennent de <strong>fonts.gstatic.com</strong>. Ces deux domaines appartiennent à Google.</p>
+        <p>Concrètement, votre navigateur ouvre une connexion vers Google au moment d'afficher la page. Google reçoit alors, comme n'importe quel serveur contacté : <strong>votre adresse IP</strong>, l'identification de votre navigateur et de votre système, et l'adresse de la page depuis laquelle la demande part. Aucune donnée de votre compte, aucun montant, aucun mouvement bancaire n'est transmis — mais une adresse IP est une donnée personnelle, et c'est pour cela que la question vous est posée.</p>
+
+        <h3>Ce qui se passe si vous refusez</h3>
+        <p>Dès que vous cliquez sur « Refuser », et sur chaque page publique que vous ouvrez ensuite :</p>
+        <ul>
+          <li>la feuille de style venue de Google est désactivée dans votre navigateur ;</li>
+          <li>le site bascule sur une police déjà installée sur votre appareil — plus une seule lettre des pages publiques n'est dessinée par Google ;</li>
+          <li>votre refus est rejoué automatiquement, sans avoir à le redonner.</li>
+        </ul>
+        <p>Le site reste entièrement fonctionnel : les couleurs, la mise en page et les formulaires sont identiques. Seul le dessin des lettres change. À ce jour, votre espace client et l'administration ne rejouent pas encore ce choix : la police y est toujours chargée depuis Google.</p>
+
+        <h3>La limite de ce refus — nous préférons l'écrire</h3>
+        <p>Nous devons être précis, parce que la différence compte pour votre vie privée. Le refus agit sur ce qui est <strong>affiché</strong>, pas sur ce qui est <strong>demandé au réseau</strong>.</p>
+        <p>La police est réclamée par la feuille de style principale du site, dès la première ligne. Votre navigateur envoie donc la demande à Google <strong>avant même d'avoir pu lire votre choix</strong> — c'est une contrainte de l'ordre dans lequel un navigateur charge une page, qu'aucun script ne peut devancer. Mesuré sur cette page même : la demande part environ 5 millisecondes avant que le code qui gère votre consentement n'ait le droit de s'exécuter.</p>
+        <p>Conséquence, dite sans détour : <strong>même après un refus, votre adresse IP est transmise une fois par page chargée.</strong> Ce que le refus supprime, c'est l'usage de la police et la désactivation de la feuille de style ; ce qu'il ne supprime pas, à ce jour, c'est cette requête initiale.</p>
+        <p>Le correctif est identifié et tient en une ligne : retirer l'appel à la police de la feuille de style principale, pour que ce soit le consentement — et lui seul — qui déclenche son chargement. Le code de ce site est déjà prêt à fonctionner ainsi. Tant que ce n'est pas fait, cette page vous décrit la situation réelle plutôt que la situation souhaitable. Si vous voulez un blocage total dès maintenant, bloquez <strong>fonts.googleapis.com</strong> et <strong>fonts.gstatic.com</strong> dans votre navigateur ou votre extension de filtrage : le site s'affichera exactement comme après un refus.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BANDE CRÈME : revenir sur son choix ============ -->
+  <section class="ek-band-cream" id="votre-choix" aria-labelledby="choix-titre">
+    <div class="band-head">
+      <span class="eyebrow">À tout moment</span>
+      <h2 id="choix-titre">Revenir sur votre choix</h2>
+      <p>Retirer votre accord doit être aussi simple que de le donner. Les deux boutons ci-dessous ont donc la même taille et le même format, et prennent effet immédiatement, sans validation supplémentaire.</p>
+    </div>
+
+    <!-- Le panneau est dévoilé par /shared/cookies.js, qui lui retire son
+         attribut `hidden` et câble les boutons. Sans JavaScript il reste
+         masqué : plutôt aucun bouton qu'un bouton mort. -->
+    <div class="choix-box" data-ek-cookies-panneau hidden>
+      <p class="choix-etat">Votre choix actuel : <b data-ek-cookies-etat>aucun choix enregistré pour l'instant</b>.</p>
+      <!-- Les deux décisions, à égalité stricte : même taille, même format,
+           même rang. Rien ne doit rendre le refus plus long à trouver que
+           l'acceptation. -->
+      <div class="choix-actions">
+        <button type="button" class="btn" data-ek-cookies-action="accepter">Tout accepter</button>
+        <button type="button" class="btn refus" data-ek-cookies-action="refuser">Refuser</button>
+      </div>
+      <!-- Rang secondaire : ces deux boutons ne décident rien, ils ouvrent
+           ou remettent à zéro. « Oublier mon choix » est masqué par
+           cookies.js tant qu'il n'y a rien à oublier. -->
+      <div class="choix-actions choix-actions-sec">
+        <button type="button" class="btn secondary" data-ek-cookies-action="rouvrir">Revoir le bandeau</button>
+        <button type="button" class="btn secondary" data-ek-cookies-action="oublier" hidden>Oublier mon choix</button>
+      </div>
+      <p class="choix-note">« Revoir le bandeau » réaffiche la demande de consentement en bas de l'écran. « Oublier mon choix » efface l'enregistrement de votre navigateur et vous repose la question, exactement comme lors d'une première visite.</p>
+    </div>
+
+    <!-- Repli sans JavaScript : masqué dès que le module s'exécute. -->
+    <div class="choix-box" data-ek-cookies-sansjs>
+      <p class="choix-etat">Le réglage de votre choix demande JavaScript, qui semble désactivé sur votre navigateur.</p>
+      <p class="choix-note">Ce n'est pas gênant : sans JavaScript, aucune préférence n'est enregistrée et vous pouvez lire ce site normalement. Pour empêcher le chargement de la police depuis Google, bloquez les domaines <b>fonts.googleapis.com</b> et <b>fonts.gstatic.com</b> dans votre navigateur ou votre extension de filtrage. Pour effacer ce qui aurait été enregistré lors d'une visite précédente, videz les données de site d'EKBANKING depuis les réglages de votre navigateur.</p>
+    </div>
+
+    <p class="also">Voir aussi : <a href="/quotidien.html">Gérer mon quotidien</a> · <a href="/epargne.html">Épargner</a> · <a href="/emprunter.html">Emprunter</a> · <a href="/assurer.html">Assurer</a></p>
+  </section>
+
+  <!-- ============ BANDE BLANCHE : mention légale ============ -->
+  <section class="band-white" aria-labelledby="mention-titre">
+    <div class="ek-wrap">
+      <div class="band-head">
+        <span class="eyebrow">Pour être complet</span>
+        <h2 id="mention-titre">Ce que nous sommes</h2>
+      </div>
+
+      <div class="notice">
+        <strong>Mention importante.</strong>
+        EKBANKING est une plateforme de gestion de comptes à validation manuelle,
+        <strong>sans licence bancaire</strong> et <strong>sans connexion aux réseaux bancaires réels</strong>.
+        Aucun virement n'est exécuté automatiquement : chaque opération est lue et validée à la main
+        par un administrateur. La plateforme <strong>n'attribue aucun code SWIFT/BIC</strong> et
+        <strong>n'accorde aucun prêt</strong>. Aucun élément de cette page ne constitue une offre
+        bancaire ou un engagement de quelque nature que ce soit.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       PIED DE PAGE COMMUN AUX PAGES DE LA VITRINE
+       Écrit EN DUR. site-config.js n'y pose que la marque et les
+       coordonnées : les 3 lignes de contact arrivent masquées et ne
+       sont révélées que si l'administrateur les a renseignées.
+       ============================================================ -->
+  </main>
+
+  <footer>
+    <div class="foot-inner">
+      <div class="foot-about">
+        <!-- LE MÊME LOGO QUE L'EN-TÊTE, et pas un autre : markup strictement
+             identique à celui de <a class="brand"> ci-dessus. Les deux suivent
+             donc le logo configuré par l'administrateur et ne peuvent pas
+             diverger. Sans logo configuré, site-config.js masque l'image et le
+             nom textuel reste seul (theme.css §18.2). -->
+        <a href="/" class="foot-brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+        <div class="foot-text" id="footer-text" data-ek="footer-text">Plateforme de gestion de comptes à validation manuelle.</div>
+        <ul class="foot-contact">
+          <li><a data-ek="contact-email" href="#" style="display:none"></a></li>
+          <li><a data-ek="contact-phone" href="#" style="display:none"></a></li>
+          <li><span data-ek="contact-address" style="display:none"></span></li>
+        </ul>
+        <p class="foot-note">Vous pouvez aussi nous écrire depuis votre espace client : chaque message y est suivi par un conseiller.</p>
+        <!-- Le lien « Cookies » pointe sur la page courante : il est conservé
+             pour que le pied de page reste identique aux 5 autres pages. -->
+        <div class="foot-legal">© 2026 <span data-ek="brand-full">EKBANKING</span> · <a href="/politique-cookies.html">Cookies</a></div>
+      </div>
+
+      <nav class="foot-col" aria-label="Rubriques du site">
+        <h2 class="foot-title">Nos rubriques</h2>
+        <div class="foot-links">
+          <a href="/quotidien.html">Gérer mon quotidien</a>
+          <a href="/epargne.html">Épargner</a>
+          <a href="/emprunter.html">Emprunter</a>
+          <a href="/assurer.html">Assurer</a>
+        </div>
+      </nav>
+
+      <nav class="foot-col" aria-label="Accès aux espaces">
+        <h2 class="foot-title">Accès</h2>
+        <div class="foot-links">
+          <a href="/app/login.html">Espace client</a>
+          <a href="/app/register.html">Ouvrir un compte</a>
+          <a href="/admin/login.html">Administration</a>
+        </div>
+      </nav>
+    </div>
+  </footer>
+
+</body>
+</html>

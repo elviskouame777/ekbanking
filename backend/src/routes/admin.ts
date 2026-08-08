@@ -3,7 +3,14 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma, SECRETS_CLIENT } from "../lib/prisma.js";
 import { requireAdmin, hashPassword, verifyPassword } from "../lib/auth.js";
-import { generateAccountNumber, generateCardNumber, generateCvv } from "../lib/identifiers.js";
+import {
+  generateAccountNumber,
+  generateCardNumber,
+  generateCustomerNumber,
+  generateCvv,
+  formatCustomerNumber,
+  normalizeCustomerNumber,
+} from "../lib/identifiers.js";
 import { applyManualAdjustment, updateLedgerEntry, deleteLedgerEntry } from "../lib/ledger.js";
 import { logAdminAction } from "../lib/audit.js";
 import { encryptSecret, decryptSecret, groupPan } from "../lib/crypto.js";
@@ -18,7 +25,16 @@ import {
   montantLisible,
   compteMasque,
 } from "../lib/telegram.js";
+import { notifierParEmail, baseUrlPublique } from "../lib/mailer.js";
 import { CURRENCY_CODES } from "./adminSite.js";
+
+/**
+ * Lien vers l'espace client, repris dans tous les e-mails de la banque.
+ * Fabriqué à l'appel : PUBLIC_BASE_URL peut changer sans redémarrage.
+ */
+function lienEspaceClient(): string {
+  return `${baseUrlPublique()}/app/login.html`;
+}
 
 /**
  * Notification d'ouverture de compte (point 6 du cahier des charges).
@@ -199,14 +215,35 @@ export async function adminRoutes(app: FastifyInstance) {
   });
 
   // ── Clients ────────────────────────────────────────────
+  /**
+   * Liste des clients. `customerNumber` sort déjà (il n'est pas un secret, donc
+   * pas dans SECRETS_CLIENT) ; on y joint sa forme lisible, celle qu'un conseiller
+   * dicte au téléphone à un client qui a perdu son identifiant de connexion.
+   *
+   * `numero` (optionnel) : recherche par numéro client, espaces et tirets tolérés.
+   * C'est la requête d'un conseiller qui a le client au bout du fil.
+   */
   app.get("/api/admin/users", async (request) => {
-    const { status } = request.query as { status?: string };
-    return prisma.user.findMany({
-      where: status ? { status: status as never } : undefined,
+    const { status, numero } = request.query as { status?: string; numero?: string };
+
+    const customerNumber = normalizeCustomerNumber(numero);
+    // Numéro fourni mais illisible : on rend une liste vide plutôt que la banque
+    // entière — un filtre qui ne filtre pas est pire qu'un résultat vide.
+    if (typeof numero === "string" && numero.trim() !== "" && !customerNumber) return [];
+
+    const users = await prisma.user.findMany({
+      where: {
+        ...(status ? { status: status as never } : {}),
+        ...(customerNumber ? { customerNumber } : {}),
+      },
       omit: SECRETS_CLIENT,
       include: { accounts: true },
       orderBy: { createdAt: "desc" },
     });
+    return users.map((user) => ({
+      ...user,
+      customerNumberFormate: formatCustomerNumber(user.customerNumber),
+    }));
   });
 
   app.get("/api/admin/users/:id", async (request, reply) => {
@@ -232,66 +269,25 @@ export async function adminRoutes(app: FastifyInstance) {
       },
     });
     if (!user) return reply.code(404).send({ error: "Client introuvable" });
-    return user;
+    // Fiche client : le numéro de connexion, brut et formaté. C'est ici que le
+    // conseiller le relit pour le redonner à un client qui l'a égaré.
+    return { ...user, customerNumberFormate: formatCustomerNumber(user.customerNumber) };
   });
 
   /**
-   * RÉARMEMENT DE LA DOUBLE AUTHENTIFICATION — la seule issue d'un client
-   * enfermé dehors.
+   * RÉARMEMENT DE LA DOUBLE AUTHENTIFICATION — il vit désormais dans
+   * routes/adminSecurity.ts, sous /api/admin/users/:id/security/2fa/reset.
    *
-   * La désactivation depuis l'espace client exige un code valide : un titulaire
-   * qui a perdu à la fois son téléphone ET ses codes de secours ne peut donc
-   * plus rien faire, puisqu'il ne peut même plus se connecter pour désactiver.
-   * Sans cette route, seul un UPDATE SQL manuel en production le débloquerait.
-   *
-   * Ce que l'on remet à zéro : le secret, la date d'activation, les codes de
-   * secours. Rien d'autre — ni le mot de passe, ni le code PIN, ni la session.
-   * L'action est journalisée (logAdminAction) et NOTIFIÉE au client : un
-   * réarmement retire une protection, il ne doit jamais passer inaperçu.
+   * L'ancienne route qui se trouvait ici a été RETIRÉE : elle était strictement
+   * plus faible que celle qui l'a remplacée. Elle n'exigeait aucun motif écrit,
+   * n'incrémentait pas tokenVersion — les sessions ouvertes survivaient au
+   * réarmement, y compris celle de l'intrus qui motive précisément l'appel du
+   * client —, écrivait la même action « CLIENT_2FA_RESET » sans meta (donc
+   * indiscernable d'un réarmement motivé lors d'un contrôle), n'était visée par
+   * aucune règle de lib/authRateLimit.ts, et annonçait au client un compte
+   * « joignable au seul mot de passe » devenu FAUX depuis que le second facteur
+   * est obligatoire (le titulaire repasse par l'enrôlement forcé).
    */
-  app.post("/api/admin/users/:id/2fa/reset", async (request, reply) => {
-    const { id } = request.params as { id: string };
-    const user = await prisma.user.findUnique({
-      where: { id },
-      select: { id: true, email: true, totpEnabledAt: true, totpSecretEncrypted: true },
-    });
-    if (!user) return reply.code(404).send({ error: "Client introuvable" });
-
-    if (user.totpEnabledAt === null && user.totpSecretEncrypted === null) {
-      return reply
-        .code(409)
-        .send({ error: "La double authentification n'est ni active ni en cours d'enrôlement sur ce compte." });
-    }
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { totpSecretEncrypted: null, totpEnabledAt: null, totpBackupCodesHashed: null },
-    });
-    await logAdminAction(request.auth!.sub, "CLIENT_2FA_RESET", "User", user.id);
-    notifierTelegram("securite", "Double authentification réinitialisée", async () => [
-      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
-      { label: "Client", valeur: user.email },
-      "Le compte se reconnecte désormais avec le seul mot de passe.",
-    ]);
-
-    await notify(
-      user.id,
-      "SECURITY",
-      "Double authentification réinitialisée",
-      "Un administrateur vient de retirer la double authentification de votre compte, à votre " +
-        "demande, pour vous permettre de vous reconnecter. Votre espace ne demande plus de code " +
-        "à usage unique. Réactivez-la depuis votre profil dès que possible. Si vous n'êtes pas à " +
-        "l'origine de cette demande, contactez immédiatement votre conseiller.",
-      "/app/profile.html"
-    );
-
-    return reply.send({
-      ok: true,
-      message:
-        "Double authentification réinitialisée. Le client peut de nouveau se connecter avec son " +
-        "seul mot de passe, et réactiver l'option depuis son profil.",
-    });
-  });
 
   app.post("/api/admin/users/:id/approve", async (request, reply) => {
     const { id } = request.params as { id: string };
@@ -315,10 +311,24 @@ export async function adminRoutes(app: FastifyInstance) {
       request.log.warn({ err }, "Génération d'IBAN impossible à l'approbation du client");
     }
 
+    /**
+     * FILET : un dossier sans numéro client ne peut PLUS se connecter du tout.
+     * L'inscription en attribue un, et la migration en a donné un à toute
+     * l'ancienne clientèle — mais une ligne créée autrement (import, correction
+     * SQL) passerait à travers. On l'attribue donc ici plutôt que d'ouvrir un
+     * compte auquel son titulaire ne pourra jamais accéder.
+     */
+    const customerNumber = user.customerNumber ?? (await generateCustomerNumber());
+
     const [, account] = await prisma.$transaction([
       prisma.user.update({
         where: { id },
-        data: { status: "ACTIVE", decidedAt: new Date(), decidedById: request.auth!.sub },
+        data: {
+          status: "ACTIVE",
+          customerNumber,
+          decidedAt: new Date(),
+          decidedById: request.auth!.sub,
+        },
       }),
       prisma.account.create({
         data: {
@@ -342,11 +352,30 @@ export async function adminRoutes(app: FastifyInstance) {
     // perdu ne doit pas annuler une approbation déjà écrite en base.
     await notifyAccountCreated(id, account.accountNumber, account.iban, account.currency);
 
+    /**
+     * Courrier au CLIENT. Comme notifierTelegram juste en dessous, il n'est PAS
+     * attendu : l'approbation est déjà écrite en base, rien de ce qui se passe
+     * ici ne peut la remettre en cause ni retenir la réponse HTTP.
+     * Les clés passées sont exactement celles du catalogue (lib/mailer.ts) :
+     * une clé qui ne correspondrait pas serait remplacée par du VIDE dans le
+     * message — le client lirait « IBAN : » suivi de rien.
+     */
+    notifierParEmail("compte_ouvert", user.email, {
+      prenom: user.firstName,
+      numeroCompte: account.accountNumber,
+      // Le client reçoit son IBAN en entier : c'est SON IBAN, et il en a besoin.
+      iban: account.iban ? formatIban(account.iban) : "à attribuer",
+      devise: account.currency,
+      lienEspace: lienEspaceClient(),
+    });
+
     // Alerte à l'exploitant. L'IBAN n'est jamais transmis en entier.
     notifierTelegram("compte_ouvert", "Client approuvé, compte ouvert", async () => [
       { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
       { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
       { label: "Email", valeur: user.email },
+      // Identifiant de connexion : c'est celui que le conseiller redonne au client.
+      { label: "Numéro client", valeur: formatCustomerNumber(customerNumber) ?? customerNumber },
       { label: "Numéro de compte", valeur: compteMasque(account.accountNumber) },
       { label: "Devise", valeur: account.currency },
       { label: "IBAN", valeur: ibanMasque(account.iban) ?? "à attribuer" },
@@ -739,6 +768,15 @@ export async function adminRoutes(app: FastifyInstance) {
       },
     });
     await logAdminAction(request.auth!.sub, "APPROVE_CARD", "Card", id);
+
+    // ⚠️ Courrier au titulaire : ni le numéro complet ni le CVV n'y figurent —
+    // le modèle renvoie vers l'espace client pour les consulter. Non attendu.
+    notifierParEmail("carte_activee", card.account.user.email, {
+      prenom: card.account.user.firstName,
+      typeCarte: "virtuelle",
+      derniersChiffres: cardNumber.slice(-4),
+      lienEspace: lienEspaceClient(),
+    });
 
     // ⚠️ Ni le numéro complet ni le CVV ne partent sur Telegram : la carte n'est
     // identifiée que par ses quatre derniers chiffres.

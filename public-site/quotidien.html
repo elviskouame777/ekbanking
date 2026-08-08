@@ -1,0 +1,863 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gérer mon quotidien — EKBANKING</title>
+<meta name="description" content="Compte courant, IBAN, virements internes et externes validés en quatre étapes par un administrateur, bénéficiaires, cartes virtuelles, relevés et attestations d'IBAN en PDF." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="icon" href="/shared/img/logo.svg" />
+
+<!-- ORDRE DE CHARGEMENT COMMUN AUX 5 PAGES DE LA VITRINE :
+     1. /shared/theme.css   design system + socle vitrine (§18)
+     2. <style> local        ce qui n'appartient qu'à CETTE page
+     3. /shared/site-config.js  marque, coordonnées, mentions (contrat data-ek)
+     4. /shared/icons.js        pictogrammes (data-icon) -->
+<link rel="stylesheet" href="/shared/theme.css" />
+<style>
+  /* --------------------------------------------------------------------
+     Styles PROPRES À LA PAGE « GÉRER MON QUOTIDIEN ».
+     L'en-tête, le pied de page, .ek-wrap et les cartes de rubrique
+     (.ek-rubrique) sont partagés par les 5 pages : ils vivent dans
+     /shared/theme.css §18 et ne sont PAS redéfinis ici.
+     Aucune couleur en dur : uniquement des var(--ek-...).
+     -------------------------------------------------------------------- */
+
+  /* ==================================================================
+     HERO DE RUBRIQUE — bande verte pleine largeur, texte aligné à gauche
+     ================================================================== */
+  .rub-hero {
+    background: var(--ek-green);
+    border-bottom: 1px solid var(--ek-green-press);
+    padding: clamp(48px, 9vh, 96px) 0 clamp(44px, 8vh, 84px);
+  }
+  .rub-hero-text { max-width: 42rem; }
+
+  .rub-eyebrow {
+    display: block;
+    margin-bottom: var(--ek-sp-3);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-on-green-accent);
+  }
+  .rub-hero h1 {
+    margin: 0 0 var(--ek-sp-4);
+    font-size: clamp(1.85rem, 1.1rem + 3.1vw, 3rem);
+    font-weight: 400;              /* titre grand et léger : signature du modèle */
+    line-height: 1.14;
+    letter-spacing: -0.015em;
+    color: var(--ek-on-green);
+  }
+  .rub-hero p {
+    margin: 0 0 var(--ek-sp-6);
+    max-width: 54ch;
+    color: var(--ek-on-green-muted);
+    font-size: var(--ek-fs-md);
+  }
+  .rub-hero .actions { justify-content: flex-start; gap: var(--ek-sp-3); }
+  .rub-hero .btn { padding: 13px 38px; font-size: 0.9375rem; }
+
+  /* Le 2e appel à l'action est posé sur un APLAT VERT : la pilule ajourée
+     de theme.css §5 y serait un contour vert sur fond vert. On la rhabille
+     ici, localement, sans toucher au fichier partagé. */
+  .rub-hero .btn.ghost {
+    background: transparent;
+    border-color: var(--ek-on-green-muted);
+    color: var(--ek-on-green);
+  }
+  .rub-hero .btn.ghost:hover {
+    background: var(--ek-green-hover);
+    border-color: var(--ek-on-green);
+    color: var(--ek-on-green);
+  }
+  .rub-hero .btn.ghost:active { background: var(--ek-green-press); }
+
+  /* Le focus système est vert : invisible sur l'aplat vert. */
+  .rub-hero :focus-visible { outline: 3px solid var(--ek-gold); outline-offset: 3px; }
+
+  /* ==================================================================
+     BANDES ET TITRES DE SECTION
+     ================================================================== */
+  .rub-white { padding: clamp(48px, 8vh, 84px) 0; }
+  /* La mention légale reprend le gabarit .notice de theme.css (aplat crème,
+     liseré or) mais s'aligne à gauche sur le reste de la bande. */
+  .rub-white .notice { margin-left: 0; }
+
+  .band-head { max-width: 640px; margin: 0 0 var(--ek-sp-6); }
+  .band-head .eyebrow {
+    display: block;
+    margin-bottom: var(--ek-sp-2);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-mint-ink);
+  }
+  /* Sur fond crème, --ek-mint-ink retombe sous le seuil AA pour un 11px/600 :
+     on passe au vert forêt UNIQUEMENT sur les bandes crème. */
+  .ek-band-cream .band-head .eyebrow,
+  .features .band-head .eyebrow { color: var(--ek-green); }
+  .band-head h2 { margin: 0 0 var(--ek-sp-3); }
+  .band-head p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-md); }
+  .features > .band-head { grid-column: 1 / -1; }
+
+  /* ==================================================================
+     GRILLE DE CARTES DE CONTENU
+     min() sur la piste : à 320px une piste de 240px ne doit pas imposer
+     sa largeur à la grille — sinon la PAGE défile latéralement.
+     ================================================================== */
+  .rub-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    gap: clamp(20px, 3vw, 28px);
+  }
+  .rub-card {
+    padding: var(--ek-sp-5);
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-card);
+  }
+  .rub-card .rub-card-ico {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    margin-bottom: var(--ek-sp-4);
+    border-radius: var(--ek-r-pill);
+    background: var(--ek-green-soft);
+    color: var(--ek-green);
+  }
+  /* Le pictogramme n'arrive qu'avec icons.js : sans script, la pastille
+     resterait un rond vide. On la retire tant qu'elle n'a rien à montrer. */
+  .rub-card .rub-card-ico:empty { display: none; }
+  .rub-card h3 {
+    margin: 0 0 var(--ek-sp-3);
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ek-green);
+  }
+  .rub-card p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+  .rub-card p + p { margin-top: var(--ek-sp-3); }
+
+  /* ==================================================================
+     PARCOURS DE VALIDATION — les 5 jalons réellement inscrits au dossier
+     ================================================================== */
+  .rub-track {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+    gap: clamp(18px, 2.6vw, 26px);
+    /* C'est un <ol> : sans ce triplet, le retrait de 40px du navigateur
+       pousserait la grille hors de la bande et ferait défiler la PAGE
+       latéralement sous 400px. */
+    margin: 0 0 clamp(28px, 5vh, 44px);
+    padding: 0;
+    list-style: none;
+  }
+  .rub-milestone { padding-top: var(--ek-sp-4); border-top: 3px solid var(--ek-mint); }
+  /* Le tout premier jalon est l'acte du CLIENT, pas une décision de la
+     banque : son filet reste neutre pour que les 4 étapes de validation
+     se lisent d'un bloc. */
+  .rub-milestone.is-yours { border-top-color: var(--ek-line-strong); }
+  .rub-milestone .num {
+    display: flex;
+    align-items: center;
+    gap: var(--ek-sp-2);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-mint-ink);
+  }
+  /* Sur fond crème, --ek-mint-ink ne fait que 4,27:1 pour un 11px/600 : sous
+     le seuil AA. Vert forêt sur crème = 10,35:1. Cette règle DOIT rester au-
+     dessus de .rub-milestone.is-yours .num (même spécificité 0-3-0), sinon
+     elle écraserait le gris volontaire du 1er jalon. */
+  .ek-band-cream .rub-milestone .num { color: var(--ek-green); }
+  .rub-milestone.is-yours .num { color: var(--ek-gray-strong); }
+  .rub-milestone .num [data-icon]:empty { display: none; }
+  .rub-milestone h3 {
+    margin: var(--ek-sp-2) 0 var(--ek-sp-2);
+    font-size: 1.0625rem;
+    color: var(--ek-green);
+  }
+  .rub-milestone p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+
+  /* Encart posé SUR la bande crème : il doit s'en détacher, donc fond blanc. */
+  .rub-aside {
+    padding: var(--ek-sp-5) clamp(20px, 4vw, 28px);
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-left: 3px solid var(--ek-mint);
+    border-radius: var(--ek-r-card);
+  }
+  .rub-aside h3 {
+    margin: 0 0 var(--ek-sp-3);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    color: var(--ek-green);
+  }
+  .rub-aside p { margin: 0; color: var(--ek-ink-soft); font-size: var(--ek-fs-sm); line-height: 1.65; }
+  .rub-aside p + p { margin-top: var(--ek-sp-3); }
+
+  /* ==================================================================
+     LISTE À PUCES MENTHE (points de détail d'une section)
+     ================================================================== */
+  .rub-list { margin: var(--ek-sp-4) 0 0; padding: 0; list-style: none; }
+  .rub-list li {
+    position: relative;
+    padding-left: 22px;
+    margin-bottom: var(--ek-sp-3);
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.6;
+  }
+  .rub-list li:last-child { margin-bottom: 0; }
+  .rub-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.55em;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--ek-r-pill);
+    background: var(--ek-mint);
+  }
+  .rub-list strong { color: var(--ek-ink-soft); font-weight: 600; }
+
+  /* Deux colonnes de texte, qui redeviennent une seule sous 720px. */
+  .rub-duo {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: clamp(24px, 4vw, 44px);
+    align-items: start;
+  }
+  .rub-duo h3 {
+    margin: 0 0 var(--ek-sp-3);
+    font-size: 1.25rem;
+    font-weight: 400;              /* titres légers : signature du modèle */
+    line-height: 1.3;
+    color: var(--ek-green);
+  }
+  .rub-duo p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+
+  /* ==================================================================
+     BLOC DE CONTACT — coordonnées pilotées par l'administration
+     Les 3 lignes partent masquées et ne sont révélées que si elles ont
+     été renseignées : jamais de « Tél. : » vide, jamais de lien mort.
+     Le repli, lui, est écrit en dur et reste vrai dans les deux cas.
+     ================================================================== */
+  .rub-contact-list { margin: 0 0 var(--ek-sp-4); padding: 0; list-style: none; }
+  .rub-contact-list li { margin: 0; }
+  .rub-contact-list a,
+  .rub-contact-list span {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--ek-green);
+    font-size: var(--ek-fs-base);
+    font-weight: 500;
+  }
+  .rub-contact-list span { color: var(--ek-ink-soft); font-weight: 400; }
+  .rub-contact-note {
+    max-width: 60ch;
+    margin: 0 0 var(--ek-sp-6);
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.65;
+  }
+
+  /* Les 2 CTA de clôture doivent rendre EXACTEMENT comme ceux du hero.
+     Sans ces règles, `.actions .btn` (densité des boutons de cellule, dans
+     theme.css) les raboterait à 7px/11px. */
+  .rub-close .actions { justify-content: flex-start; }
+  .rub-close .actions .btn {
+    padding: 13px 38px;
+    font-size: 0.9375rem;
+    letter-spacing: var(--ek-track);
+  }
+  .rub-close .actions .btn.large { padding: 13px 40px; font-size: 1rem; }
+  .rub-close .actions .btn.secondary {
+    background: var(--ek-mint);
+    border-color: var(--ek-mint);
+    color: var(--ek-ink);
+    font-weight: 600;
+  }
+  .rub-close .actions .btn.secondary:hover {
+    background: var(--ek-mint-hover);
+    border-color: var(--ek-mint-hover);
+    color: var(--ek-ink);
+  }
+
+  /* --- Illustration des cartes de rubrique (grille .features) ---------- */
+  .features .feature { padding: 0; overflow: hidden; }
+  .feature-media {
+    margin: 0;
+    background: var(--ek-green-050);
+    border-bottom: 1px solid var(--ek-line);
+  }
+  .feature-media img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    height: auto;
+    object-fit: cover;
+  }
+  .feature-body { padding: var(--ek-sp-5); display: flex; flex-direction: column; flex: 1 1 auto; }
+
+  @media (max-width: 720px) {
+    .rub-white { padding: clamp(36px, 6vh, 60px) 0; }
+    .rub-hero .actions .btn { width: 100%; }
+    .rub-hero p { margin-bottom: var(--ek-sp-5); }
+    .rub-close .actions .btn,
+    .rub-close .actions .btn.large { width: 100%; }
+  }
+
+  /* --- Cibles tactiles : 44 × 44 px minimum ---------------------------
+     Sur pointeur grossier ET sur petit écran, pour que la règle soit
+     vérifiable en redimensionnant simplement la fenêtre. */
+  @media (pointer: coarse), (max-width: 900px) {
+    .rub-hero .actions .btn,
+    .rub-close .actions .btn { min-height: 44px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    /* Cette page ne porte aucun automatisme ; on neutralise malgré tout les
+       micro-mouvements hérités (pilules, cartes de rubrique). */
+    .btn:active { transform: none; }
+  }
+</style>
+<!-- Couche de configuration partagée : marque, coordonnées, mentions légales.
+     Tolérante aux pannes — si /api/site-config tombe, le HTML en dur fait foi. -->
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js" defer></script>
+</head>
+<body>
+
+  <!-- Lien d'evitement (WCAG 2.4.1). Ecrit en dur : premier element
+       tabulable de la page, il fonctionne sans JavaScript. -->
+  <a class="ek-skip" href="#contenu">Aller au contenu</a>
+
+  <!-- ============================================================
+       EN-TÊTE COMMUN AUX 5 PAGES DE LA VITRINE
+       Écrit EN DUR : sans JavaScript, il reste entier et navigable.
+       Rubrique courante : « Gérer mon quotidien ».
+       ============================================================ -->
+  <header id="ek-header" data-ek-menu="open">
+    <!-- LE BOUTON À TROIS TRAITS. Premier enfant de l'en-tête : il est donc à
+         GAUCHE de l'écran, avant la marque, et premier dans l'ordre de
+         tabulation. Il ne s'affiche que sous 900px (theme.css §18.4).
+         aria-expanded="true" décrit l'état RÉEL du panneau tel qu'il est écrit
+         ici — ouvert. Le script ci-dessous le referme et corrige l'attribut
+         dans le même mouvement : l'annonce ne ment jamais. -->
+    <button type="button" class="ek-burger" id="ek-burger"
+            aria-controls="ek-menu" aria-expanded="true" aria-label="Ouvrir le menu">
+      <svg class="ek-burger-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <svg class="ek-burger-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+    </button>
+
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+
+    <div class="head-right" id="ek-menu">
+      <nav class="nav site-nav" aria-label="Rubriques du site">
+        <a href="/quotidien.html" class="active" aria-current="page">Gérer mon quotidien</a>
+        <a href="/epargne.html">Épargner</a>
+        <a href="/emprunter.html">Emprunter</a>
+        <a href="/assurer.html">Assurer</a>
+      </nav>
+      <div class="head-cta">
+        <a href="/app/register.html" class="btn">Devenir client</a>
+        <a href="/app/login.html" class="btn secondary">Accéder à mon compte</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============================================================
+       REPLI DU MENU — script posé JUSTE APRÈS l'en-tête.
+       Il s'exécute pendant l'analyse du document, dès que le bouton et le
+       panneau existent : le menu est donc déjà replié au premier affichage,
+       sans clignotement, et sans attendre le moindre fichier externe.
+       SENS DE LA MÉCANIQUE : le HTML livre le panneau OUVERT, le script le
+       REFERME. Script bloqué, en erreur ou jamais chargé = menu déplié, donc
+       site navigable. Ne jamais inverser (voir theme.css §18.4).
+       ============================================================ -->
+  <script>
+  (function () {
+    "use strict";
+
+    var head  = document.getElementById("ek-header");
+    var btn   = document.getElementById("ek-burger");
+    var panel = document.getElementById("ek-menu");
+    if (!head || !btn || !panel) return;      /* markup incomplet : on n'y touche pas */
+
+    /* Un seul endroit écrit l'état : l'attribut du panneau et celui du bouton
+       ne peuvent pas se désynchroniser. */
+    function setOpen(on) {
+      head.setAttribute("data-ek-menu", on ? "open" : "closed");
+      btn.setAttribute("aria-expanded", on ? "true" : "false");
+      btn.setAttribute("aria-label", on ? "Fermer le menu" : "Ouvrir le menu");
+    }
+    function isOpen() { return btn.getAttribute("aria-expanded") === "true"; }
+
+    /* Le script a pris la main. Le CSS n'affiche le bouton a trois traits
+       qu'a partir de cette marque : script bloque = pas de commande morte a
+       l'ecran, le menu restant alors deplie. */
+    head.setAttribute("data-ek-js", "1");
+    setOpen(false);                            /* LE REPLI INITIAL */
+
+    function open() {
+      setOpen(true);
+      /* Le focus entre dans le panneau : au clavier, on est déjà sur la
+         première rubrique et non renvoyé au début de la page. */
+      var first = panel.querySelector("a, button");
+      if (first && typeof first.focus === "function") first.focus();
+    }
+    /* rendre = true quand la fermeture vient de l'utilisateur (bouton, Échap) :
+       le focus revient alors sur le bouton, jamais dans le vide. */
+    function close(rendre) {
+      /* Si le focus est DANS le panneau, il faut l'en sortir avant de masquer :
+         sinon il reste pose sur un element sans boite de rendu, l'anneau de
+         focus disparait et la tabulation suivante repart du debut du document. */
+      var dedans = panel.contains(document.activeElement);
+      setOpen(false);
+      if ((rendre || dedans) && typeof btn.focus === "function") btn.focus();
+    }
+
+    /* Un vrai <button> : Entrée et Espace déclenchent « click » nativement,
+       l'ouverture comme la fermeture se font donc au clavier sans un octet
+       de code supplémentaire. */
+    btn.addEventListener("click", function () {
+      if (isOpen()) close(true); else open();
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (!isOpen()) return;
+      if (ev.key === "Escape" || ev.key === "Esc") { ev.preventDefault(); close(true); }
+    });
+
+    /* Clic hors du panneau. Le bouton est exclu : son propre gestionnaire a
+       déjà tranché, refermer ici rouvrirait aussitôt. */
+    document.addEventListener("click", function (ev) {
+      if (!isOpen()) return;
+      var cible = ev.target;
+      if (btn === cible || btn.contains(cible) || panel.contains(cible)) return;
+      close(false);
+    });
+
+    /* Au-dessus du point de rupture la barre reprend sa forme normale et le
+       bouton disparaît : on remet l'état à plat pour qu'un retour au mobile
+       ne retrouve pas un panneau resté ouvert. */
+    if (typeof window.matchMedia === "function") {
+      var mq = window.matchMedia("(min-width: 901px)");
+      var sync = function (e) { if (e.matches && isOpen()) setOpen(false); };
+      if (typeof mq.addEventListener === "function") mq.addEventListener("change", sync);
+      else if (typeof mq.addListener === "function") mq.addListener(sync);
+    }
+  })();
+  </script>
+
+  <!-- Contenu principal. Cible du lien d'evitement + point de repere
+       « principal » pour les lecteurs d'ecran. -->
+  <main id="contenu">
+
+  <!-- ================= HERO DE RUBRIQUE ================= -->
+  <section class="rub-hero">
+    <div class="ek-wrap">
+      <div class="rub-hero-text">
+        <span class="rub-eyebrow">Gérer mon quotidien</span>
+        <h1>Votre argent au jour le jour, et une personne réelle derrière chaque opération.</h1>
+        <p>Un compte courant avec son numéro et son IBAN, des virements internes et externes,
+        un carnet de bénéficiaires, des cartes virtuelles, vos relevés et attestations en PDF.
+        Rien ne part automatiquement : chaque demande est examinée avant d'être exécutée.</p>
+        <div class="actions">
+          <a href="/app/register.html" class="btn mint">Ouvrir un compte</a>
+          <a href="/app/login.html" class="btn ghost">Accéder à mon espace</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= BANDE BLANCHE : le compte courant ================= -->
+  <section class="rub-white" aria-labelledby="compte-titre">
+    <div class="ek-wrap">
+      <div class="band-head">
+        <span class="eyebrow">Votre compte courant</span>
+        <h2 id="compte-titre">Un compte, un numéro, un IBAN</h2>
+        <p>À l'ouverture de votre compte, EKBANKING vous attribue un numéro de compte et un IBAN.
+        Ce sont eux qui vous identifient pour toutes vos opérations.</p>
+      </div>
+
+      <div class="rub-cards">
+        <div class="rub-card">
+          <span class="rub-card-ico" data-icon="wallet" data-icon-size="20"></span>
+          <h3>Votre numéro EKBANKING</h3>
+          <p>Attribué par la banque à l'ouverture du compte, il sert de destination aux
+          virements internes : c'est le numéro que vos proches clients d'EKBANKING enregistrent
+          pour vous adresser de l'argent.</p>
+        </div>
+        <div class="rub-card">
+          <span class="rub-card-ico" data-icon="document" data-icon-size="20"></span>
+          <h3>Votre IBAN</h3>
+          <p>L'IBAN de votre compte est attribué par EKBANKING et affiché dans votre espace.
+          Vous pouvez en éditer une attestation en PDF à tout moment.</p>
+        </div>
+        <div class="rub-card">
+          <span class="rub-card-ico" data-icon="eye" data-icon-size="20"></span>
+          <h3>Votre solde, ligne à ligne</h3>
+          <p>Chaque mouvement est inscrit au registre du compte, au débit ou au crédit, avec sa
+          date et son libellé. Rien n'y est effacé : l'historique se lit du premier jour à
+          aujourd'hui.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BANDE CRÈME : LE PARCOURS DE VALIDATION ============
+       C'est la singularité de l'établissement : elle est expliquée en
+       clair, pas dissimulée derrière une formule vague. -->
+  <section class="ek-band-cream" aria-labelledby="parcours-titre">
+    <div class="band-head">
+      <span class="eyebrow">Virements</span>
+      <h2 id="parcours-titre">Un virement, quatre étapes de validation</h2>
+      <p>Vous déposez la demande ; elle franchit ensuite quatre étapes, l'une après l'autre,
+      sous le contrôle d'un administrateur. Vous suivez l'avancement en direct depuis votre
+      espace, et vous savez toujours où en est votre virement.</p>
+    </div>
+
+    <ol class="rub-track">
+      <li class="rub-milestone is-yours">
+        <span class="num"><span data-icon="document" data-icon-size="18"></span>Votre demande</span>
+        <h3>Demande enregistrée</h3>
+        <p>Vous choisissez le compte à débiter, le bénéficiaire et le montant. La demande est
+        inscrite et prend aussitôt le statut « en attente ».</p>
+      </li>
+      <li class="rub-milestone">
+        <span class="num"><span data-icon="eye" data-icon-size="18"></span>Étape 1 sur 4</span>
+        <h3>Vérification des informations</h3>
+        <p>Un administrateur relit la demande : compte émetteur, bénéficiaire, montant,
+        cohérence de l'ensemble.</p>
+      </li>
+      <li class="rub-milestone">
+        <span class="num"><span data-icon="shield" data-icon-size="18"></span>Étape 2 sur 4</span>
+        <h3>Contrôle de conformité</h3>
+        <p>C'est à ce stade qu'une pièce peut vous être réclamée : un code de validation à saisir,
+        ou un justificatif à téléverser.</p>
+      </li>
+      <li class="rub-milestone">
+        <span class="num"><span data-icon="users" data-icon-size="18"></span>Étape 3 sur 4</span>
+        <h3>Autorisation finale</h3>
+        <p>La décision est prise par une personne réelle, qui peut aussi bien approuver que
+        rejeter ou mettre la demande en attente — avec un message expliquant pourquoi.</p>
+      </li>
+      <li class="rub-milestone">
+        <span class="num"><span data-icon="check" data-icon-size="18"></span>Étape 4 sur 4</span>
+        <h3>Virement exécuté</h3>
+        <p>Les écritures sont passées, les soldes mis à jour et l'opération inscrite au registre
+        des deux comptes. Vous êtes notifié.</p>
+      </li>
+    </ol>
+
+    <div class="rub-aside">
+      <h3>Si une pièce vous est demandée</h3>
+      <p>Un virement peut être suspendu le temps d'une vérification. Dans ce cas, EKBANKING vous
+      réclame l'une des deux pièces suivantes, et vous prévient dans votre espace :</p>
+      <p><strong>Un code de validation</strong> — six caractères, générés pour ce virement-là et
+      transmis par votre conseiller. Vous le saisissez dans votre espace ; la validation reprend
+      là où elle s'était arrêtée.</p>
+      <p><strong>Un justificatif</strong> — un document que vous téléversez depuis votre espace.
+      Il n'est jamais déposé dans un dossier public : seuls vous et l'administrateur en charge
+      du dossier pouvez y accéder.</p>
+      <p>Tant que la pièce n'est pas fournie, le virement n'avance pas — et il n'est pas exécuté
+      non plus. Vous gardez la main : une demande en attente peut être annulée.</p>
+    </div>
+  </section>
+
+  <!-- ============ BANDE BLANCHE : bénéficiaires + délai de 24 h ============ -->
+  <section class="rub-white" aria-labelledby="beneficiaires-titre">
+    <div class="ek-wrap">
+      <div class="band-head">
+        <span class="eyebrow">Carnet de bénéficiaires</span>
+        <h2 id="beneficiaires-titre">Vos destinataires, enregistrés une fois pour toutes</h2>
+        <p>Un virement part toujours vers un bénéficiaire de votre carnet. Vous l'enregistrez
+        une fois, vous le réutilisez ensuite sans jamais retaper ses coordonnées.</p>
+      </div>
+
+      <div class="rub-duo">
+        <div>
+          <h3>Deux sortes de bénéficiaires</h3>
+          <p>Le carnet distingue clairement les deux, parce que les coordonnées à fournir ne sont
+          pas les mêmes.</p>
+          <ul class="rub-list">
+            <li><strong>Bénéficiaire interne</strong> — un autre client d'EKBANKING. Vous
+            l'enregistrez avec son numéro de compte EKBANKING.</li>
+            <li><strong>Bénéficiaire externe</strong> — un compte tenu ailleurs. Vous
+            l'enregistrez avec son IBAN et le nom de sa banque.</li>
+            <li>Chaque bénéficiaire porte le libellé de votre choix : vous le reconnaissez d'un
+            coup d'œil au moment du virement.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Le délai de sécurité de 24 heures</h3>
+          <p>Un bénéficiaire que vous venez d'ajouter n'est pas immédiatement utilisable : il
+          reste en attente pendant vingt-quatre heures.</p>
+          <ul class="rub-list">
+            <li>Ce délai n'est pas une lenteur, c'est une <strong>protection</strong> : si
+            quelqu'un parvenait un jour à entrer dans votre espace, il ne pourrait pas créer un
+            destinataire et lui virer de l'argent dans la foulée.</li>
+            <li>Vingt-quatre heures, c'est le temps de voir la notification, de la lire — et de
+            réagir si l'ajout ne vient pas de vous.</li>
+            <li>Un administrateur peut lever ce délai par anticipation lorsque la demande est
+            légitime et que vous en avez besoin plus tôt.</li>
+            <li>Passé le délai, le bénéficiaire devient actif et le reste : le délai ne
+            s'applique qu'à la première inscription.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BANDE CRÈME : cartes, relevés, attestations ============ -->
+  <section class="ek-band-cream" aria-labelledby="services-titre">
+    <div class="band-head">
+      <span class="eyebrow">Cartes et documents</span>
+      <h2 id="services-titre">Vos cartes virtuelles et vos justificatifs</h2>
+      <p>Ce que vous pouvez demander depuis votre espace, et ce que vous pouvez en éditer
+      vous-même, à toute heure et sans passer par un guichet.</p>
+    </div>
+
+    <div class="rub-cards">
+      <div class="rub-card">
+        <span class="rub-card-ico" data-icon="card" data-icon-size="20"></span>
+        <h3>Cartes virtuelles</h3>
+        <p>Vous demandez une carte depuis votre espace. Elle reste en attente jusqu'à ce qu'un
+        administrateur l'examine, puis l'active ou la refuse en expliquant sa décision.</p>
+        <p>Une fois active, la carte est consultable par son titulaire — et par lui seul : son
+        numéro et son cryptogramme sont chiffrés au repos et ne se révèlent que dans votre
+        espace. Une carte peut être bloquée à tout moment.</p>
+        <p>Ces cartes sont <strong>internes à EKBANKING</strong> : elles ne sont pas émises sur
+        un réseau bancaire international.</p>
+      </div>
+      <div class="rub-card">
+        <span class="rub-card-ico" data-icon="download" data-icon-size="20"></span>
+        <h3>Relevé de compte en PDF</h3>
+        <p>Vous éditez le relevé de votre compte en PDF depuis votre espace : le solde, la
+        période et le détail des écritures, telles qu'elles sont inscrites au registre.</p>
+        <p>Le document est produit à la demande, au moment où vous le réclamez. Il n'y a pas
+        d'attente, pas de courrier à commander.</p>
+      </div>
+      <div class="rub-card">
+        <span class="rub-card-ico" data-icon="document" data-icon-size="20"></span>
+        <h3>Attestation d'IBAN</h3>
+        <p>L'attestation d'IBAN reprend le titulaire, le numéro de compte et l'IBAN attribué par
+        EKBANKING. C'est le document que l'on vous demande pour être payé ou prélevé.</p>
+        <p>Elle s'édite en PDF depuis votre espace, dès lors qu'un IBAN a été attribué à votre
+        compte.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BANDE BLANCHE : sécurité de l'espace client ============ -->
+  <section class="rub-white" aria-labelledby="securite-titre">
+    <div class="ek-wrap">
+      <div class="band-head">
+        <span class="eyebrow">Votre espace</span>
+        <h2 id="securite-titre">Averti de tout, et seul à entrer</h2>
+        <p>La validation manuelle protège vos opérations. Ces trois dispositifs, eux, protègent
+        l'accès à votre espace.</p>
+      </div>
+
+      <div class="rub-cards">
+        <div class="rub-card">
+          <span class="rub-card-ico" data-icon="bell" data-icon-size="20"></span>
+          <h3>Notifications</h3>
+          <p>Chaque événement qui vous concerne — demande enregistrée, étape franchie, pièce
+          réclamée, décision rendue, bénéficiaire ajouté — donne lieu à une notification dans
+          votre espace. Vous n'apprenez jamais une opération après coup.</p>
+        </div>
+        <div class="rub-card">
+          <span class="rub-card-ico" data-icon="lock" data-icon-size="20"></span>
+          <h3>Double authentification</h3>
+          <p>Vous pouvez exiger un second facteur à la connexion, à l'aide d'une application
+          d'authentification. Des codes de secours vous sont remis à l'activation, une seule
+          fois : conservez-les hors de votre téléphone.</p>
+        </div>
+        <div class="rub-card">
+          <span class="rub-card-ico" data-icon="globe" data-icon-size="20"></span>
+          <h3>Connexion par QR code</h3>
+          <p>Depuis une session déjà ouverte, un QR code permet d'ouvrir votre espace sur un
+          autre appareil sans y retaper votre mot de passe — utile sur un poste où la saisie
+          n'est pas discrète.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BANDE CRÈME : les autres rubriques ============ -->
+  <section class="features">
+    <div class="band-head">
+      <span class="eyebrow">Nos rubriques</span>
+      <h2>Poursuivre la visite</h2>
+      <p>Chaque rubrique est une page à part entière, avec sa propre adresse.</p>
+    </div>
+
+    <!-- La rubrique où l'on se trouve déjà n'est pas proposée comme
+         destination : elle reste dans la grille, en retrait, et n'est pas
+         un lien (d'où le <div>, et l'absence de .ek-rubrique-go). -->
+    <div class="feature ek-rubrique is-current">
+      <figure class="feature-media">
+        <img src="/shared/img/section-2.svg" alt="" loading="lazy" decoding="async" />
+      </figure>
+      <div class="feature-body">
+        <h3>Gérer mon quotidien</h3>
+        <p>Vous y êtes : compte courant, virements validés à la main, bénéficiaires, cartes
+        virtuelles, relevés et attestations d'IBAN.</p>
+      </div>
+    </div>
+
+    <a class="feature ek-rubrique" href="/epargne.html">
+      <figure class="feature-media">
+        <img src="/shared/img/section-1.svg" alt="" loading="lazy" decoding="async" />
+      </figure>
+      <div class="feature-body">
+        <h3>Épargner</h3>
+        <p>Le compte d'épargne est un second compte, distinct du compte courant et ouvert sur
+        demande. Mêmes règles, même validation manuelle, mêmes relevés. Ce n'est pas un
+        placement : aucun intérêt n'y est versé.</p>
+        <span class="ek-rubrique-go">Découvrir</span>
+      </div>
+    </a>
+
+    <a class="feature ek-rubrique" href="/emprunter.html">
+      <figure class="feature-media">
+        <img src="/shared/img/section-6.svg" alt="" loading="lazy" decoding="async" />
+      </figure>
+      <div class="feature-body">
+        <h3>Emprunter</h3>
+        <p>Aucun crédit ne se souscrit en ligne chez EKBANKING. Vous exposez votre projet, un
+        conseiller étudie la demande au cas par cas et vous rappelle.</p>
+        <span class="ek-rubrique-go">Découvrir</span>
+      </div>
+    </a>
+
+    <a class="feature ek-rubrique" href="/assurer.html">
+      <figure class="feature-media">
+        <img src="/shared/img/section-4.svg" alt="" loading="lazy" decoding="async" />
+      </figure>
+      <div class="feature-body">
+        <h3>Assurer</h3>
+        <p>EKBANKING ne distribue aujourd'hui aucun contrat d'assurance en ligne. Votre demande
+        est examinée par un conseiller, qui vous répond individuellement.</p>
+        <span class="ek-rubrique-go">Découvrir</span>
+      </div>
+    </a>
+  </section>
+
+  <!-- ============ BANDE BLANCHE : contact et appel final ============
+       Les 3 lignes de coordonnées arrivent MASQUÉES et ne sont révélées
+       que si l'administrateur les a renseignées. La phrase de repli
+       ci-dessous est écrite en dur : elle reste vraie dans les deux cas. -->
+  <section class="rub-white rub-close" aria-labelledby="contact-titre">
+    <div class="ek-wrap">
+      <!-- Mention légale de la page. Elle est écrite EN DUR, comme sur les
+           4 autres pages : cette page parle d'IBAN externe, de bénéficiaire
+           tenu dans une autre banque et de prélèvement — un visiteur qui
+           arrive directement par cette URL doit lire ici, et sans script,
+           que rien de tout cela ne sort de la plateforme. -->
+      <div class="notice">
+        <strong>Mention importante.</strong>
+        EKBANKING est une plateforme de gestion de comptes à validation manuelle,
+        <strong>sans licence bancaire</strong> et <strong>sans connexion aux réseaux bancaires réels</strong> :
+        pas de SWIFT, pas d'émission de carte Visa/Mastercard, pas d'accès aux systèmes de paiement
+        interbancaires. Les comptes, virements, IBAN et cartes décrits sur cette page sont
+        <strong>internes à la plateforme EKBANKING</strong>.
+      </div>
+
+      <div class="band-head">
+        <span class="eyebrow">Nous joindre</span>
+        <h2 id="contact-titre">Une question sur un virement ?</h2>
+        <p>Un conseiller peut reprendre votre dossier ligne à ligne et vous dire précisément à
+        quelle étape se trouve votre demande.</p>
+      </div>
+
+      <ul class="rub-contact-list">
+        <li><a data-ek="contact-email" href="#" style="display:none"></a></li>
+        <li><a data-ek="contact-phone" href="#" style="display:none"></a></li>
+        <li><span data-ek="contact-address" style="display:none"></span></li>
+      </ul>
+
+      <p class="rub-contact-note">Vous pouvez aussi nous écrire depuis votre espace client :
+      chaque message y est suivi par un conseiller, qui a le dossier sous les yeux. Pour ouvrir
+      un compte, la demande se dépose depuis le formulaire d'inscription — elle est ensuite
+      examinée avant d'être acceptée.</p>
+
+      <div class="actions">
+        <a href="/app/register.html" class="btn large">Ouvrir un compte</a>
+        <a href="/app/login.html" class="btn secondary">J'ai déjà un compte</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       PIED DE PAGE COMMUN AUX 5 PAGES DE LA VITRINE
+       Écrit EN DUR. site-config.js n'y pose que la marque et les
+       coordonnées : les 3 lignes de contact arrivent masquées et ne
+       sont révélées que si l'administrateur les a renseignées.
+       ============================================================ -->
+  </main>
+
+  <footer>
+    <div class="foot-inner">
+      <div class="foot-about">
+        <!-- LE MÊME LOGO QUE L'EN-TÊTE, et pas un autre : markup strictement
+             identique à celui de <a class="brand"> ci-dessus. Les deux suivent
+             donc le logo configuré par l'administrateur et ne peuvent pas
+             diverger. Sans logo configuré, site-config.js masque l'image et le
+             nom textuel reste seul (theme.css §18.2). -->
+        <a href="/" class="foot-brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+        <div class="foot-text" id="footer-text" data-ek="footer-text">Plateforme de gestion de comptes à validation manuelle.</div>
+        <ul class="foot-contact">
+          <li><a data-ek="contact-email" href="#" style="display:none"></a></li>
+          <li><a data-ek="contact-phone" href="#" style="display:none"></a></li>
+          <li><span data-ek="contact-address" style="display:none"></span></li>
+        </ul>
+        <p class="foot-note">Vous pouvez aussi nous écrire depuis votre espace client : chaque message y est suivi par un conseiller.</p>
+        <div class="foot-legal">© 2026 <span data-ek="brand-full">EKBANKING</span> · <a href="/politique-cookies.html">Cookies</a></div>
+      </div>
+
+      <nav class="foot-col" aria-label="Rubriques du site">
+        <h2 class="foot-title">Nos rubriques</h2>
+        <div class="foot-links">
+          <a href="/quotidien.html">Gérer mon quotidien</a>
+          <a href="/epargne.html">Épargner</a>
+          <a href="/emprunter.html">Emprunter</a>
+          <a href="/assurer.html">Assurer</a>
+        </div>
+      </nav>
+
+      <nav class="foot-col" aria-label="Accès aux espaces">
+        <h2 class="foot-title">Accès</h2>
+        <div class="foot-links">
+          <a href="/app/login.html">Espace client</a>
+          <a href="/app/register.html">Ouvrir un compte</a>
+          <a href="/admin/login.html">Administration</a>
+        </div>
+      </nav>
+    </div>
+  </footer>
+
+<!-- Bannière de consentement aux cookies. Le script s'auto-injecte ; la
+     politique détaillée vit à /politique-cookies.html (lien au pied de page). -->
+<script src="/shared/cookies.js" defer></script>
+
+</body>
+</html>

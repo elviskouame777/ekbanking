@@ -11,16 +11,22 @@ import { encryptSecret, decryptSecret } from "../lib/crypto.js";
 import { TELEGRAM_EVENEMENTS, estEvenementConnu, testerTelegram } from "../lib/telegram.js";
 
 /**
- * Ligne de configuration débarrassée du jeton Telegram.
+ * Ligne de configuration débarrassée de ses SECRETS.
  *
  * GET /settings renvoie la ligne SiteSetting ENTIÈRE au panneau d'administration :
- * sans ce filtre, le jeton chiffré du bot partirait sur le réseau et finirait dans
- * le cache du navigateur à chaque ouverture de l'écran « Site web ». Il ne sort
- * d'ici par AUCUNE route — l'état du branchement se lit sur /telegram, qui n'en
- * renvoie que les quatre derniers caractères.
+ * sans ce filtre, le jeton chiffré du bot Telegram et le mot de passe SMTP chiffré
+ * partiraient sur le réseau et finiraient dans le cache du navigateur à chaque
+ * ouverture de l'écran « Site web ». Ni l'un ni l'autre ne sort d'ici par AUCUNE
+ * route : l'état du branchement Telegram se lit sur /telegram (quatre derniers
+ * caractères du jeton), celui du SMTP sur /api/admin/config/smtp (un simple
+ * booléen « mot de passe enregistré »).
+ *
+ * ⚠️ Toute colonne secrète ajoutée à SiteSetting doit être retirée ICI.
  */
-function sansJetonTelegram<T extends { telegramBotTokenEncrypted?: string | null }>(setting: T) {
-  const { telegramBotTokenEncrypted: _jeton, ...reste } = setting;
+function sansSecrets<
+  T extends { telegramBotTokenEncrypted?: string | null; smtpPasswordEncrypted?: string | null },
+>(setting: T) {
+  const { telegramBotTokenEncrypted: _jeton, smtpPasswordEncrypted: _mdp, ...reste } = setting;
   return reste;
 }
 
@@ -117,7 +123,7 @@ export async function adminSiteRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAdmin);
 
   // ── Réglages généraux ──────────────────────────────────
-  app.get("/api/admin/site/settings", async () => sansJetonTelegram(await getSiteSetting()));
+  app.get("/api/admin/site/settings", async () => sansSecrets(await getSiteSetting()));
 
   /** Référentiel pour les listes déroulantes de l'admin (devises + pays d'IBAN). */
   app.get("/api/admin/site/currencies", async () => ({
@@ -148,7 +154,7 @@ export async function adminSiteRoutes(app: FastifyInstance) {
       parsed.data.accountPrefix !== undefined && parsed.data.accountPrefix !== avant.accountPrefix;
 
     return {
-      ...sansJetonTelegram(updated),
+      ...sansSecrets(updated),
       ...(prefixeChange
         ? {
             message:

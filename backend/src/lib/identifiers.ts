@@ -48,6 +48,70 @@ export async function generateAccountNumber(): Promise<string> {
   throw new Error("Impossible de générer un numéro de compte unique");
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   NUMÉRO CLIENT — L'IDENTIFIANT DE CONNEXION
+
+   Dix chiffres, le premier n'étant JAMAIS un zéro : un identifiant qui commence
+   par 0 se fait tronquer par le moindre tableur (« 0123456789 » devient
+   123456789) ou par un champ de saisie « numérique ». Le client repartirait
+   alors avec un numéro faux qu'il ne pourrait pas soupçonner.
+
+   Aléa CRYPTOGRAPHIQUE (crypto.randomInt), comme pour les numéros de compte :
+   Math.random() est prévisible à partir de quelques tirages, et deviner les
+   numéros clients d'une banque revient à se donner la liste de ses titulaires.
+   Ce n'est pas un secret pour autant — le mot de passe et le second facteur
+   restent ce qui protège le compte.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/** Longueur imposée, partagée par la génération et par la normalisation. */
+export const LONGUEUR_NUMERO_CLIENT = 10;
+
+/**
+ * Numéro tel qu'il est stocké et comparé : uniquement les chiffres.
+ *
+ * À la saisie, un client recopie volontiers son numéro avec des espaces ou des
+ * tirets (« 68 35 65 10 15 »), tel qu'il l'a noté ou tel qu'un conseiller le lui
+ * a dicté. Refuser cette forme serait le renvoyer à un « identifiant incorrect »
+ * incompréhensible, alors qu'il a tapé le bon numéro.
+ *
+ * Rend une chaîne vide si ce qui reste n'a pas la forme attendue : l'appelant
+ * doit alors répondre exactement comme pour un numéro inconnu.
+ */
+export function normalizeCustomerNumber(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  // Borné avant tout traitement : une « saisie » de 4 Ko n'a pas à traverser
+  // une expression régulière ni à devenir une clé de recherche.
+  const chiffres = raw.slice(0, 64).replace(/\D+/g, "");
+  return /^[1-9][0-9]{9}$/.test(chiffres) ? chiffres : "";
+}
+
+/**
+ * Attribue un numéro client libre. Même stratégie que generateAccountNumber() :
+ * on tire, on vérifie l'unicité en base, on recommence. L'index unique de la
+ * colonne reste le juge de paix en cas de course entre deux inscriptions
+ * simultanées (l'appelant traite alors le P2002).
+ */
+export async function generateCustomerNumber(): Promise<string> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    // Premier chiffre tiré dans 1-9, les neuf autres dans 0-9.
+    const candidate = crypto.randomInt(1, 10).toString() + randomDigits(LONGUEUR_NUMERO_CLIENT - 1);
+    const exists = await prisma.user.findUnique({
+      where: { customerNumber: candidate },
+      select: { id: true },
+    });
+    if (!exists) return candidate;
+  }
+  throw new Error("Impossible de générer un numéro client unique");
+}
+
+/** « 6835651015 » → « 68 35 65 10 15 » : lisible, et dictable au téléphone. */
+export function formatCustomerNumber(numero?: string | null): string | null {
+  if (!numero) return null;
+  const chiffres = numero.replace(/\D+/g, "");
+  if (chiffres.length !== LONGUEUR_NUMERO_CLIENT) return numero;
+  return chiffres.replace(/(\d{2})(?=\d)/g, "$1 ").trim();
+}
+
 function luhnCheckDigit(digitsWithoutCheck: string): string {
   let sum = 0;
   let double = true; // le check digit sera en position finale (traité comme pair depuis la droite)

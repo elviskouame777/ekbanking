@@ -242,6 +242,7 @@ function renderNav(active) {
     ["beneficiaries.html", "Bénéficiaires", "users"],
     ["cards.html", "Cartes", "card"],
     ["site.html", "Site web", "globe"],
+    ["config.html", "Configuration", "settings"],
   ];
   /* Le nom de l'administrateur n'est plus écrit dans la barre : il devient
      l'infobulle de l'icône de tête, qui ouvre la fiche de session.
