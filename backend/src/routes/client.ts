@@ -4,6 +4,8 @@ import { prisma } from "../lib/prisma.js";
 import { requireClient } from "../lib/auth.js";
 import { decryptSecret, groupPan } from "../lib/crypto.js";
 import { formatIban } from "../lib/iban.js";
+import { getSiteSetting } from "../lib/siteConfig.js";
+import { contreValeur, lireTaux } from "../lib/fx.js";
 import { notifierTelegram, nomClient } from "../lib/telegram.js";
 import { clientTransferView, incomingTransferView } from "./transfers.js";
 
@@ -29,10 +31,20 @@ export async function clientRoutes(app: FastifyInstance) {
         createdAt: true,
       },
     });
+    // Les réglages sont lus UNE fois pour toute la liste : un client peut avoir
+    // plusieurs comptes, il serait absurde d'interroger la banque à chaque ligne.
+    const reglages = await getSiteSetting();
+    const taux = lireTaux(reglages.fxRates);
+
     // ibanFormate : version lisible (blocs de 4) pour l'affichage, sans perdre la valeur brute.
     return accounts.map((account) => ({
       ...account,
       ibanFormate: account.iban ? formatIban(account.iban) : null,
+      // Contre-valeur dans la devise de la banque, ou null quand il n'y a rien
+      // à convertir. Calculée ici et non dans le navigateur : le taux ne doit
+      // avoir qu'une seule source, et deux écrans ne doivent pas pouvoir
+      // afficher deux conversions différentes du même solde.
+      contreValeur: contreValeur(account.balance, account.currency, reglages.defaultCurrency, taux),
     }));
   });
 

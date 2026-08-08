@@ -63,6 +63,27 @@
     text-transform: uppercase;
     color: var(--ek-on-green-muted);
   }
+  /* CONTRE-VALEUR. Posée sous le solde et volontairement plus discrète que
+     lui : le compte est tenu en dirhams, l'euro n'est qu'une indication. La
+     hiérarchie visuelle doit dire lequel des deux montants fait foi. */
+  .balance-counter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px var(--ek-sp-3);
+    margin-top: var(--ek-sp-2);
+  }
+  .balance-counter-amount {
+    font-size: clamp(1rem, 0.85rem + 0.6vw, 1.25rem);
+    font-weight: 600;
+    color: var(--ek-on-green-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .balance-counter-rate {
+    font-size: var(--ek-fs-xs);
+    color: var(--ek-on-green-muted);
+    opacity: 0.75;
+  }
 
   @media (max-width: 420px) {
     #accounts .balance-card { padding: var(--ek-sp-5) var(--ek-sp-4); }
@@ -509,6 +530,22 @@
       // Devise RÉELLE du compte : jamais de devise écrite en dur.
       box.appendChild(el("div", "amount", money(a.balance, a.currency)));
       box.appendChild(el("div", "balance-meta", "Solde disponible"));
+
+      /* CONTRE-VALEUR dans la devise de la banque, quand le compte est tenu
+         dans une autre. Le serveur l'a déjà calculée (lib/fx.ts) : on n'ajoute
+         pas une seconde arithmétique ici, qui pourrait diverger de la sienne.
+         Le taux est affiché avec le montant — un chiffre converti sans son taux
+         n'est pas vérifiable, et le client doit pouvoir refaire l'opération.
+         Le mot « environ » est là pour ce qu'il dit : ce taux est saisi à la
+         main par la banque, il ne suit aucun marché en direct. */
+      if (a.contreValeur) {
+        const cv = el("div", "balance-counter");
+        cv.appendChild(el("span", "balance-counter-amount",
+          `≈ ${money(a.contreValeur.montant, a.contreValeur.devise)}`));
+        cv.appendChild(el("span", "balance-counter-rate",
+          `1 ${a.contreValeur.devise} = ${a.contreValeur.taux} ${a.currency}`));
+        box.appendChild(cv);
+      }
 
       bloc.appendChild(box);
       try {

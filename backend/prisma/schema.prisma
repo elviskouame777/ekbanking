@@ -104,6 +104,29 @@ model User {
   firstName    String
   lastName     String
   phone        String?
+
+  // ── État civil (connaissance du client) ─────────────────────────────────
+  // TOUTES nullables et sans défaut : la table est peuplée, et ces informations
+  // ne sont pas connues à l'inscription — elles sont recueillies par le
+  // conseiller à l'ouverture. Une contrainte NOT NULL bloquerait la migration
+  // et rendrait l'inscription impossible sans un formulaire d'état civil complet.
+  //
+  /// Date de naissance. Stockée en DateTime faute de type Date en Prisma : seule
+  /// la partie date fait foi, l'heure est fixée à midi UTC pour qu'un décalage
+  /// horaire ne fasse jamais basculer la date d'un jour à l'autre à l'affichage.
+  birthDate   DateTime?
+  birthPlace  String?
+  nationality String?
+  /// Numéro de la pièce d'identité présentée à l'ouverture.
+  /// ⚠️ DONNÉE PERSONNELLE SENSIBLE. Elle identifie durablement une personne
+  /// physique et ne se change pas comme un mot de passe : une fuite est
+  /// définitive. À ce jour elle est stockée EN CLAIR, comme le reste de l'état
+  /// civil. Si ce produit doit servir en vrai, deux choses sont à faire :
+  /// la chiffrer au repos (lib/crypto.ts sait déjà le faire pour les cartes) et
+  /// écrire la durée de conservation, la base légale et la procédure
+  /// d'effacement qu'impose le RGPD pour ce type de donnée.
+  idDocumentNumber String?
+
   status       UserStatus @default(PENDING)
   /// Génération de session. Incrémentée à chaque changement de mot de passe :
   /// tout jeton émis avant porte une valeur périmée et est refusé (lib/auth.ts).
@@ -384,6 +407,19 @@ model SiteSetting {
   /// Devise appliquée aux comptes créés ensuite. Ne convertit JAMAIS
   /// rétroactivement les comptes existants (ce serait falsifier des soldes).
   defaultCurrency String @default("EUR")
+  /// TAUX DE CHANGE, pour afficher une CONTRE-VALEUR à côté du solde d'un compte
+  /// tenu dans une autre devise que `defaultCurrency`.
+  ///
+  /// JSON : { "MAD": "10.85" } se lit « 1 defaultCurrency = 10.85 MAD ».
+  /// La contre-valeur vaut donc solde ÷ taux. Une table plutôt qu'une colonne
+  /// unique : chaque paire a son taux, et un second compte en dollars n'exigera
+  /// pas une migration.
+  ///
+  /// ⚠️ CE TAUX EST SAISI À LA MAIN, il ne suit aucun marché. Il sert à
+  /// l'AFFICHAGE seulement : aucune écriture du grand livre n'est convertie, et
+  /// un compte reste tenu dans sa devise. Convertir des soldes rétroactivement
+  /// reviendrait à réécrire des montants qui ont été constatés.
+  fxRates         String?
   /// Code pays ISO utilisé pour fabriquer les IBAN (clé mod-97 valide).
   ibanCountry     String @default("FR")
   /// Préfixe des numéros de compte (« EK » → EK1234567890). Modifiable par l'admin,
