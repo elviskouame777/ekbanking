@@ -104,10 +104,16 @@ services:
       # Ne jamais les régénérer sur un service en production :
       #   - changer JWT_SECRET déconnecte tout le monde ;
       #   - changer CARD_ENCRYPTION_KEY rend ILLISIBLES les numéros de carte
-      #     déjà chiffrés en base.
+      #     déjà chiffrés en base ;
+      #   - changer DOCUMENT_ENCRYPTION_KEY rend ILLISIBLES les pièces
+      #     justificatives déjà déposées sur le disque persistant.
+      # Les deux clés de chiffrement sont DISTINCTES à dessein : compromettre
+      # les numéros de carte ne doit pas ouvrir les cartes d'identité.
       - key: JWT_SECRET
         generateValue: true
       - key: CARD_ENCRYPTION_KEY
+        generateValue: true
+      - key: DOCUMENT_ENCRYPTION_KEY
         generateValue: true
 
       # Administrateur initial, créé au premier démarrage par le seed.

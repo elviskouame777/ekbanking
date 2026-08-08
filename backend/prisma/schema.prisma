@@ -99,7 +99,7 @@ model User {
   /// à la casse : un index unique supplémentaire sur lower(email) est posé en SQL
   /// brut par la migration 20260806160000 (Prisma ne sait pas déclarer un index
   /// d'expression). Les deux se complètent, ne retirer ni l'un ni l'autre.
-  email        String     @unique
+  email        String  @unique
   passwordHash String
   firstName    String
   lastName     String
@@ -114,9 +114,9 @@ model User {
   /// Date de naissance. Stockée en DateTime faute de type Date en Prisma : seule
   /// la partie date fait foi, l'heure est fixée à midi UTC pour qu'un décalage
   /// horaire ne fasse jamais basculer la date d'un jour à l'autre à l'affichage.
-  birthDate   DateTime?
-  birthPlace  String?
-  nationality String?
+  birthDate        DateTime?
+  birthPlace       String?
+  nationality      String?
   /// Numéro de la pièce d'identité présentée à l'ouverture.
   /// ⚠️ DONNÉE PERSONNELLE SENSIBLE. Elle identifie durablement une personne
   /// physique et ne se change pas comme un mot de passe : une fuite est
@@ -126,6 +126,96 @@ model User {
   /// écrire la durée de conservation, la base légale et la procédure
   /// d'effacement qu'impose le RGPD pour ce type de donnée.
   idDocumentNumber String?
+
+  // ── Dossier d'ouverture de compte (entrée en relation) ───────────────────
+  // TOUTES ces colonnes sont NULLABLES et sans défaut, pour la MÊME raison que
+  // l'état civil ci-dessus : la table User est peuplée, et la clientèle
+  // antérieure à ce formulaire n'a jamais eu l'occasion de renseigner ces
+  // informations. Une contrainte NOT NULL rendrait toutes ces lignes invalides
+  // d'un seul coup et bloquerait la migration sur une base en service.
+  //
+  // ⚠️ L'OBLIGATION VIT DANS LA VALIDATION, PAS DANS LA COLONNE : le schéma zod
+  // de POST /api/auth/client/register exige ces champs de tout NOUVEAU dossier.
+  // Un client existant, lui, garde ses colonnes à null et continue de se
+  // connecter, de virer et de télécharger ses documents exactement comme avant.
+  //
+  // ⚠️ DONNÉES PERSONNELLES. Comme idDocumentNumber, tout ce bloc est stocké EN
+  // CLAIR à ce jour. Avant une mise en service réelle il faut, pour l'ensemble :
+  //   · chiffrer au repos ce qui identifie durablement la personne (numéro et
+  //     type de pièce, date et lieu de naissance) — lib/crypto.ts sait déjà le
+  //     faire pour les cartes ;
+  //   · écrire la base légale (obligation de vigilance à l'entrée en relation),
+  //     la durée de conservation (usuellement 5 ans après la clôture) et la
+  //     procédure d'effacement qu'impose le RGPD ;
+  //   · tracer l'accès d'un administrateur à ces champs, comme l'est déjà la
+  //     consultation d'un justificatif de virement.
+
+  /// Pays de l'indicatif téléphonique choisi à l'inscription (ISO 3166-1 alpha-2).
+  /// Conservé À PART parce qu'un indicatif ne se redéduit PAS d'un numéro :
+  /// +1 désigne les États-Unis, le Canada et sept autres pays ; +7 la Russie et
+  /// le Kazakhstan. Sans cette colonne, rouvrir le formulaire pour corriger un
+  /// numéro obligerait à deviner le pays — ou à le remettre à zéro.
+  phoneCountry String?
+
+  // ── Adresse postale du titulaire ──────────────────────────────────────────
+  /// Numéro et voie.
+  addressLine1        String?
+  /// Complément : bâtiment, étage, boîte postale, lieu-dit.
+  addressLine2        String?
+  postalCode          String?
+  city                String?
+  /// Pays de RÉSIDENCE (ISO 3166-1 alpha-2) — où le titulaire vit.
+  country             String?
+  /// Pays de résidence FISCALE (ISO 3166-1 alpha-2). Volontairement distinct de
+  /// `country` et de `nationality` : les trois coïncident souvent, mais pas
+  /// toujours, et c'est celui-ci — et lui seul — qui commande les obligations
+  /// déclaratives d'un établissement. Les confondre serait une erreur qui ne se
+  /// voit qu'au contrôle.
+  taxResidenceCountry String?
+
+  // ── Situation professionnelle et revenus ─────────────────────────────────
+  /// Code de la nomenclature lib/accountOpening.ts (« salarie », « retraite »…).
+  /// Le CODE est stocké, jamais le libellé : un libellé se réécrit sans que les
+  /// fiches déjà enregistrées ne changent de sens.
+  employmentStatus String?
+  /// Profession exercée, en TEXTE LIBRE. Exigée seulement pour les situations
+  /// qui en comportent une (cf. SITUATIONS_AVEC_PROFESSION) : demander un métier
+  /// à un étudiant n'a pas de réponse, et un champ obligatoire sans réponse
+  /// possible se remplit d'un point.
+  occupation       String?
+  employerName     String?
+  /// Tranche de revenus annuels (code « rev_0 » … « rev_5 »). Une TRANCHE et non
+  /// un montant : le montant exact n'est ni vérifiable ni utile ici, et il fait
+  /// entrer une donnée bien plus sensible dans la base pour rien.
+  incomeBracket    String?
+
+  // ── Objet du compte et exposition politique ──────────────────────────────
+  /// Usage principal annoncé (code de OBJETS_COMPTE).
+  accountPurpose     String?
+  /// Personne politiquement exposée — déclaration du titulaire.
+  /// TROIS états, et c'est voulu : `null` = la question n'a JAMAIS été posée
+  /// (toute la clientèle antérieure à ce formulaire), `false` = le titulaire a
+  /// répondu non, `true` = il a répondu oui. Un défaut à `false` ferait passer
+  /// des centaines de dossiers jamais interrogés pour des déclarations
+  /// négatives — c'est-à-dire une affirmation que personne n'a faite.
+  politicallyExposed Boolean?
+
+  // ── Pièce d'identité présentée ───────────────────────────────────────────
+  /// Type de pièce (code de TYPES_PIECE : « cni », « passeport »…).
+  idDocumentType      String?
+  /// Pays d'émission de la pièce (ISO 3166-1 alpha-2).
+  idDocumentCountry   String?
+  /// Date d'expiration, à MIDI UTC comme birthDate et pour la même raison (un
+  /// minuit UTC s'affiche « la veille » à l'ouest de Greenwich).
+  idDocumentExpiresAt DateTime?
+
+  /// Instant où le titulaire a déclaré sur l'honneur l'exactitude de ce dossier,
+  /// en cochant la case du formulaire d'ouverture.
+  /// C'est aussi le SEUL moyen de distinguer « dossier non renseigné » (null,
+  /// clientèle antérieure) de « dossier renseigné, champs facultatifs laissés
+  /// vides ». Sans lui, la fiche d'un ancien client et celle d'un nouveau se
+  /// ressembleraient, et le conseiller ne saurait pas laquelle relancer.
+  kycDeclaredAt DateTime?
 
   status       UserStatus @default(PENDING)
   /// Génération de session. Incrémentée à chaque changement de mot de passe :
@@ -143,7 +233,7 @@ model User {
   /// ⚠️ Les comptes antérieurs à cette fonction ont été marqués vérifiés par la
   /// migration 20260806180000 (emailVerifiedAt = createdAt) : sans cela, toute la
   /// clientèle existante se serait retrouvée « non vérifiée » du jour au lendemain.
-  emailVerifiedAt DateTime?
+  emailVerifiedAt       DateTime?
   /// Empreinte SHA-256 du jeton de vérification. Le jeton lui-même (32 octets
   /// aléatoires) n'est JAMAIS stocké : une lecture de la base ne permet donc pas
   /// de valider une adresse à la place d'un tiers. SHA-256 suffit — c'est un
@@ -165,10 +255,10 @@ model User {
   /// Présent AVEC totpEnabledAt à null = secret PROVISOIRE, posé par /totp/setup
   /// et pas encore confirmé : il ne protège rien et n'est pas exigé à la connexion.
   /// Il faut avoir prouvé qu'on lit bien les codes (/totp/enable) pour l'activer.
-  totpSecretEncrypted String?
+  totpSecretEncrypted   String?
   /// Instant d'activation. null = double authentification INACTIVE — c'est ce
   /// champ, et lui seul, que la connexion interroge.
-  totpEnabledAt DateTime?
+  totpEnabledAt         DateTime?
   /// Codes de secours, en JSON : [{"h":"<sha-256 hex>","u":"<date ISO>"|null}].
   /// Le code lui-même n'est jamais stocké ; il n'est montré qu'une fois, à
   /// l'activation. « u » (used) marque la consommation : usage strictement unique.
@@ -188,7 +278,117 @@ model User {
   accounts      Account[]
   beneficiaries Beneficiary[]
   notifications Notification[]
+  /// Dossier client : pièces justificatives déposées par le titulaire.
+  documents     ClientDocument[]
 
+  @@index([status])
+}
+
+/// ═══════════════════════════════════════════════════════════════════════════
+/// DOSSIER CLIENT — pièces justificatives déposées par le TITULAIRE
+///
+/// Une ligne = une pièce d'un TYPE donné pour un client donné (contrainte
+/// @@unique ci-dessous) : déposer une nouvelle carte d'identité REMPLACE la
+/// précédente, elle ne s'empile pas. C'est ce que fait un dossier bancaire —
+/// on veut la pièce en cours de validité, pas un historique de photocopies —
+/// et cela évite qu'un client remplisse le disque en téléversant en boucle.
+///
+/// ⚠️ CES FICHIERS SONT LES PLUS SENSIBLES DE L'APPLICATION.
+/// Une carte d'identité, contrairement à un mot de passe, ne se change pas :
+/// une fuite est définitive et suit la personne toute sa vie. Six règles
+/// tiennent, et aucune ne doit être relâchée :
+///   1. Le fichier vit dans PRIVATE_DIR (lib/storage.ts), qui n'est enregistré
+///      dans AUCUN fastifyStatic. Le poser dans uploads/ le rendrait public
+///      pour qui devine une URL.
+///   2. `storedName` n'est JAMAIS renvoyé au client ni à l'admin : les
+///      projections des routes l'omettent explicitement. Le fichier ne
+///      s'obtient que par une route qui revérifie le porteur du jeton.
+///   3. Le nom sur le disque est tiré au sort (16 octets), jamais dérivé du
+///      nom fourni par le client.
+///   4. LE CONTENU EST CHIFFRÉ AU REPOS (AES-256-GCM, lib/privateFiles.ts),
+///      avec une clé DISTINCTE de celle des cartes (DOCUMENT_ENCRYPTION_KEY) :
+///      compromettre les numéros de carte n'ouvre pas les pièces d'identité.
+///      Les fichiers déposés avant ce chiffrement restent lisibles (la lecture
+///      reconnaît le cadre « EKB1 » et, à défaut, rend le fichier tel quel) ;
+///      ils sont chiffrés au premier remplacement par le titulaire.
+///   5. LE TYPE EST PROUVÉ PAR LES OCTETS. `mimeType` ci-dessous n'est PAS ce
+///      que le navigateur a déclaré : c'est le format reconnu à la signature
+///      du fichier (%PDF, ffd8ff, 89504e47). Tout le reste est refusé.
+///   6. LE NOM RENDU AU TÉLÉCHARGEMENT EST COMPOSÉ PAR LE SERVEUR à partir du
+///      libellé de la pièce et de l'extension réelle. `originalName` s'affiche,
+///      il ne nomme jamais un fichier écrit sur le poste de qui télécharge.
+///
+/// ⚠️ DETTE À SOLDER AVANT UNE MISE EN SERVICE RÉELLE — la même que celle déjà
+/// notée sur `idDocumentNumber` ci-dessus, en plus lourde puisqu'il s'agit ici
+/// de l'image même de la pièce :
+///   · CONSERVATION : aucune DURÉE de conservation n'est écrite ni appliquée.
+///     L'EFFACEMENT, lui, existe désormais des deux côtés : le titulaire retire
+///     une pièce non encore validée, et l'administration en supprime une, même
+///     validée, par DELETE /api/admin/client-documents/:id — motif écrit
+///     obligatoire, ligne ET fichier effacés, acte journalisé
+///     (DELETE_CLIENT_DOCUMENT). Reste le balayage des ORPHELINS : onDelete:
+///     Cascade retire la ligne quand le dossier du client disparaît, mais PAS
+///     le fichier de PRIVATE_DIR. Aucune route ne supprime un titulaire
+///     aujourd'hui — le jour où l'une existera, elle devra appeler
+///     deletePrivateDocument sur chaque pièce AVANT de supprimer l'utilisateur.
+///   · BASE LÉGALE : la finalité (obligation de connaissance du client), la
+///     base légale et la procédure d'effacement qu'impose le RGPD restent à
+///     écrire, comme pour tout le bloc d'état civil.
+///   · PERSISTANCE : sur Render, si STORAGE_DIR ne pointe pas sur le disque
+///     persistant, ces pièces disparaissent au redéploiement. Gênant pour un
+///     justificatif de virement, DISQUALIFIANT pour un dossier réglementaire.
+/// ═══════════════════════════════════════════════════════════════════════════
+model ClientDocument {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// TYPE DE PIÈCE. String et non enum, comme Card.tier : le catalogue vit dans
+  /// backend/src/routes/clientDocuments.ts (TYPES_PIECES), qui sert aussi de
+  /// source aux libellés affichés par les deux frontends. Ajouter un type ne
+  /// demande alors AUCUNE migration — un enum Postgres, si.
+  /// Valeurs du catalogue : ID_CARD, PASSPORT, RESIDENCE_PERMIT,
+  /// PROOF_OF_ADDRESS, INCOME_PROOF, TAX_NOTICE, EXTERNAL_BANK_DETAILS, OTHER.
+  kind String
+
+  /// Nom du fichier dans PRIVATE_DIR : 32 caractères hexadécimaux tirés au sort
+  /// + extension. Le nom fourni par le client n'atteint JAMAIS le disque.
+  /// ⚠️ Ne JAMAIS inclure ce champ dans une projection renvoyée par l'API.
+  storedName   String
+  /// Nom d'origine, conservé pour le SEUL AFFICHAGE (« cni-recto.pdf »).
+  /// ⚠️ Ne JAMAIS le poser dans un a.download ni dans un Content-Disposition :
+  /// le déposant en choisit librement le texte ET l'extension.
+  originalName String
+  /// Type MIME PROUVÉ PAR LES OCTETS au dépôt (lib/privateFiles.ts), et non
+  /// celui déclaré par le navigateur. C'est lui qui donne l'extension du nom
+  /// composé au téléchargement.
+  mimeType     String
+  sizeBytes    Int
+
+  /// PENDING (déposée, en attente d'examen) · APPROVED (validée par un
+  /// administrateur) · REJECTED (refusée, avec motif écrit obligatoire).
+  /// DEFAULT et non NULLABLE : une pièce déposée est toujours en attente.
+  status String @default("PENDING")
+
+  uploadedAt DateTime @default(now())
+
+  /// Examen par l'administration. reviewedById référence AdminUser : un examen
+  /// ne s'attribue jamais à personne, et la trace complète (qui, quand, quoi)
+  /// vit en plus dans AuditLog.
+  reviewedAt   DateTime?
+  reviewedById String?
+  reviewedBy   AdminUser? @relation(fields: [reviewedById], references: [id])
+  /// Motif écrit, OBLIGATOIRE en cas de refus : sans lui le client ne saurait
+  /// pas quoi corriger et redéposerait la même pièce indéfiniment.
+  reviewNote   String?
+
+  /// Date de fin de validité de la pièce (une carte d'identité expire), saisie
+  /// par l'administrateur à l'examen. NULLABLE : toutes les pièces n'expirent
+  /// pas, et le client ne la saisit pas lui-même.
+  expiresAt DateTime?
+
+  /// UNE pièce par type et par client : un nouveau dépôt remplace le précédent.
+  @@unique([userId, kind])
   @@index([status])
 }
 
@@ -244,14 +444,16 @@ model AdminUser {
   role         AdminRole @default(ADMIN)
   createdAt    DateTime  @default(now())
 
-  decidedUsers     User[]
-  decidedTransfers Transfer[]
-  decidedCards     Card[]
-  auditLogs        AuditLog[]
-  siteSettings     SiteSetting[]
-  emailTemplates   EmailTemplate[]
-  mediaAssets      MediaAsset[]
-  approvedBeneficiaries Beneficiary[]
+  decidedUsers            User[]
+  decidedTransfers        Transfer[]
+  decidedCards            Card[]
+  auditLogs               AuditLog[]
+  siteSettings            SiteSetting[]
+  emailTemplates          EmailTemplate[]
+  mediaAssets             MediaAsset[]
+  approvedBeneficiaries   Beneficiary[]
+  /// Pièces du dossier client validées ou refusées par cet administrateur.
+  reviewedClientDocuments ClientDocument[]
 }
 
 model Account {
@@ -267,49 +469,49 @@ model Account {
   status        AccountStatus @default(ACTIVE)
   createdAt     DateTime      @default(now())
 
-  ledgerEntries    LedgerEntry[]
-  outgoingTransfers Transfer[]  @relation("FromAccount")
-  incomingTransfers Transfer[]  @relation("ToAccount")
-  cards            Card[]
+  ledgerEntries     LedgerEntry[]
+  outgoingTransfers Transfer[]    @relation("FromAccount")
+  incomingTransfers Transfer[]    @relation("ToAccount")
+  cards             Card[]
 
   @@index([userId])
   @@index([iban])
 }
 
 model LedgerEntry {
-  id          String          @id @default(uuid())
-  accountId   String
-  account     Account         @relation(fields: [accountId], references: [id])
-  transferId  String?
-  transfer    Transfer?       @relation(fields: [transferId], references: [id])
-  type        LedgerEntryType
-  amount      Decimal         @db.Decimal(18, 2)
-  balanceAfter Decimal        @db.Decimal(18, 2)
-  note        String?
-  createdAt   DateTime        @default(now())
+  id           String          @id @default(uuid())
+  accountId    String
+  account      Account         @relation(fields: [accountId], references: [id])
+  transferId   String?
+  transfer     Transfer?       @relation(fields: [transferId], references: [id])
+  type         LedgerEntryType
+  amount       Decimal         @db.Decimal(18, 2)
+  balanceAfter Decimal         @db.Decimal(18, 2)
+  note         String?
+  createdAt    DateTime        @default(now())
 
   @@index([accountId])
   @@index([transferId])
 }
 
 model Transfer {
-  id                String         @id @default(uuid())
-  kind              TransferKind
-  fromAccountId     String?
-  fromAccount       Account?       @relation("FromAccount", fields: [fromAccountId], references: [id])
-  toAccountId       String?
-  toAccount         Account?       @relation("ToAccount", fields: [toAccountId], references: [id])
-  beneficiaryName   String?
-  beneficiaryIban   String?
-  amount            Decimal        @db.Decimal(18, 2)
-  currency          String         @default("XOF")
-  note              String?
-  status            TransferStatus @default(PENDING)
-  requestedAt       DateTime       @default(now())
-  decidedAt         DateTime?
-  decidedById       String?
-  decidedBy         AdminUser?     @relation(fields: [decidedById], references: [id])
-  decisionNote      String?
+  id              String         @id @default(uuid())
+  kind            TransferKind
+  fromAccountId   String?
+  fromAccount     Account?       @relation("FromAccount", fields: [fromAccountId], references: [id])
+  toAccountId     String?
+  toAccount       Account?       @relation("ToAccount", fields: [toAccountId], references: [id])
+  beneficiaryName String?
+  beneficiaryIban String?
+  amount          Decimal        @db.Decimal(18, 2)
+  currency        String         @default("XOF")
+  note            String?
+  status          TransferStatus @default(PENDING)
+  requestedAt     DateTime       @default(now())
+  decidedAt       DateTime?
+  decidedById     String?
+  decidedBy       AdminUser?     @relation(fields: [decidedById], references: [id])
+  decisionNote    String?
 
   /// Bénéficiaire choisi dans le carnet du client (null pour les virements historiques).
   beneficiaryId String?
@@ -323,11 +525,11 @@ model Transfer {
   requirement TransferRequirement @default(NONE)
 
   /// Code de validation à 6 caractères généré par l'admin, puis saisi par le client.
-  validationCode   String?
-  codeRequestedAt  DateTime?
-  codeSubmitted    String?
-  codeSubmittedAt  DateTime?
-  codeVerifiedAt   DateTime?
+  validationCode  String?
+  codeRequestedAt DateTime?
+  codeSubmitted   String?
+  codeSubmittedAt DateTime?
+  codeVerifiedAt  DateTime?
 
   /// Justificatif : stocké HORS du dossier public, servi par route authentifiée.
   documentRequestedAt  DateTime?
@@ -349,41 +551,41 @@ model Transfer {
 }
 
 model Card {
-  id             String     @id @default(uuid())
-  accountId      String
-  account        Account    @relation(fields: [accountId], references: [id])
-  last4          String?
+  id           String     @id @default(uuid())
+  accountId    String
+  account      Account    @relation(fields: [accountId], references: [id])
+  last4        String?
   /// Numéro complet et CVV, chiffrés au repos (AES-256-GCM).
   /// Réversibles — contrairement aux empreintes d'origine — parce que le
   /// titulaire doit pouvoir consulter sa carte depuis son espace client.
-  panEncrypted   String?
-  cvvEncrypted   String?
+  panEncrypted String?
+  cvvEncrypted String?
   /// Nom gravé sur la carte (par défaut « PRÉNOM NOM » du titulaire).
-  holderName     String?
-  expiryMonth    Int?
-  expiryYear     Int?
-  status         CardStatus @default(PENDING)
+  holderName   String?
+  expiryMonth  Int?
+  expiryYear   Int?
+  status       CardStatus @default(PENDING)
   /// GAMME de la carte, purement visuelle : elle pilote la couleur du visuel
   /// dans l'espace client et rien d'autre. Aucun privilège, aucun plafond,
   /// aucune tarification n'y est attaché — changer la gamme d'une carte ne
   /// modifie NI un solde NI une écriture du grand livre.
   /// Valeurs admises : STANDARD (défaut), GOLD, PREMIUM, BLACK.
   /// DEFAULT et non NULLABLE : les cartes déjà émises gardent le rendu actuel.
-  tier           String     @default("STANDARD")
+  tier         String     @default("STANDARD")
   /// Date de la DEMANDE. Modifiable par un administrateur (correction d'un
   /// dossier saisi en retard) : toute réécriture est journalisée avec
   /// l'ancienne et la nouvelle valeur — retoucher un historique se trace.
-  requestedAt    DateTime   @default(now())
-  decidedAt      DateTime?
-  decidedById    String?
-  decidedBy      AdminUser? @relation(fields: [decidedById], references: [id])
-  decisionNote   String?
+  requestedAt  DateTime   @default(now())
+  decidedAt    DateTime?
+  decidedById  String?
+  decidedBy    AdminUser? @relation(fields: [decidedById], references: [id])
+  decisionNote String?
 
   @@index([accountId])
 }
 
 model AuditLog {
-  id         String    @id @default(uuid())
+  id         String     @id @default(uuid())
   actorType  ActorType
   actorId    String?
   actor      AdminUser? @relation(fields: [actorId], references: [id])
@@ -391,7 +593,7 @@ model AuditLog {
   entityType String
   entityId   String
   meta       Json?
-  createdAt  DateTime  @default(now())
+  createdAt  DateTime   @default(now())
 
   @@index([entityType, entityId])
   @@index([actorId])
@@ -437,7 +639,7 @@ model SiteSetting {
 
   /// Devise appliquée aux comptes créés ensuite. Ne convertit JAMAIS
   /// rétroactivement les comptes existants (ce serait falsifier des soldes).
-  defaultCurrency String @default("EUR")
+  defaultCurrency String  @default("EUR")
   /// TAUX DE CHANGE, pour afficher une CONTRE-VALEUR à côté du solde d'un compte
   /// tenu dans une autre devise que `defaultCurrency`.
   ///
@@ -452,11 +654,11 @@ model SiteSetting {
   /// reviendrait à réécrire des montants qui ont été constatés.
   fxRates         String?
   /// Code pays ISO utilisé pour fabriquer les IBAN (clé mod-97 valide).
-  ibanCountry     String @default("FR")
+  ibanCountry     String  @default("FR")
   /// Préfixe des numéros de compte (« EK » → EK1234567890). Modifiable par l'admin,
   /// mais appliqué aux comptes créés ENSUITE : renuméroter l'existant casserait les
   /// bénéficiaires enregistrés et les notes du registre qui citent ces numéros.
-  accountPrefix   String @default("EK")
+  accountPrefix   String  @default("EK")
 
   heroTitle    String @default("Une banque simple, où chaque opération est vérifiée par une personne réelle.")
   heroSubtitle String @default("Comptes, virements et cartes virtuelles avec une validation manuelle systématique — rien ne bouge sans un contrôle humain.")
@@ -481,12 +683,12 @@ model SiteSetting {
   telegramBotTokenEncrypted String?
   /// Identifiant de la conversation destinataire (« chat id » numérique, ou
   /// « @nomducanal »). Ce n'est pas un secret, mais sans lui rien n'est envoyé.
-  telegramChatId String?
+  telegramChatId            String?
   /// Interrupteur général. À false, lib/telegram.ts ne fait strictement rien.
-  telegramEnabled Boolean @default(false)
+  telegramEnabled           Boolean @default(false)
   /// Interrupteur par type d'événement : { "connexion_client": false, ... }.
   /// Clé absente = événement ACTIF (le défaut, cf. TELEGRAM_EVENEMENTS).
-  telegramEvents Json?
+  telegramEvents            Json?
 
   // ── Envoi d'e-mails (SMTP branché par l'administrateur) ─────────────────
   // Toutes ces colonnes sont NULLABLES ou ont un défaut : la ligne singleton
@@ -495,14 +697,14 @@ model SiteSetting {
   // place continuent donc de fonctionner à l'identique.
 
   /// Serveur d'envoi (« smtp.exemple.fr »). Vide = repli sur SMTP_HOST.
-  smtpHost String?
+  smtpHost              String?
   /// Port du serveur d'envoi. Vide = 465 en TLS implicite, 587 sinon.
-  smtpPort Int?
+  smtpPort              Int?
   /// TLS implicite (port 465). À false, la connexion démarre en clair puis passe
   /// en STARTTLS si le serveur le propose (port 587, le cas le plus courant).
-  smtpSecure Boolean @default(false)
+  smtpSecure            Boolean @default(false)
   /// Identifiant d'authentification. Vide (avec le mot de passe) = envoi anonyme.
-  smtpUser String?
+  smtpUser              String?
   /// Mot de passe SMTP, CHIFFRÉ au repos (lib/crypto.ts, AES-256-GCM), comme le
   /// jeton Telegram et le numéro de carte. Il n'est JAMAIS renvoyé par l'API
   /// (adminSite.sansSecrets le retire de la ligne servie), JAMAIS écrit dans un
@@ -510,15 +712,15 @@ model SiteSetting {
   /// nodemailer, que lib/mailer.ts masque avant de le remonter.
   smtpPasswordEncrypted String?
   /// Adresse expéditrice (« banque@exemple.fr »). Vide = repli sur SMTP_FROM.
-  smtpFromEmail String?
+  smtpFromEmail         String?
   /// Nom affiché de l'expéditeur (« EKBANKING »). Facultatif.
-  smtpFromName String?
+  smtpFromName          String?
   /// Interrupteur général de la configuration EN BASE. À false, lib/mailer.ts
   /// ignore ces colonnes et retombe sur les variables d'environnement.
-  smtpEnabled Boolean @default(false)
+  smtpEnabled           Boolean @default(false)
   /// Interrupteur par type d'e-mail : { "virement_execute": false, ... }.
   /// Clé absente = valeur par défaut du catalogue (cf. EMAIL_MODELES).
-  emailEvents Json?
+  emailEvents           Json?
 
   updatedAt   DateTime   @updatedAt
   updatedById String?

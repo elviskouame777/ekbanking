@@ -17,6 +17,7 @@ import { adminConfigRoutes } from "./routes/adminConfig.js";
 import { profileRoutes } from "./routes/profile.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { documentRoutes } from "./routes/documents.js";
+import { clientDocumentRoutesPlugin } from "./routes/clientDocuments.js";
 import { securityRoutes } from "./routes/security.js";
 import { adminSecurityRoutes } from "./routes/adminSecurity.js";
 import { qrLoginRoutes } from "./routes/qrLogin.js";
@@ -166,6 +167,11 @@ await app.register(adminConfigRoutes);
 await app.register(profileRoutes);
 await app.register(notificationRoutes);
 await app.register(documentRoutes);
+// Dossier client : pièces justificatives du titulaire (carte d'identité,
+// justificatif de domicile…). Les fichiers vivent dans PRIVATE_DIR, qui n'est
+// enregistré dans AUCUN fastifyStatic ci-dessous — c'est ce qui sépare une
+// pièce d'identité d'une fuite. Ne jamais l'y ajouter.
+await app.register(clientDocumentRoutesPlugin);
 // Réglages de sécurité du titulaire : double authentification (TOTP, obligatoire)
 // et code PIN de confirmation des connexions par QR code. Contient aussi
 // l'ENRÔLEMENT FORCÉ — les deux seules routes qui acceptent un jeton

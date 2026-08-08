@@ -19,6 +19,24 @@ import {
   generateCustomerNumber,
   normalizeCustomerNumber,
 } from "../lib/identifiers.js";
+import { getSiteSetting } from "../lib/siteConfig.js";
+import {
+  PAYS,
+  SITUATIONS_PRO,
+  SITUATIONS_AVEC_PROFESSION,
+  TRANCHES_REVENUS,
+  OBJETS_COMPTE,
+  TYPES_PIECE,
+  CODES_SITUATIONS_PRO,
+  CODES_REVENUS,
+  CODES_OBJETS_COMPTE,
+  CODES_TYPES_PIECE,
+  estPaysConnu,
+  indicatifDuPays,
+  normaliserTelephone,
+  analyserDateDeNaissance,
+  analyserDateExpirationPiece,
+} from "../lib/accountOpening.js";
 
 /**
  * Adresse email CANONIQUE : espaces retirés, casse normalisée, AVANT toute
@@ -33,13 +51,270 @@ import {
  */
 const emailCanonique = z.string().trim().toLowerCase().email();
 
-const registerSchema = z.object({
-  email: emailCanonique,
-  password: z.string().min(8),
-  firstName: z.string().min(1),
-  lastName: z.string().min(1),
-  phone: z.string().optional(),
-});
+/* ═══════════════════════════════════════════════════════════════════════════
+   DEMANDE D'OUVERTURE DE COMPTE — CE QU'UNE BANQUE DEMANDE VRAIMENT
+
+   Le formulaire ne demandait que cinq choses : nom, prénom, email, mot de passe
+   et un téléphone FACULTATIF sans le moindre contrôle de format. Un dossier
+   d'entrée en relation en demande davantage — état civil, adresse, résidence
+   fiscale, situation professionnelle, revenus, objet du compte, exposition
+   politique, pièce d'identité — et c'est ce que le schéma ci-dessous exige.
+
+   ⚠️ L'OBLIGATION EST ICI, PAS DANS LA COLONNE. Toutes les colonnes
+   correspondantes du modèle User sont NULLABLES, et doivent le rester : la table
+   est peuplée, et la clientèle antérieure à ce formulaire n'a jamais eu
+   l'occasion de renseigner quoi que ce soit. Une contrainte NOT NULL rendrait
+   toutes ces lignes invalides d'un coup, bloquerait la migration, et — plus
+   grave — sortirait des titulaires existants de leur propre banque. L'exigence
+   ne vaut donc que pour les NOUVELLES demandes, et c'est ce schéma qui la porte.
+
+   `.strict()` est délibéré : sans lui, z.object ignore SILENCIEUSEMENT tout
+   champ qu'il ne connaît pas. Un champ ajouté au formulaire mais oublié ici
+   serait accepté par le serveur, jamais enregistré, et personne ne s'en
+   apercevrait avant qu'un conseiller ne cherche une adresse qui n'existe pas.
+   Un refus bruyant vaut mieux qu'une donnée perdue en silence.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * `required_error` et `invalid_type_error` sont posés à CHAQUE champ obligatoire.
+ * Sans eux, une clé absente du corps de la requête ressort avec le message par
+ * défaut de zod — « Required », en anglais — et c'est cette chaîne-là que le
+ * demandeur lit à l'écran. `.min(1, …)` ne couvre QUE le champ présent et vide.
+ */
+const texteObligatoire = (max: number, message: string) =>
+  z
+    .string({ required_error: message, invalid_type_error: message })
+    .trim()
+    .min(1, message)
+    .max(max, `Ce champ ne peut pas dépasser ${max} caractères`);
+
+/** Champ facultatif : la chaîne vide vaut « non renseigné », jamais "" en base. */
+const texteFacultatif = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Ce champ ne peut pas dépasser ${max} caractères`)
+    .optional()
+    .transform((v) => (v ? v : undefined));
+
+/** Code ISO 3166-1 alpha-2 présent au référentiel lib/accountOpening.ts. */
+const codePays = (message: string) =>
+  z
+    .string({ required_error: message, invalid_type_error: message })
+    .trim()
+    .toUpperCase()
+    .refine((c) => estPaysConnu(c), message);
+
+/** Code appartenant à l'une des nomenclatures du référentiel. */
+const codeParmi = (codes: string[], message: string) =>
+  z
+    .string({ required_error: message, invalid_type_error: message })
+    .trim()
+    .refine((v) => codes.includes(v), message);
+
+const registerSchema = z
+  .object({
+    // ── Identité ────────────────────────────────────────────────────────────
+    firstName: texteObligatoire(80, "Le prénom est obligatoire"),
+    lastName: texteObligatoire(80, "Le nom est obligatoire"),
+    // Validée par analyserDateDeNaissance() dans le superRefine : format réel,
+    // date existante (le 31 février n'en est pas une) et majorité.
+    birthDate: texteObligatoire(10, "La date de naissance est obligatoire"),
+    birthPlace: texteObligatoire(120, "Le lieu de naissance est obligatoire"),
+    nationality: codePays("Nationalité inconnue : choisissez un pays dans la liste"),
+
+    // ── Coordonnées ─────────────────────────────────────────────────────────
+    email: emailCanonique,
+    /**
+     * TÉLÉPHONE — DÉSORMAIS OBLIGATOIRE.
+     *
+     * Le format reste celui, permissif, de la mise à jour du numéro dans
+     * l'espace client (routes/profile.ts) : chiffres, +, espaces, points,
+     * tirets et parenthèses. Les deux schémas se contredisaient — l'inscription
+     * n'imposait RIEN et la modification imposait ce jeu de caractères, si bien
+     * qu'un numéro accepté à l'ouverture pouvait être refusé le lendemain.
+     * Ce qui est ÉCRIT EN BASE est la forme internationale normalisée
+     * (« +2250700112233 »), qui satisfait les deux.
+     */
+    phoneCountry: codePays("Indicatif téléphonique inconnu : choisissez un pays dans la liste"),
+    phone: texteObligatoire(30, "Le numéro de téléphone est obligatoire").regex(
+      /^[0-9+().\s-]+$/,
+      "Numéro de téléphone invalide : chiffres, +, espaces, points et tirets uniquement"
+    ),
+
+    // ── Adresse ─────────────────────────────────────────────────────────────
+    addressLine1: texteObligatoire(160, "L'adresse est obligatoire"),
+    addressLine2: texteFacultatif(160),
+    postalCode: texteObligatoire(20, "Le code postal est obligatoire"),
+    city: texteObligatoire(120, "La ville est obligatoire"),
+    country: codePays("Pays de résidence inconnu : choisissez un pays dans la liste"),
+    taxResidenceCountry: codePays(
+      "Pays de résidence fiscale inconnu : choisissez un pays dans la liste"
+    ),
+
+    // ── Situation professionnelle et revenus ────────────────────────────────
+    employmentStatus: codeParmi(
+      CODES_SITUATIONS_PRO,
+      "Situation professionnelle inconnue : choisissez une option dans la liste"
+    ),
+    occupation: texteFacultatif(120),
+    employerName: texteFacultatif(160),
+    incomeBracket: codeParmi(
+      CODES_REVENUS,
+      "Tranche de revenus inconnue : choisissez une option dans la liste"
+    ),
+
+    // ── Objet du compte et exposition politique ─────────────────────────────
+    accountPurpose: codeParmi(
+      CODES_OBJETS_COMPTE,
+      "Objet du compte inconnu : choisissez une option dans la liste"
+    ),
+    /**
+     * Personne politiquement exposée. Un BOOLÉEN REQUIS, pas un booléen à
+     * défaut faux : « non déclaré » et « déclaré non » ne sont pas la même
+     * chose, et une case à cocher laissée vide écrirait une déclaration
+     * négative que personne n'a faite. Le formulaire pose donc deux boutons
+     * radio, sans présélection.
+     */
+    politicallyExposed: z.boolean({
+      required_error: "Indiquez si vous êtes une personne politiquement exposée",
+      invalid_type_error: "Indiquez si vous êtes une personne politiquement exposée",
+    }),
+
+    // ── Pièce d'identité ────────────────────────────────────────────────────
+    idDocumentType: codeParmi(
+      CODES_TYPES_PIECE,
+      "Type de pièce d'identité inconnu : choisissez une option dans la liste"
+    ),
+    idDocumentNumber: texteObligatoire(60, "Le numéro de la pièce d'identité est obligatoire"),
+    idDocumentCountry: codePays("Pays d'émission inconnu : choisissez un pays dans la liste"),
+    // Validée par analyserDateExpirationPiece() : une pièce périmée est refusée.
+    idDocumentExpiresAt: texteObligatoire(
+      10,
+      "La date d'expiration de la pièce d'identité est obligatoire"
+    ),
+
+    // ── Sécurité et déclaration ─────────────────────────────────────────────
+    password: z
+      .string({
+        required_error: "Le mot de passe est obligatoire",
+        invalid_type_error: "Le mot de passe est obligatoire",
+      })
+      .min(8, "Le mot de passe doit faire au moins 8 caractères"),
+    /**
+     * Déclaration sur l'honneur d'exactitude. `z.literal(true)` et non
+     * `z.boolean()` : un `false` doit être un REFUS, pas une valeur acceptée.
+     * L'instant de la déclaration est horodaté en base (User.kycDeclaredAt).
+     */
+    declarationAccepted: z.literal(true, {
+      errorMap: () => ({
+        message: "Vous devez certifier l'exactitude des informations déclarées",
+      }),
+    }),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    // Les trois contrôles composés : ils ont besoin de PLUSIEURS champs, ou
+    // d'une règle métier (majorité, pièce en cours de validité) que zod seul
+    // ne sait pas exprimer. Chaque message est posé sur SON champ, pour que le
+    // formulaire puisse désigner précisément ce qui est en cause.
+
+    const naissance = analyserDateDeNaissance(data.birthDate);
+    if (!naissance.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["birthDate"], message: naissance.message });
+    }
+
+    const expiration = analyserDateExpirationPiece(data.idDocumentExpiresAt);
+    if (!expiration.ok) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["idDocumentExpiresAt"],
+        message: expiration.message,
+      });
+    }
+
+    const telephone = normaliserTelephone(data.phone, data.phoneCountry);
+    if (!telephone.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["phone"], message: telephone.message });
+    }
+
+    // La profession n'est exigée que là où elle a une réponse : la demander à un
+    // étudiant ou à une personne sans emploi ne produirait qu'un champ rempli
+    // d'un point pour passer la validation.
+    if (SITUATIONS_AVEC_PROFESSION.has(data.employmentStatus) && !data.occupation) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["occupation"],
+        message: "Indiquez la profession exercée",
+      });
+    }
+  });
+
+/**
+ * Erreur de validation SERVIE LISIBLE.
+ *
+ * `error.flatten()` range les messages de champ dans `fieldErrors` et laisse
+ * `formErrors` vide. Or les trois frontends lisent
+ * `data.error.formErrors[0] || data.error` (client-app/app.js) : sans ce
+ * report, le client voyait « [object Object] » à la place de la raison du
+ * refus. On garde la structure complète — le formulaire peut désigner le champ
+ * fautif — et on remonte en tête la première phrase de chaque champ.
+ */
+function erreurValidation(erreur: z.ZodError) {
+  const plat = erreur.flatten();
+  const parChamp = Object.entries(plat.fieldErrors)
+    .map(([champ, messages]) => {
+      const premier = Array.isArray(messages) ? messages[0] : undefined;
+      return premier ? `${LIBELLES_CHAMPS[champ] ?? champ} : ${premier}` : null;
+    })
+    .filter((m): m is string => Boolean(m));
+
+  /**
+   * Le refus de `.strict()` arrive en anglais (« Unrecognized key(s) in
+   * object »), et sans champ auquel se raccrocher. Il ne peut venir que d'un
+   * formulaire qui a divergé du serveur, jamais d'une saisie ; on le traduit
+   * quand même, parce qu'un demandeur ne doit pas lire de l'anglais technique
+   * sur l'écran d'ouverture de compte de sa banque.
+   */
+  const generaux = plat.formErrors.map((message) =>
+    message.startsWith("Unrecognized key")
+      ? "Votre formulaire a envoyé des informations que la banque ne reconnaît pas. " +
+        "Rechargez la page (Ctrl+F5) et renvoyez votre demande."
+      : message
+  );
+
+  return { ...plat, formErrors: [...generaux, ...parChamp] };
+}
+
+/** Intitulés lisibles des champs, pour que le refus nomme ce qui est en cause. */
+const LIBELLES_CHAMPS: Record<string, string> = {
+  firstName: "Prénom",
+  lastName: "Nom",
+  birthDate: "Date de naissance",
+  birthPlace: "Lieu de naissance",
+  nationality: "Nationalité",
+  email: "Email",
+  phone: "Téléphone",
+  phoneCountry: "Indicatif téléphonique",
+  addressLine1: "Adresse",
+  addressLine2: "Complément d'adresse",
+  postalCode: "Code postal",
+  city: "Ville",
+  country: "Pays de résidence",
+  taxResidenceCountry: "Pays de résidence fiscale",
+  employmentStatus: "Situation professionnelle",
+  occupation: "Profession",
+  employerName: "Employeur",
+  incomeBracket: "Revenus annuels",
+  accountPurpose: "Objet du compte",
+  politicallyExposed: "Personne politiquement exposée",
+  idDocumentType: "Type de pièce d'identité",
+  idDocumentNumber: "Numéro de la pièce d'identité",
+  idDocumentCountry: "Pays d'émission de la pièce",
+  idDocumentExpiresAt: "Expiration de la pièce",
+  password: "Mot de passe",
+  declarationAccepted: "Déclaration d'exactitude",
+};
 
 /** Connexion de l'ADMINISTRATEUR : elle, reste à l'email (compte interne). */
 const loginSchema = z.object({
@@ -364,10 +639,99 @@ async function journaliser(
 }
 
 export async function authRoutes(app: FastifyInstance) {
+  /* ═════════════════════════════════════════════════════════════════════════
+     RÉFÉRENTIEL DU FORMULAIRE D'OUVERTURE — PUBLIC, SANS AUTHENTIFICATION
+
+     Le formulaire d'inscription est rempli par quelqu'un qui n'a, par
+     définition, aucun compte : cette route ne peut pas être protégée. Elle ne
+     divulgue rien — des listes de pays et des nomenclatures écrites dans le
+     code, plus le pays retenu par l'administration, qui est déjà lisible sur
+     tout IBAN émis par la banque.
+
+     POURQUOI LE SERVEUR SERT CES LISTES plutôt que le formulaire les écrire :
+     ce sont EXACTEMENT les valeurs que le schéma zod ci-dessus accepte. Recopiées
+     dans la page, elles dériveraient au premier ajout — le client choisirait une
+     option que le serveur refuse, sans comprendre pourquoi.
+
+     ─────────────────────────────────────────────────────────────────────────
+     L'INDICATIF PAR DÉFAUT SUIT `ibanCountry`, LE PAYS CHOISI PAR L'ADMIN
+     ─────────────────────────────────────────────────────────────────────────
+     C'est le seul pays que l'administration désigne aujourd'hui (écran
+     « Site web »), et il commande déjà la fabrication des IBAN. Le déduire ici
+     évite une seconde colonne à tenir à jour, et surtout évite le cas où les
+     deux réglages divergent sans que personne ne s'en aperçoive.
+
+     Le couplage reste BORNÉ, et c'est ce qui le rend acceptable : cet indicatif
+     n'est qu'une PRÉSÉLECTION dans une liste de plus de cent pays, que le
+     demandeur change d'un clic. Il ne réécrit aucun numéro déjà enregistré, et
+     changer `ibanCountry` ne touche donc rien d'autre que la ligne surlignée à
+     l'ouverture du formulaire.
+
+     Si un jour la banque émet des IBAN d'un pays et ouvre des comptes à des
+     résidents d'un autre — c'est le seul cas où les deux se séparent —, il
+     faudra une colonne `defaultPhoneCountry` sur SiteSetting, initialisée
+     depuis `ibanCountry`. Tant que ce cas n'existe pas, l'ajouter serait un
+     réglage de plus à maintenir pour une valeur toujours identique.
+     ═════════════════════════════════════════════════════════════════════════ */
+  app.get("/api/auth/register-options", async (_request, reply) => {
+    let paysDefaut = "FR";
+    try {
+      const setting = await getSiteSetting();
+      // Le référentiel des pays est plus large que celui des IBAN : si jamais un
+      // code d'IBAN n'y figurait pas, on retombe sur FR plutôt que de servir un
+      // indicatif nul que le formulaire ne saurait pas présélectionner.
+      if (setting.ibanCountry && estPaysConnu(setting.ibanCountry)) {
+        paysDefaut = setting.ibanCountry;
+      }
+    } catch (err) {
+      // Configuration illisible : le formulaire doit rester utilisable. Le
+      // demandeur choisira son indicatif lui-même, ce qu'il peut faire de toute
+      // façon — une liste déroulante mal présélectionnée n'empêche personne de
+      // s'inscrire, une page en erreur oui.
+      app.log.error({ err }, "Réglages du site illisibles pour le formulaire d'inscription");
+    }
+
+    reply.header("Cache-Control", "no-cache");
+    return {
+      phoneCountryDefaut: paysDefaut,
+      indicatifDefaut: indicatifDuPays(paysDefaut),
+      pays: PAYS,
+      situationsPro: SITUATIONS_PRO,
+      situationsAvecProfession: [...SITUATIONS_AVEC_PROFESSION],
+      revenus: TRANCHES_REVENUS,
+      objetsCompte: OBJETS_COMPTE,
+      typesPiece: TYPES_PIECE,
+    };
+  });
+
   app.post("/api/auth/client/register", async (request, reply) => {
     const parsed = registerSchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
-    const { email, password, firstName, lastName, phone } = parsed.data;
+    if (!parsed.success) return reply.code(400).send({ error: erreurValidation(parsed.error) });
+    const { email, password, firstName, lastName } = parsed.data;
+
+    /**
+     * Les trois valeurs COMPOSÉES sont recalculées ici à partir des mêmes
+     * fonctions que le schéma : elles ne peuvent plus échouer (le superRefine
+     * vient de le vérifier), mais le typage l'ignore et ce garde-fou est ce qui
+     * l'honore. S'il se déclenchait un jour, ce serait le signe que le schéma
+     * et le traitement ont divergé — un 400 vaut mieux qu'une date invalide
+     * écrite en base.
+     */
+    const naissance = analyserDateDeNaissance(parsed.data.birthDate);
+    const expirationPiece = analyserDateExpirationPiece(parsed.data.idDocumentExpiresAt);
+    const telephone = normaliserTelephone(parsed.data.phone, parsed.data.phoneCountry);
+    if (!naissance.ok || !expirationPiece.ok || !telephone.ok) {
+      return reply.code(400).send({
+        error:
+          (!naissance.ok && naissance.message) ||
+          (!expirationPiece.ok && expirationPiece.message) ||
+          (!telephone.ok && telephone.message) ||
+          "Demande incomplète.",
+      });
+    }
+    // Forme internationale (« +2250700112233 ») : une seule écriture en base,
+    // comparable et appelable, quelle que soit la façon dont le client l'a tapée.
+    const phone = telephone.valeur;
 
     // Recherche insensible à la casse : l'email entrant est déjà canonique, mais on
     // se protège aussi d'une éventuelle ligne héritée qui ne le serait pas encore.
@@ -399,6 +763,49 @@ export async function authRoutes(app: FastifyInstance) {
           firstName,
           lastName,
           phone,
+
+          /* ── DOSSIER D'OUVERTURE ──────────────────────────────────────────
+             Toutes ces colonnes sont nullables au schéma (la clientèle
+             existante ne les a pas) ; elles sont pourtant TOUTES renseignées
+             ici, parce que le schéma zod vient de les exiger. Les nomenclatures
+             sont stockées en CODE (« salarie », « rev_2 », « CI »), jamais en
+             libellé : un libellé se réécrit sans changer le sens des dossiers
+             déjà enregistrés. */
+          /* Le pays RETENU par la normalisation, jamais celui de la liste :
+             quand le demandeur tape « +225 07 … » avec « France » sélectionné,
+             c'est le numéro qui fait foi. Écrire le code de la liste produisait
+             une ligne qui se contredisait — numéro ivoirien, « indicatif choisi :
+             France » — et la fiche du back-office l'affichait telle quelle. */
+          phoneCountry: telephone.paysRetenu,
+          birthDate: naissance.valeur,
+          birthPlace: parsed.data.birthPlace,
+          nationality: parsed.data.nationality,
+
+          addressLine1: parsed.data.addressLine1,
+          addressLine2: parsed.data.addressLine2 ?? null,
+          postalCode: parsed.data.postalCode,
+          city: parsed.data.city,
+          country: parsed.data.country,
+          taxResidenceCountry: parsed.data.taxResidenceCountry,
+
+          employmentStatus: parsed.data.employmentStatus,
+          occupation: parsed.data.occupation ?? null,
+          employerName: parsed.data.employerName ?? null,
+          incomeBracket: parsed.data.incomeBracket,
+
+          accountPurpose: parsed.data.accountPurpose,
+          politicallyExposed: parsed.data.politicallyExposed,
+
+          idDocumentType: parsed.data.idDocumentType,
+          idDocumentNumber: parsed.data.idDocumentNumber,
+          idDocumentCountry: parsed.data.idDocumentCountry,
+          idDocumentExpiresAt: expirationPiece.valeur,
+
+          // Horodatage de la déclaration sur l'honneur, cochée à l'instant.
+          // C'est aussi ce qui distingue un dossier RENSEIGNÉ d'un dossier
+          // jamais rempli : sans lui, la fiche d'un ancien client et celle d'un
+          // nouveau se ressembleraient dans le back-office.
+          kycDeclaredAt: new Date(),
         },
       });
     } catch (err) {
@@ -436,6 +843,11 @@ export async function authRoutes(app: FastifyInstance) {
     notifierTelegram("inscription", "Nouvelle demande d'ouverture de compte", [
       { label: "Demandeur", valeur: `${user.firstName} ${user.lastName}` },
       { label: "Email", valeur: user.email },
+      // Le téléphone est désormais obligatoire : c'est par lui que le conseiller
+      // rappelle un dossier incomplet. Rien de plus n'est envoyé — ni date de
+      // naissance, ni adresse, ni pièce d'identité : Telegram est un canal
+      // tiers, il n'a pas à porter le dossier d'entrée en relation.
+      { label: "Téléphone", valeur: user.phone ?? "—" },
       { label: "Numéro client", valeur: formatCustomerNumber(customerNumber) ?? customerNumber },
       { label: "À traiter dans", valeur: "Admin → Clients (file « en attente »)" },
     ]);

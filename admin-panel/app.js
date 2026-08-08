@@ -67,6 +67,29 @@ function showMsg(el, text, type = "info") {
   el.style.display = text ? "block" : "none";
 }
 
+/* =====================================================================
+   NOM D'UN FICHIER TÉLÉCHARGÉ — CELUI DU SERVEUR, JAMAIS CELUI DU CLIENT
+
+   Les pièces du dossier et les justificatifs de virement sont déposés PAR
+   LE CLIENT, qui en choisit librement le nom ET l'extension. Poser ce nom
+   dans `a.download` faisait atterrir « RIB.exe » ou « attestation.hta »
+   dans le dossier « Téléchargements » d'un employé de la banque, sur un
+   bouton libellé « Ouvrir la pièce » — et les en-têtes de protection du
+   serveur (attachment, nosniff, CSP sandbox) n'y pouvaient rien : ils
+   gouvernent une navigation, pas un fetch() suivi d'un a.download.
+
+   Le serveur compose désormais un nom sûr (libellé de la pièce +
+   extension RÉELLE, prouvée par les octets) et le pose dans
+   Content-Disposition. C'est CELUI-LÀ qu'on lit ici. Jumeau exact de
+   ekNomDepuisEntete() dans client-app/app.js.
+   ===================================================================== */
+function ekNomDepuisEntete(entete, repli) {
+  if (!entete) return repli;
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(entete);
+  if (!m || !m[1]) return repli;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+}
+
 /**
  * Petite fiche d'information sur l'administrateur connecté.
  *

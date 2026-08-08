@@ -410,7 +410,6 @@
 
     /** Téléchargement du justificatif : la route exige le jeton, donc fetch + blob. */
     async function downloadDocument(btn) {
-      const original = (current && current.documentOriginalName) || "justificatif";
       btn.disabled = true;
       try {
         const res = await fetch("/api/admin/transfers/" + encodeURIComponent(transferId) + "/document", {
@@ -424,14 +423,19 @@
           } catch (_) { /* réponse non JSON : on garde le code d'état */ }
           throw new Error(detail);
         }
+        /* Nom du fichier : celui que le SERVEUR compose (libellé + extension
+           réelle, prouvée par les octets), jamais documentOriginalName — que
+           le client choisit, extension comprise. Voir ekNomDepuisEntete()
+           dans admin-panel/app.js. */
+        const nomSur = ekNomDepuisEntete(res.headers.get("Content-Disposition"), "justificatif");
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
-        const link = make("a", { attrs: { href: url, download: original } });
+        const link = make("a", { attrs: { href: url, download: nomSur } });
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
         setTimeout(() => URL.revokeObjectURL(url), 10000);
-        showMsg(msgEl, "Justificatif téléchargé : " + original, "success");
+        showMsg(msgEl, "Justificatif téléchargé : " + nomSur, "success");
       } catch (e) {
         showMsg(msgEl, e.message || "Téléchargement impossible.", "error");
       } finally {

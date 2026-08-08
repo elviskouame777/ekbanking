@@ -112,6 +112,26 @@ export function formatCustomerNumber(numero?: string | null): string | null {
   return chiffres.replace(/(\d{2})(?=\d)/g, "$1 ").trim();
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   RÉFÉRENCE D'UN VIREMENT
+
+   Le modèle Transfer n'a AUCUNE colonne de référence : on dérive un identifiant
+   court, stable et dictable de son identifiant technique.
+
+   ⚠️ CETTE FONCTION EST LA SEULE SOURCE DE LA RÉFÉRENCE. Elle vit ici, et non
+   dans routes/transfers.ts où elle est née, parce que DEUX écrits la citent
+   désormais : le courrier envoyé au client (« virement_execute », variable
+   {{reference}}) et l'avis de virement PDF. Deux formules différentes pour la
+   même opération rendraient impossible le rapprochement entre le PDF que le
+   client montre et le courrier qu'il a reçu — et un conseiller ne retrouverait
+   pas l'opération à partir de la référence qu'on lui dicte.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/** « VIR-3F2A9C10B7 » — dérivée de l'identifiant, donc stable et sans état. */
+export function referenceVirement(transfer: { id: string }): string {
+  return `VIR-${transfer.id.replace(/-/g, "").slice(0, 10).toUpperCase()}`;
+}
+
 function luhnCheckDigit(digitsWithoutCheck: string): string {
   let sum = 0;
   let double = true; // le check digit sera en position finale (traité comme pair depuis la droite)

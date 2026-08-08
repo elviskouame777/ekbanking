@@ -37,17 +37,51 @@ function clearSession() {
   localStorage.removeItem(USER_KEY);
 }
 
+/* =====================================================================
+   UN 401 SUR UNE ROUTE DE SESSION = LA SESSION EST MORTE
+
+   Ce que faisait ce code : lever une exception, et rien d'autre. Le jeton
+   restait en stock. Un jeton non expiré mais RÉVOQUÉ côté serveur — mot de
+   passe changé (tokenVersion incrémenté) ou compte suspendu — laissait donc
+   le client sur un tableau de bord qui affichait son nom, ses cartes vides
+   et « Session expirée, veuillez vous reconnecter » au milieu ; et comme le
+   jeton restait en stock, chaque retour par la vitrine (shared/session-lien.js)
+   le ramenait au même endroit. La page de connexion, elle, savait se soigner :
+   son script de <head> efface un jeton refusé. Toutes les autres non.
+
+   ⚠️ LE FILTRE SUR /api/auth/ N'EST PAS UNE PRÉCAUTION DÉCORATIVE. La
+   connexion elle-même répond 401 sur un mot de passe faux et sur un code à
+   six chiffres faux. Sans cette exclusion, une faute de frappe rechargerait
+   la page de connexion et emporterait le message d'erreur : le client
+   verrait un formulaire vide, sans savoir ce qui s'est passé. Ces routes
+   n'ont pas de session à perdre — elles servent à en obtenir une.
+
+   ⚠️ On ne redirige QUE si un jeton a réellement été envoyé. Un 401 sur une
+   requête anonyme ne dit rien d'une session : il n'y en avait pas.
+   ===================================================================== */
 async function api(path, options = {}) {
+  const jetonEnvoye = getToken();
   const res = await fetch(path, {
     ...options,
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
+      ...(jetonEnvoye ? { Authorization: `Bearer ${jetonEnvoye}` } : {}),
       ...(options.headers || {}),
     },
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+
+  if (res.status === 401 && jetonEnvoye && String(path).indexOf("/api/auth/") !== 0) {
+    clearSession();
+    /* replace() et non href : la page morte ne doit pas rester dans
+       l'historique, sinon le bouton « précédent » y ramène. */
+    window.location.replace("/app/login.html");
+    // On lève quand même : l'appelant ne doit pas continuer avec des données
+    // absentes pendant le temps que met la navigation à s'engager.
+    throw new Error(data?.error || "Session expirée : reconnectez-vous.");
+  }
+
   if (!res.ok) throw new Error(data?.error?.formErrors?.[0] || data?.error || `Erreur ${res.status}`);
   return data;
 }
@@ -77,6 +111,113 @@ function showMsg(el, text, type = "info") {
 }
 
 /* =====================================================================
+   TÉLÉCHARGEMENT D'UN FICHIER AUTHENTIFIÉ (PDF, pièce du dossier…)
+   ---------------------------------------------------------------------
+   Un <a href> ordinaire ne peut pas porter l'en-tête Authorization : il
+   faut donc passer par fetch, puis fabriquer un lien de téléchargement
+   sur le blob reçu.
+
+   Ces trois fonctions vivent ICI, dans le script chargé par toutes les
+   pages, parce que TROIS écrans en ont besoin : le tableau de bord
+   (relevé, attestation d'IBAN), les virements (avis de virement) et le
+   dossier client (relecture d'une pièce déposée). dashboard.html et
+   profile.html portent encore chacun leur copie locale d'un helper
+   équivalent, antérieure à celui-ci ; elles continuent de fonctionner
+   telles quelles — les noms sont volontairement distincts pour qu'aucune
+   déclaration ne se marche dessus.
+   ===================================================================== */
+
+/** Nom de fichier proposé par le serveur (Content-Disposition), à défaut le nôtre. */
+function ekNomDepuisEntete(entete, repli) {
+  if (!entete) return repli;
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(entete);
+  if (!m || !m[1]) return repli;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+}
+
+/** Message lisible tiré d'une réponse d'erreur JSON (objet zod compris). */
+async function ekMessageErreur(res) {
+  let data = null;
+  try { data = await res.json(); } catch { data = null; }
+  const brut = data && data.error;
+  if (typeof brut === "string" && brut.trim()) return brut;
+  if (brut && brut.formErrors && brut.formErrors[0]) return brut.formErrors[0];
+  if (brut && brut.fieldErrors) {
+    const premier = Object.values(brut.fieldErrors)[0];
+    if (premier && premier[0]) return premier[0];
+  }
+  if (res.status === 401) return "Session expirée : reconnectez-vous pour obtenir ce document.";
+  if (res.status === 404) return "Ce document est introuvable.";
+  return `Le document n'a pas pu être édité (erreur ${res.status}).`;
+}
+
+/**
+ * Télécharge un fichier servi par une route authentifiée.
+ * NE LÈVE JAMAIS : le message part dans la zone d'état passée en argument,
+ * et les boutons sont toujours réactivés — un échec ne doit pas laisser
+ * l'écran figé sur un bouton mort.
+ *
+ * @param {string}      url        route à appeler
+ * @param {string}      nomParDefaut nom du fichier si le serveur n'en propose pas
+ * @param {HTMLElement} statusEl   zone .msg role="status" où écrire
+ * @param {Array}       boutons    boutons à désactiver pendant l'appel
+ * @param {string}      succes     phrase affichée une fois le fichier reçu
+ */
+async function ekTelechargerFichier(url, nomParDefaut, statusEl, boutons, succes) {
+  const liste = boutons || [];
+  const rendre = () => liste.forEach((b) => { if (b) b.disabled = false; });
+  liste.forEach((b) => { if (b) b.disabled = true; });
+  if (statusEl) showMsg(statusEl, "Préparation du document… quelques secondes.", "info");
+
+  let res;
+  try {
+    res = await fetch(url, {
+      headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
+      cache: "no-store",
+    });
+  } catch {
+    if (statusEl) showMsg(statusEl, "Serveur injoignable : le document n'a pas pu être obtenu.", "error");
+    rendre();
+    return false;
+  }
+
+  if (!res.ok) {
+    if (statusEl) showMsg(statusEl, await ekMessageErreur(res), "error");
+    rendre();
+    return false;
+  }
+
+  let blob;
+  try {
+    blob = await res.blob();
+  } catch {
+    if (statusEl) showMsg(statusEl, "Document reçu mais illisible. Réessayez dans un instant.", "error");
+    rendre();
+    return false;
+  }
+
+  const nom = ekNomDepuisEntete(res.headers.get("Content-Disposition"), nomParDefaut);
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = nom;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    /* Révocation différée : Firefox annule un téléchargement dont l'URL
+       d'objet disparaît dans le même tour de boucle. */
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
+  }
+
+  if (statusEl) showMsg(statusEl, `${succes} Fichier : ${nom}`, "success");
+  rendre();
+  return true;
+}
+
+/* =====================================================================
    NAVIGATION CLIENT
    ---------------------------------------------------------------------
    Chaque entrée porte son icône (data-icon), remplie par shared/icons.js.
@@ -91,6 +232,11 @@ const NAV_ITEMS = [
   { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users" },
   { href: "transfer.html", label: "Virements", icon: "transfer" },
   { href: "cards.html", label: "Cartes", icon: "card" },
+  // Dossier client : les pièces justificatives du titulaire. Une entrée de
+  // navigation à part entière, et non un onglet du profil : c'est un endroit
+  // où le client revient (pièce refusée à redéposer, carte d'identité qui
+  // expire), et un conseiller doit pouvoir lui dire où aller en une phrase.
+  { href: "documents.html", label: "Mon dossier", icon: "document" },
 ];
 
 /**

@@ -217,6 +217,19 @@
   }
   .tr-foot .hint { margin-top: 0; }
 
+  /* Les deux actions de pied de carte (avis PDF, annulation). Sur écran
+     étroit elles passent à la ligne au lieu de se comprimer. */
+  .tr-actions {
+    display: flex;
+    gap: var(--ek-sp-3);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  @media (max-width: 560px) {
+    .tr-actions { width: 100%; }
+    .tr-actions > button { flex: 1 1 100%; }
+  }
+
   .live-flag {
     display: inline-block;
     margin-left: var(--ek-sp-2);
@@ -896,6 +909,44 @@
       return box;
     }
 
+    /* --- Avis de virement (PDF) ---------------------------------------
+       Disponible à TOUT statut, parce que le document CHANGE d'identité avec
+       le statut : « avis de virement » seulement quand l'argent est parti,
+       « accusé de réception d'ordre » tant qu'il ne l'est pas, « avis de
+       non-exécution » quand la banque a refusé. Le libellé du bouton dit
+       exactement ce que le client va obtenir — il ne doit pas croire qu'il
+       télécharge une preuve de paiement pour un ordre encore en attente.
+       La justification complète est dans backend/src/lib/pdf.ts. */
+
+    function libelleAvis(status) {
+      if (status === "COMPLETED") return "Avis de virement (PDF)";
+      if (status === "REJECTED" || status === "CANCELLED") return "Avis de non-exécution (PDF)";
+      return "Accusé de réception d'ordre (PDF)";
+    }
+
+    function renderAvis(t, feedback) {
+      var button = el("button", "secondary", libelleAvis(t.status));
+      button.type = "button";
+      button.title = t.status === "COMPLETED"
+        ? "Document attestant que ce virement a été exécuté."
+        : (t.status === "REJECTED" || t.status === "CANCELLED")
+          ? "Document attestant que ce virement n'a PAS été exécuté."
+          : "Document accusant réception de votre ordre. Il ne vaut pas justificatif de paiement.";
+      withIcon(button, "download");
+      button.addEventListener("click", function () {
+        /* ekTelechargerFichier (app.js) ne lève jamais : elle écrit dans la
+           zone d'état et réactive le bouton, y compris en cas d'échec. */
+        ekTelechargerFichier(
+          "/api/client/transfers/" + encodeURIComponent(t.id) + "/notice",
+          "avis-virement.pdf",
+          feedback,
+          [button],
+          "Document téléchargé."
+        );
+      });
+      return button;
+    }
+
     /* --- Annulation --------------------------------------------------- */
     function renderCancel(t, card) {
       var button = el("button", "secondary", "Annuler ce virement");
@@ -948,13 +999,25 @@
       if (t.requirement === "CODE") card.appendChild(renderCodeAsk(t));
       else if (t.requirement === "DOCUMENT") card.appendChild(renderDocumentAsk(t));
 
+      /* Zone de réponse des actions de pied de carte (téléchargement de
+         l'avis). Règle F : role="status", elle ne se replie JAMAIS derrière
+         l'aide « ? » — la cacher rendrait le bouton muet. */
+      var feedback = el("div", "msg");
+      feedback.setAttribute("role", "status");
+      feedback.setAttribute("aria-live", "polite");
+      feedback.style.display = "none";
+
       var foot = el("div", "tr-foot");
       var footHint = el("span", "hint", footerLabel(t));
       /* Marqué pour que repaintFooters() ne remplace pas ce message-là. */
       if (t.status === "BLOCKED") footHint.setAttribute("data-hold", "1");
       foot.appendChild(footHint);
-      foot.appendChild(renderCancel(t, card));
+      var actions = el("div", "tr-actions");
+      actions.appendChild(renderAvis(t, feedback));
+      actions.appendChild(renderCancel(t, card));
+      foot.appendChild(actions);
       card.appendChild(foot);
+      card.appendChild(feedback);
 
       return card;
     }
@@ -995,6 +1058,21 @@
         var note = renderAdminNote(n);
         if (note) card.appendChild(note);
 
+        /* C'est ICI que l'avis sert le plus : pour montrer à un bénéficiaire
+           que l'argent n'est PAS parti, sans lui ouvrir son espace client. */
+        var feedback = el("div", "msg");
+        feedback.setAttribute("role", "status");
+        feedback.setAttribute("aria-live", "polite");
+        feedback.style.display = "none";
+        var foot = el("div", "tr-foot");
+        foot.appendChild(el("span", "hint",
+          "Ce virement n'a pas été exécuté : aucun montant n'a quitté votre compte."));
+        var actions = el("div", "tr-actions");
+        actions.appendChild(renderAvis(n, feedback));
+        foot.appendChild(actions);
+        card.appendChild(foot);
+        card.appendChild(feedback);
+
         noticesEl.appendChild(card);
       }
     }
@@ -1010,11 +1088,24 @@
         return;
       }
 
+      /* Zone de réponse commune aux téléchargements lancés depuis le tableau.
+         Placée AVANT le tableau : sur un long historique, un message écrit
+         tout en bas passerait inaperçu. Règle F : role="status", elle ne se
+         replie pas derrière l'aide « ? ». */
+      var histoMsg = el("div", "msg");
+      histoMsg.setAttribute("role", "status");
+      histoMsg.setAttribute("aria-live", "polite");
+      histoMsg.style.display = "none";
+      historyEl.appendChild(histoMsg);
+
       var table = document.createElement("table");
       var thead = document.createElement("thead");
       var headRow = document.createElement("tr");
       var columns = ["Date", "Sens", "Type", "Destination", "Montant", "Avancement", "Statut"];
       for (var c = 0; c < columns.length; c++) headRow.appendChild(el("th", null, columns[c]));
+      var thAction = el("th", "col-actions");
+      thAction.appendChild(el("span", "visually-hidden", "Document"));
+      headRow.appendChild(thAction);
       thead.appendChild(headRow);
       table.appendChild(thead);
 
@@ -1032,10 +1123,44 @@
         var statusCell = document.createElement("td");
         statusCell.appendChild(el("span", statusBadgeClass(t.status), statusLabel(t.status)));
         row.appendChild(statusCell);
+
+        /* Colonne « document ». UNIQUEMENT pour les virements que J'ÉMETS :
+           le serveur refuse l'avis au destinataire d'un virement interne (il
+           y lirait le motif, le message du conseiller et l'IBAN débité), et
+           proposer un bouton qui répond 404 serait une promesse en l'air. */
+        var actionCell = el("td", "actions");
+        if (sender) actionCell.appendChild(renderAvisCompact(t, histoMsg));
+        row.appendChild(actionCell);
+
         tbody.appendChild(row);
       }
       table.appendChild(tbody);
       historyEl.appendChild(table);
+    }
+
+    /** Bouton d'avis réduit à son icône, pour la colonne du tableau. */
+    function renderAvisCompact(t, feedback) {
+      var button = el("button", "secondary", "");
+      button.type = "button";
+      var libelle = libelleAvis(t.status);
+      button.title = libelle;
+      button.setAttribute("aria-label", libelle + " du " + formatDate(t.requestedAt));
+      withIcon(button, "download");
+      /* Sans EKIcons, le bouton resterait vide et muet : on lui rend un
+         libellé écrit plutôt qu'un carré cliquable sans signification. */
+      if (button.getAttribute("data-icon-done") !== "1") {
+        button.appendChild(document.createTextNode("Avis"));
+      }
+      button.addEventListener("click", function () {
+        ekTelechargerFichier(
+          "/api/client/transfers/" + encodeURIComponent(t.id) + "/notice",
+          "avis-virement.pdf",
+          feedback,
+          [button],
+          "Document téléchargé."
+        );
+      });
+      return button;
     }
 
     /* ==================================================================

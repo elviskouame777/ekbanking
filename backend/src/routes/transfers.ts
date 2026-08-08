@@ -22,10 +22,14 @@ import {
   compteMasque,
 } from "../lib/telegram.js";
 import { notifierParEmail, baseUrlPublique } from "../lib/mailer.js";
+// Référence de l'opération (« VIR-… ») : source UNIQUE, partagée avec l'avis de
+// virement PDF (routes/documents.ts). Ne jamais la re-dériver ailleurs.
+import { referenceVirement } from "../lib/identifiers.js";
 import {
   storePrivateDocument,
   readPrivateDocument,
   deletePrivateDocument,
+  nomDeTelechargement,
   PrivateFileError,
   MAX_DOCUMENT_BYTES,
 } from "../lib/privateFiles.js";
@@ -221,15 +225,6 @@ function alerterDecisionVirement(
 type LigneDecision = string | { label: string; valeur: unknown };
 
 /**
- * Référence de l'opération citée dans les courriers. Le modèle n'a pas de
- * colonne dédiée : on dérive un identifiant court et stable de l'identifiant du
- * virement, que le client peut redonner à son conseiller.
- */
-function referenceVirement(transfer: Transfer): string {
-  return `VIR-${transfer.id.replace(/-/g, "").slice(0, 10).toUpperCase()}`;
-}
-
-/**
  * Courrier au DONNEUR D'ORDRE après une décision définitive sur son virement.
  *
  * Comme alerterDecisionVirement, l'appel n'est PAS attendu : l'argent a déjà
@@ -276,14 +271,23 @@ function alerterClientVirement(
   );
 }
 
-/** En-têtes de téléchargement d'un justificatif (jamais rendu inline). */
+/** En-têtes de téléchargement d'un justificatif (jamais rendu inline).
+ *
+ * ⚠️ LE NOM RENDU EST COMPOSÉ PAR LE SERVEUR. `documentOriginalName` reste
+ * affiché à l'écran, mais il ne nomme plus le fichier écrit sur le poste du
+ * conseiller : nom et extension sont choisis par le client, et `attachment` +
+ * `nosniff` + `sandbox` ne protègent qu'une navigation, pas un fetch() suivi
+ * d'un a.download. Même règle que le dossier client (routes/clientDocuments.ts).
+ */
 function sendDocument(reply: FastifyReply, transfer: Transfer, buffer: Buffer) {
-  const original = transfer.documentOriginalName ?? "justificatif";
-  const ascii = original.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  const nom = nomDeTelechargement(
+    `justificatif ${referenceVirement(transfer)}`,
+    transfer.documentMimeType
+  );
   reply.header("Content-Type", transfer.documentMimeType ?? "application/octet-stream");
   reply.header(
     "Content-Disposition",
-    `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(original)}`
+    `attachment; filename="${nom}"; filename*=UTF-8''${encodeURIComponent(nom)}`
   );
   reply.header("Content-Security-Policy", "default-src 'none'; sandbox");
   reply.header("X-Content-Type-Options", "nosniff");
@@ -651,9 +655,11 @@ async function clientTransferRoutes(app: FastifyInstance) {
         .send({ error: `Fichier trop volumineux (max ${MAX_DOCUMENT_BYTES / 1024 / 1024} Mo).` });
     }
 
-    let stored: { storedName: string; sizeBytes: number };
+    /* Type déduit des OCTETS, jamais du `Content-Type` annoncé par le déposant
+       (lib/privateFiles.ts). Le fichier est aussi chiffré au repos. */
+    let stored: Awaited<ReturnType<typeof storePrivateDocument>>;
     try {
-      stored = await storePrivateDocument(file.mimetype, buffer);
+      stored = await storePrivateDocument(buffer);
     } catch (err) {
       if (err instanceof PrivateFileError) return reply.code(400).send({ error: err.message });
       throw err;
@@ -666,8 +672,9 @@ async function clientTransferRoutes(app: FastifyInstance) {
       where: { id },
       data: {
         documentPath: stored.storedName,
+        // Nom du client : conservé pour l'AFFICHER, jamais pour nommer un fichier.
         documentOriginalName: file.filename?.slice(0, 200) ?? "justificatif",
-        documentMimeType: file.mimetype,
+        documentMimeType: stored.mimeType,
         documentUploadedAt: new Date(),
         documentVerifiedAt: null,
       },

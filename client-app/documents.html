@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mon dossier — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     Complément local de la page « Mon dossier ».
+     Uniquement des tokens var(--ek-*) : aucune couleur en dur.
+     ------------------------------------------------------------------ */
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  /* Bandeau d'état du dossier (complet / pièces manquantes). */
+  .dossier-etat {
+    margin: 0 0 var(--ek-sp-5);
+    padding: 12px 16px;
+    background: var(--ek-cream);
+    border: 1px solid var(--ek-cream-line);
+    border-left: 3px solid var(--ek-gold-warm);
+    border-radius: var(--ek-r-field);
+    color: var(--ek-ink-soft);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.55;
+  }
+  .dossier-etat.is-complet { border-left-color: var(--ek-ok-solid); }
+  .dossier-etat strong { color: var(--ek-green); font-weight: 600; }
+
+  #pieces { display: grid; gap: var(--ek-sp-4); }
+
+  .piece {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ek-sp-3);
+    padding: var(--ek-sp-5);
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-left: 3px solid var(--ek-line-strong);
+    border-radius: var(--ek-r-card);
+  }
+  .piece.is-pending   { border-left-color: var(--ek-gold-warm); }
+  .piece.is-approved  { border-left-color: var(--ek-ok-solid); }
+  .piece.is-rejected  { border-left-color: var(--ek-red); }
+  /* Pièce requise pas encore déposée : on la signale sans crier. */
+  .piece.is-missing   { border-left-color: var(--ek-gold-warm); }
+
+  .piece-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--ek-sp-3);
+    flex-wrap: wrap;
+  }
+  .piece-title {
+    margin: 0;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    color: var(--ek-green);
+    overflow-wrap: anywhere;
+  }
+  .piece-req {
+    display: inline-block;
+    margin-left: var(--ek-sp-2);
+    font-size: var(--ek-fs-xs);
+    font-weight: 500;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-gray-strong);
+  }
+  .piece-precision {
+    margin: 0;
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.55;
+  }
+  .piece-meta {
+    display: flex;
+    gap: var(--ek-sp-2) var(--ek-sp-5);
+    flex-wrap: wrap;
+    margin: 0;
+    color: var(--ek-gray-strong);
+    font-size: var(--ek-fs-sm);
+  }
+  .piece-meta span { overflow-wrap: anywhere; }
+
+  .piece-form {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--ek-sp-3);
+    flex-wrap: wrap;
+    padding-top: var(--ek-sp-3);
+    border-top: 1px solid var(--ek-line-soft);
+  }
+  .piece-form > div { flex: 1 1 220px; min-width: 180px; }
+  .piece-form label { margin-top: 0; }
+  .piece-form button { flex: 0 0 auto; }
+
+  .piece-actions { display: flex; gap: var(--ek-sp-3); flex-wrap: wrap; }
+
+  @media (max-width: 560px) {
+    .piece-form { align-items: stretch; }
+    .piece-form button, .piece-actions button { width: 100%; }
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <h1>Mon dossier</h1>
+      <p>Déposez ici les pièces que la banque doit détenir à votre nom. Chaque pièce est examinée par un conseiller ; vous pouvez la remplacer à tout moment par une version à jour.</p>
+    </div>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+    <div id="etat" class="dossier-etat" style="display:none;"></div>
+
+    <div class="card">
+      <h3>Confidentialité de vos pièces</h3>
+      <p class="hint">
+        Vos pièces sont enregistrées dans un espace de stockage privé du serveur : elles ne
+        sont accessibles par aucune adresse web publique, et seuls vous et un conseiller de
+        la banque pouvez les ouvrir. Chaque consultation par un conseiller est enregistrée.
+        Formats acceptés : PDF, JPG ou PNG. Taille maximale : 5 Mo par pièce.
+      </p>
+    </div>
+
+    <div class="section-title">
+      <h2>Pièces de mon dossier</h2>
+    </div>
+    <div id="pieces"><div class="empty">Chargement de votre dossier…</div></div>
+  </div>
+
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+<!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
+     module s execute apres renderNav(), donc sur une barre deja construite. -->
+<script src="/shared/mobile-nav.js" defer></script>
+  <script>
+    "use strict";
+    /* ==================================================================
+       MON DOSSIER — pièces justificatives du titulaire
+
+       · Aucune donnée venant de l'API n'est insérée avec innerHTML : tout
+         est construit par createElement / textContent. Un nom de fichier
+         contenant des chevrons ne peut donc pas injecter de balise.
+       · Le CATALOGUE des types de pièces (libellés, précisions, pièces
+         requises) vient du SERVEUR, pas d'une liste recopiée ici : le jour
+         où un type est ajouté côté banque, cet écran le montre sans être
+         retouché, et le back-office affiche exactement les mêmes libellés.
+       · La zone de réponse de chaque pièce est un role="status" : elle ne
+         se replie jamais derrière le bouton d'aide « ? ».
+       ================================================================== */
+    requireAuth();
+    renderNav("documents.html");
+
+    var MAX_DOC_BYTES = 5 * 1024 * 1024;      // 5 Mo, comme le serveur
+    var DOC_TYPES = ["application/pdf", "image/jpeg", "image/png"];
+    var DOC_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png"];
+    var ACCEPT = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+
+    var msgEl = document.getElementById("msg");
+    var etatEl = document.getElementById("etat");
+    var piecesEl = document.getElementById("pieces");
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    }
+
+    /** Icône posée sur un bouton CONSTRUIT PAR LE SCRIPT (la passe
+        automatique d'icons.js est déjà passée quand ces boutons naissent). */
+    function withIcon(button, name) {
+      if (!button) return button;
+      if (button.getAttribute("data-icon-done") === "1") return button;
+      if (window.EKIcons && typeof EKIcons.node === "function") {
+        try {
+          var svg = EKIcons.node(name);
+          if (svg) {
+            button.insertBefore(svg, button.firstChild);
+            button.setAttribute("data-icon", name);
+            button.setAttribute("data-icon-done", "1");
+          }
+        } catch (err) { /* une icône ne doit jamais casser une action */ }
+      }
+      return button;
+    }
+
+    /** Message lisible même quand l'API renvoie un objet zod. */
+    function cleanError(err) {
+      var text = err && err.message ? String(err.message) : "";
+      if (!text || text === "[object Object]" || text === "undefined") {
+        return "Données invalides. Vérifiez le fichier envoyé.";
+      }
+      return text;
+    }
+
+    function statutLabel(s) {
+      return {
+        PENDING: "En cours d'examen",
+        APPROVED: "Validée",
+        REJECTED: "Refusée"
+      }[s] || s;
+    }
+
+    /* Le thème ne connaît que .pending / .completed / .rejected / … : on y
+       ramène les statuts d'examen. */
+    function statutBadgeClass(s) {
+      if (s === "APPROVED") return "badge completed";
+      if (s === "REJECTED") return "badge rejected";
+      return "badge pending";
+    }
+
+    function poids(octets) {
+      var n = Number(octets) || 0;
+      if (n < 1024) return n + " o";
+      if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " Ko";
+      return (n / 1024 / 1024).toFixed(1) + " Mo";
+    }
+
+    function fileIsAllowed(file) {
+      if (!file) return false;
+      if (DOC_TYPES.indexOf(file.type) !== -1) return true;
+      /* Certains systèmes ne renseignent pas le type MIME : on retombe sur
+         l'extension, le serveur restant seul juge. */
+      var name = (file.name || "").toLowerCase();
+      for (var i = 0; i < DOC_EXTENSIONS.length; i++) {
+        if (name.slice(-DOC_EXTENSIONS[i].length) === DOC_EXTENSIONS[i]) return true;
+      }
+      return false;
+    }
+
+    /** Téléversement multipart : api() sérialise en JSON, on passe donc en direct. */
+    async function envoyerPiece(kind, file) {
+      var body = new FormData();
+      body.append("file", file, file.name);
+      var headers = {};
+      var token = getToken();
+      if (token) headers.Authorization = "Bearer " + token;
+      /* Pas de Content-Type posé à la main : le navigateur doit écrire la
+         frontière multipart lui-même. */
+      var res = await fetch("/api/client/documents/" + encodeURIComponent(kind), {
+        method: "POST",
+        headers: headers,
+        body: body
+      });
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok) {
+        var text = data && data.error;
+        if (text && typeof text === "object") {
+          text = (text.formErrors && text.formErrors[0]) || "";
+        }
+        throw new Error(text || "Erreur " + res.status);
+      }
+      return data;
+    }
+
+    /* ==================================================================
+       Rendu d'une pièce (déposée ou attendue)
+       ================================================================== */
+
+    function renderPiece(type, doc) {
+      var etat = doc ? String(doc.status || "").toLowerCase() : (type.requis ? "missing" : "");
+      var carte = el("article", "piece" + (etat ? " is-" + etat : ""));
+
+      // --- Titre + statut -------------------------------------------
+      var head = el("div", "piece-head");
+      var left = el("div");
+      var titre = el("h3", "piece-title", type.libelle);
+      if (type.requis) {
+        var req = el("span", "piece-req", "Obligatoire");
+        titre.appendChild(req);
+      }
+      left.appendChild(titre);
+      if (doc) {
+        left.appendChild(el("span", statutBadgeClass(doc.status), statutLabel(doc.status)));
+      } else {
+        left.appendChild(el("span", "badge", "Non déposée"));
+      }
+      head.appendChild(left);
+      carte.appendChild(head);
+
+      // --- Ce que la banque attend ----------------------------------
+      /* Classe « hint » et non seulement « piece-precision » : c'est ce que
+         shared/aide.js sélectionne pour replier un texte explicatif derrière
+         un bouton « ? ». Une classe maison seule ne serait jamais repliée. */
+      carte.appendChild(el("p", "hint piece-precision", type.precision));
+
+      // --- Zone de réponse (JAMAIS repliée : règle F) ---------------
+      var feedback = el("div", "msg");
+      feedback.setAttribute("role", "status");
+      feedback.setAttribute("aria-live", "polite");
+      feedback.style.display = "none";
+
+      if (doc) {
+        var meta = el("p", "piece-meta");
+        meta.appendChild(el("span", null, doc.originalName + " · " + poids(doc.sizeBytes)));
+        meta.appendChild(el("span", null, "Déposée le " + formatDate(doc.uploadedAt)));
+        if (doc.reviewedAt) {
+          meta.appendChild(el("span", null, "Examinée le " + formatDate(doc.reviewedAt)));
+        }
+        if (doc.expiresAt) {
+          meta.appendChild(el("span", null, "Valable jusqu'au " + formatDate(doc.expiresAt)));
+        }
+        carte.appendChild(meta);
+
+        /* Motif de l'examen. Sur un refus, c'est la seule chose qui dit au
+           client quoi corriger : role="status", jamais replié. */
+        if (doc.reviewNote) {
+          var note = el("div", "msg " + (doc.status === "REJECTED" ? "error" : "info"));
+          note.setAttribute("role", "status");
+          note.appendChild(el("strong", null,
+            doc.status === "REJECTED" ? "Motif du refus : " : "Message de votre conseiller : "));
+          note.appendChild(document.createTextNode(doc.reviewNote));
+          carte.appendChild(note);
+        }
+
+        // --- Revoir / retirer ---------------------------------------
+        var actions = el("div", "piece-actions");
+
+        var voir = el("button", "secondary", "Revoir la pièce");
+        voir.type = "button";
+        withIcon(voir, "download");
+        voir.addEventListener("click", function () {
+          ekTelechargerFichier(
+            "/api/client/documents/" + encodeURIComponent(doc.id) + "/file",
+            /* Repli seulement : le serveur pose toujours un nom sûr dans
+               Content-Disposition, et ekTelechargerFichier le préfère. On ne
+               met PAS doc.originalName ici — c'est une chaîne choisie par le
+               déposant, extension comprise. */
+            "piece-justificative",
+            feedback,
+            [voir],
+            "Pièce téléchargée."
+          );
+        });
+        actions.appendChild(voir);
+
+        /* Une pièce VALIDÉE fait partie du dossier de la banque : le serveur
+           refuse son retrait (409). On n'affiche donc pas un bouton qui ne
+           peut que échouer — on explique la voie normale, le remplacement. */
+        if (doc.status !== "APPROVED") {
+          var retirer = el("button", "danger", "Retirer");
+          retirer.type = "button";
+          withIcon(retirer, "trash");
+          retirer.addEventListener("click", async function () {
+            if (!window.confirm("Retirer « " + type.libelle + " » de votre dossier ?")) return;
+            retirer.disabled = true;
+            showMsg(feedback, "Retrait en cours…", "info");
+            try {
+              var data = await api("/api/client/documents/" + encodeURIComponent(doc.id), { method: "DELETE" });
+              showMsg(msgEl, (data && data.message) || "Pièce retirée.", "success");
+              await charger();
+            } catch (err) {
+              showMsg(feedback, cleanError(err), "error");
+              retirer.disabled = false;
+            }
+          });
+          actions.appendChild(retirer);
+        } else {
+          actions.appendChild(el("span", "hint",
+            "Pièce validée : elle ne peut plus être retirée, mais vous pouvez en déposer une version à jour."));
+        }
+        carte.appendChild(actions);
+      }
+
+      // --- Dépôt / remplacement --------------------------------------
+      var form = el("div", "piece-form");
+      var champ = el("div");
+      var inputId = "fichier-" + type.code;
+      var label = el("label", null, doc ? "Déposer une version à jour" : "Choisir un fichier");
+      label.setAttribute("for", inputId);
+      var input = document.createElement("input");
+      input.type = "file";
+      input.id = inputId;
+      input.accept = ACCEPT;
+      champ.appendChild(label);
+      champ.appendChild(input);
+      form.appendChild(champ);
+
+      var envoyer = el("button", null, doc ? "Remplacer" : "Envoyer");
+      envoyer.type = "button";
+      withIcon(envoyer, "document");
+      form.appendChild(envoyer);
+      carte.appendChild(form);
+      carte.appendChild(feedback);
+
+      /* Vérification du type ET de la taille AVANT le moindre envoi : le
+         client apprend le refus tout de suite, sans téléverser 5 Mo pour rien. */
+      function fichierValide(file) {
+        if (!file) {
+          showMsg(feedback, "Choisissez d'abord un fichier.", "error");
+          return false;
+        }
+        if (!fileIsAllowed(file)) {
+          showMsg(feedback, "Format refusé : seuls les fichiers PDF, JPG et PNG sont acceptés.", "error");
+          return false;
+        }
+        if (file.size > MAX_DOC_BYTES) {
+          showMsg(feedback, "Fichier trop volumineux (" + (file.size / 1024 / 1024).toFixed(1) +
+            " Mo) : la limite est de 5 Mo.", "error");
+          return false;
+        }
+        return true;
+      }
+
+      input.addEventListener("change", function () {
+        var file = input.files && input.files[0];
+        if (!file) { showMsg(feedback, "", "info"); return; }
+        if (!fichierValide(file)) return;
+        showMsg(feedback, "Fichier prêt : " + file.name, "info");
+      });
+
+      envoyer.addEventListener("click", async function () {
+        var file = input.files && input.files[0];
+        if (!fichierValide(file)) return;
+        envoyer.disabled = true;
+        input.disabled = true;
+        showMsg(feedback, "Envoi en cours…", "info");
+        try {
+          var data = await envoyerPiece(type.code, file);
+          showMsg(msgEl, (data && data.message) || "Pièce déposée. Elle sera examinée par un conseiller.", "success");
+          await charger();
+        } catch (err) {
+          showMsg(feedback, cleanError(err), "error");
+          envoyer.disabled = false;
+          input.disabled = false;
+        }
+      });
+
+      return carte;
+    }
+
+    /* ==================================================================
+       Chargement du dossier
+       ================================================================== */
+
+    function renderEtat(data) {
+      etatEl.textContent = "";
+      etatEl.className = "dossier-etat" + (data.complet ? " is-complet" : "");
+      etatEl.style.display = "block";
+
+      if (data.complet) {
+        etatEl.appendChild(el("strong", null, "Dossier complet. "));
+        etatEl.appendChild(document.createTextNode(
+          "Toutes les pièces obligatoires ont été déposées et validées par un conseiller."));
+        return;
+      }
+      if (data.manquantes && data.manquantes.length) {
+        etatEl.appendChild(el("strong", null, "Dossier incomplet. "));
+        etatEl.appendChild(document.createTextNode(
+          "Il manque : " + data.manquantes.join(", ") + "."));
+        return;
+      }
+      etatEl.appendChild(el("strong", null, "Dossier en cours d'examen. "));
+      etatEl.appendChild(document.createTextNode(
+        "Vos pièces obligatoires ont été déposées ; un conseiller doit encore les valider."));
+    }
+
+    async function charger() {
+      var data;
+      try {
+        data = await api("/api/client/documents");
+      } catch (err) {
+        piecesEl.textContent = "";
+        piecesEl.appendChild(el("div", "empty",
+          "Dossier momentanément indisponible : " + cleanError(err)));
+        etatEl.style.display = "none";
+        return;
+      }
+
+      var types = Array.isArray(data.types) ? data.types : [];
+      var docs = Array.isArray(data.documents) ? data.documents : [];
+      var parType = {};
+      for (var i = 0; i < docs.length; i++) parType[docs[i].kind] = docs[i];
+
+      renderEtat(data);
+
+      piecesEl.textContent = "";
+      if (!types.length) {
+        piecesEl.appendChild(el("div", "empty", "Aucune pièce n'est demandée pour le moment."));
+        return;
+      }
+      for (var j = 0; j < types.length; j++) {
+        try {
+          piecesEl.appendChild(renderPiece(types[j], parType[types[j].code] || null));
+        } catch (err) {
+          /* Une carte fautive ne doit pas emporter la page entière. */
+        }
+      }
+      /* Les textes explicatifs viennent d'être créés PAR LE SCRIPT : aide.js
+         est chargé en defer et a déjà fait sa passe sur le HTML statique. On
+         lui redonne la main sur ce sous-arbre, sinon les « ? » manqueraient
+         exactement là où il y a le plus à expliquer. */
+      if (window.EKAide && typeof EKAide.apply === "function") {
+        try { EKAide.apply(piecesEl); } catch (err) { /* jamais bloquant */ }
+      }
+    }
+
+    charger();
+  </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
+</body>
+</html>

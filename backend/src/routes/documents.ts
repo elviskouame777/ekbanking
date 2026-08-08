@@ -4,11 +4,18 @@ import { prisma } from "../lib/prisma.js";
 import { requireClient } from "../lib/auth.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
 import { notify } from "../lib/notifications.js";
-import { genererReleve, genererAttestationIban, type MarqueBanque } from "../lib/pdf.js";
-import { formatCustomerNumber } from "../lib/identifiers.js";
+import {
+  genererReleve,
+  genererAttestationIban,
+  genererAvisVirement,
+  identiteAvis,
+  type MarqueBanque,
+} from "../lib/pdf.js";
+import { formatCustomerNumber, referenceVirement } from "../lib/identifiers.js";
 
 /**
- * Documents PDF remis au client : relevé de compte et attestation d'IBAN.
+ * Documents PDF remis au client : relevé de compte, attestation d'IBAN et avis
+ * de virement.
  *
  * Deux règles gouvernent ce fichier :
  *  1. Un PDF ne sort QUE par une route authentifiée, et le compte est retrouvé
@@ -245,6 +252,131 @@ export async function documentRoutes(app: FastifyInstance) {
       // /app/documents.html n'existe pas : le panneau « Mes documents »
       // (relevé + attestation d'IBAN) est sur le tableau de bord.
       "/app/dashboard.html"
+    );
+
+    return reply
+      .header("Content-Type", "application/pdf")
+      .header("Content-Disposition", `attachment; filename="${fichier}"`)
+      .header("Content-Length", String(pdf.length))
+      .header("Cache-Control", "no-store")
+      .send(pdf);
+  });
+  /* ═══════════════════════════════════════════════════════════════════════
+     AVIS DE VIREMENT
+
+     Téléchargeable à TOUT statut — la justification complète est écrite dans
+     lib/pdf.ts, au-dessus de identiteAvis(). En résumé : ce n'est pas le
+     téléchargement qui est dangereux, c'est le TITRE. Un ordre en attente
+     produit un « accusé de réception », un ordre refusé un « avis de
+     non-exécution » ; seul un virement réellement exécuté produit un document
+     intitulé « avis de virement ». Aucun refus métier n'est donc opposé ici —
+     à la différence de l'attestation d'IBAN, qui répond 409 sans IBAN.
+
+     PROPRIÉTÉ : elle se vérifie sur le VIREMENT, et uniquement du côté de
+     l'ÉMETTEUR. Le destinataire d'un virement interne n'obtient PAS l'avis du
+     donneur d'ordre : il y lirait le motif que l'émetteur a écrit, le message
+     du conseiller et l'IBAN du compte débité — tout ce que incomingTransferView
+     (routes/transfers.ts) lui cache déjà dans l'espace client.
+     ═══════════════════════════════════════════════════════════════════════ */
+  app.get("/api/client/transfers/:id/notice", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    // Comme les deux routes voisines : un identifiant mal formé donne 404 et
+    // non 400, pour qu'une sonde ne puisse rien distinguer.
+    if (!idSchema.safeParse(id).success) {
+      return reply.code(404).send({ error: "Virement introuvable" });
+    }
+
+    const transfer = await prisma.transfer.findUnique({
+      where: { id },
+      include: {
+        fromAccount: {
+          select: {
+            userId: true,
+            accountNumber: true,
+            iban: true,
+            user: {
+              select: { firstName: true, lastName: true, email: true },
+            },
+          },
+        },
+        toAccount: { select: { accountNumber: true } },
+        beneficiary: { select: { bankName: true } },
+      },
+    });
+
+    /* Absent, ou appartenant à autrui : la MÊME réponse. On part du porteur du
+       jeton (request.auth.sub) et jamais d'un identifiant de client reçu. */
+    if (!transfer || transfer.fromAccount?.userId !== request.auth!.sub) {
+      return reply.code(404).send({ error: "Virement introuvable" });
+    }
+
+    /* Solde du compte débité juste après l'opération. LECTURE seule du grand
+       livre : aucune écriture n'est créée, modifiée ni supprimée ici. On ne le
+       cherche que sur un virement exécuté — avant, il n'y a rien à lire. */
+    let soldeApres: string | null = null;
+    if (transfer.status === "COMPLETED" && transfer.fromAccountId) {
+      const debit = await prisma.ledgerEntry.findFirst({
+        where: { transferId: transfer.id, accountId: transfer.fromAccountId, type: "DEBIT" },
+        orderBy: { createdAt: "desc" },
+        select: { balanceAfter: true },
+      });
+      if (debit) soldeApres = debit.balanceAfter.toString();
+    }
+
+    const marque = await marqueBanque();
+    const reference = referenceVirement(transfer);
+    const identite = identiteAvis(transfer.status);
+
+    const pdf = await genererAvisVirement({
+      marque,
+      titulaire: {
+        nom: `${transfer.fromAccount.user.firstName} ${transfer.fromAccount.user.lastName}`,
+        email: transfer.fromAccount.user.email,
+        // Pas de numéro client : ce document est fait pour être montré à un
+        // tiers, exactement comme l'attestation d'IBAN.
+      },
+      reference,
+      virement: {
+        kind: transfer.kind,
+        status: transfer.status,
+        amount: transfer.amount,
+        currency: transfer.currency,
+        note: transfer.note,
+        decisionNote: transfer.decisionNote,
+        requestedAt: transfer.requestedAt,
+        completedAt: transfer.completedAt,
+        decidedAt: transfer.decidedAt,
+        cancelledAt: transfer.cancelledAt,
+      },
+      emetteur: {
+        accountNumber: transfer.fromAccount.accountNumber,
+        iban: transfer.fromAccount.iban,
+      },
+      beneficiaire: {
+        nom: transfer.beneficiaryName,
+        iban: transfer.beneficiaryIban,
+        // Virement interne : le compte crédité chez EKBANKING.
+        accountNumber: transfer.toAccount?.accountNumber ?? null,
+        // Le nom de la banque du bénéficiaire ne vit PAS sur Transfer : il est
+        // porté par le carnet (Beneficiary.bankName).
+        banque: transfer.beneficiary?.bankName ?? null,
+      },
+      soldeApres,
+    });
+
+    const fichier = nomFichier(`avis-virement-${reference}.pdf`);
+
+    // Notifiée AVANT l'envoi, comme les deux autres documents : une fois le flux
+    // binaire parti, plus rien ne garantit qu'un travail asynchrone restant
+    // s'exécute. Le href pointe sur la page des virements — c'est de là que
+    // l'avis se télécharge — et non sur le tableau de bord.
+    await notify(
+      request.auth!.sub,
+      "DOCUMENT_DOWNLOADED",
+      `${identite.titre} édité`,
+      `Un document « ${identite.titre} » a été édité pour l'opération ${reference}. ` +
+        `Si vous n'êtes pas à l'origine de cette demande, contactez votre conseiller.`,
+      "/app/transfer.html"
     );
 
     return reply

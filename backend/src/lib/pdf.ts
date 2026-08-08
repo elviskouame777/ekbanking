@@ -6,7 +6,8 @@ import { UPLOADS_DIR, SHARED_DIR } from "./storage.js";
 import { formatIban } from "./iban.js";
 
 /**
- * Documents PDF remis au client : relevé de compte et attestation d'IBAN.
+ * Documents PDF remis au client : relevé de compte, attestation d'IBAN et avis
+ * de virement.
  *
  * pdfkit est choisi plutôt qu'un navigateur sans interface (puppeteer) : il pèse
  * quelques mégaoctets, démarre instantanément et tourne sans dépendance système —
@@ -21,6 +22,10 @@ const MENTHE = "#5CA785";
 const CREME = "#F0EDDE";
 const GRIS = "#666666";
 const ENCRE = "#0C1414";
+/** Avertissement (ordre enregistré mais pas encore exécuté). */
+const OR = "#8A6A1C";
+/** Refus définitif (virement rejeté ou annulé). */
+const ROUGE = "#8E2C2C";
 
 export interface MarqueBanque {
   nom: string;
@@ -147,6 +152,33 @@ function poserFiligrane(doc: PDFKit.PDFDocument, logo: string | null, nomBanque:
 }
 
 /**
+ * Mention de statut barrant la page en diagonale, PAR-DESSUS le filigrane de
+ * marque et SOUS le contenu.
+ *
+ * Helper DISTINCT de poserFiligrane, qu'on ne touche pas : la branche texte de
+ * ce dernier ne se déclenche qu'en l'absence de logo et sert les deux documents
+ * déjà en service. Ici la mention doit apparaître MÊME quand le logo est
+ * présent — c'est tout son intérêt : un avis d'un virement non exécuté doit être
+ * illisible comme preuve de paiement, y compris photocopié.
+ *
+ * Appelée après poserFiligrane et avant poserEntete, qui repositionne doc.y.
+ */
+function poserMentionDiagonale(doc: PDFKit.PDFDocument, texte: string, couleur: string) {
+  const { width, height } = doc.page;
+  doc.save();
+  doc.opacity(0.12);
+  doc
+    .fontSize(44)
+    .fillColor(couleur)
+    .font("Helvetica-Bold")
+    .rotate(-30, { origin: [width / 2, height / 2] })
+    .text(texte, 0, height / 2 - 26, { width, align: "center" })
+    .rotate(30, { origin: [width / 2, height / 2] });
+  doc.opacity(1);
+  doc.restore();
+}
+
+/**
  * En-tête commun : marque à gauche, intitulé du document à droite.
  *
  * La marque est, selon le réglage « mode d'affichage du logo » : le logo seul,
@@ -186,11 +218,32 @@ function poserEntete(
     // Sous ~40 pt il ne resterait qu'un moignon de nom collé au titre : on
     // s'abstient plutôt que d'imprimer une bouillie.
     if (dispo >= 40) {
-      doc
-        .fontSize(20)
-        .fillColor(VERT)
-        .font("Helvetica-Bold")
-        .text(marque.nom, x, y + 6, { width: dispo, lineBreak: false });
+      /* ⚠️ LE NOM RÉTRÉCIT PLUTÔT QUE DE SE COUPER EN DEUX.
+         `lineBreak: false` ne retient PAS le retour à la ligne quand le mot
+         ne tient pas : mesuré sur l'accusé de réception d'ordre de virement,
+         dont l'intitulé est le plus long de tous les documents (286,7 pt à
+         16 pt) et ne laisse que 72,5 pt au nom. « EPITOP » en fait 72,6 à
+         20 pt : le flux du PDF portait deux blocs de texte, « EPITO » puis
+         « P » une interligne plus bas. La marque de l'établissement sortait
+         estropiée sur un document fait pour être montré à un tiers.
+         Le défaut n'était pas propre à ce nom : tout nom de plus de six
+         caractères environ débordait sur ce titre. */
+      let taille = 20;
+      doc.font("Helvetica-Bold").fontSize(taille);
+      while (taille > 12 && doc.widthOfString(marque.nom) > dispo) {
+        taille -= 1;
+        doc.fontSize(taille);
+      }
+      if (doc.widthOfString(marque.nom) <= dispo) {
+        // Recentré verticalement dans la hauteur qu'occupait le nom à 20 pt,
+        // pour qu'un nom rétréci ne remonte pas au-dessus du logo.
+        doc
+          .fillColor(VERT)
+          .text(marque.nom, x, y + 6 + (20 - taille) * 0.5, { width: dispo, lineBreak: false });
+      }
+      /* Toujours trop long à 12 pt : on n'imprime rien ici. Le logo, lui, est
+         posé — la marque reste présente, elle n'est simplement pas doublée
+         d'un nom illisible. */
     }
   }
 
@@ -519,6 +572,389 @@ export async function genererAttestationIban(d: DonneesIban): Promise<Buffer> {
     );
 
   doc.y = yAvert + 84;
+  doc
+    .fontSize(9)
+    .fillColor(GRIS)
+    .font("Helvetica")
+    .text(`Délivré le ${dateFr(new Date())} à l'attention de ${d.titulaire.nom}.`, 48, doc.y, {
+      width: largeur,
+      align: "right",
+    });
+
+  const plage = doc.bufferedPageRange();
+  for (let i = plage.start; i < plage.start + plage.count; i++) {
+    doc.switchToPage(i);
+    poserPied(doc, d.marque);
+  }
+
+  return versBuffer(doc);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   AVIS DE VIREMENT
+
+   QUESTION TRANCHÉE — un avis doit-il être téléchargeable pour un virement
+   encore en attente ?  OUI, à TOUT statut, mais l'IDENTITÉ du document change
+   avec le statut. Voici pourquoi.
+
+   Restreindre le téléchargement aux seuls virements exécutés serait le réflexe
+   prudent, mais il coûte deux choses. D'abord, le client n'aurait AUCUNE trace
+   écrite de son ordre en cours, alors que la banque lui a déjà envoyé une
+   référence par courrier — il pourrait citer ce numéro sans pouvoir montrer à
+   quoi il correspond. Ensuite et surtout, il n'aurait rien à montrer quand son
+   virement est REJETÉ ou ANNULÉ : c'est pourtant là que la preuve écrite lui
+   sert le plus, pour justifier à son bénéficiaire que l'argent n'est PAS parti,
+   sans avoir à lui ouvrir son espace client.
+
+   Le piège réel n'est pas le téléchargement : c'est qu'un document intitulé
+   « avis de virement » remis à un fournisseur vaut preuve de paiement, alors
+   qu'un virement en attente peut encore être refusé — et EKBANKING valide à la
+   main, donc la fenêtre se compte en jours, pas en secondes. On désamorce le
+   piège en changeant le TITRE, pas en fermant la porte :
+
+     · COMPLETED            → « Avis de virement » (le seul qui porte ce nom),
+                              avec la date d'exécution ;
+     · PENDING / BLOCKED    → « Accusé de réception d'ordre de virement »,
+                              AUCUNE date d'exécution, bandeau visible et
+                              mention « ORDRE NON EXÉCUTÉ » barrant la page ;
+     · REJECTED / CANCELLED → « Avis de non-exécution », avec le motif et la
+                              mention « VIREMENT NON EXÉCUTÉ ».
+
+   Un document dont le titre n'est pas « avis de virement », qui l'écrit en
+   toutes lettres dans un bandeau et qui le répète en diagonale sur toute la
+   page ne peut pas être brandi comme preuve d'un paiement effectué — et le
+   titulaire n'est privé d'aucune trace de sa propre opération.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/** Ce que le document DIT de lui-même, en fonction du statut du virement. */
+export interface IdentiteAvis {
+  /** Intitulé imprimé en en-tête et repris dans la notification. */
+  titre: string;
+  /** Mention barrant la page en diagonale, ou null quand le virement est exécuté. */
+  mention: string | null;
+  /** Titre du bandeau de portée. */
+  bandeauTitre: string;
+  /** Texte du bandeau de portée. */
+  bandeauTexte: string;
+  /** Couleur de la mention et du filet du bandeau. */
+  couleur: string;
+}
+
+/**
+ * Identité du document pour un statut donné.
+ *
+ * Exportée : la route en a besoin pour nommer la notification d'édition avec le
+ * MÊME intitulé que celui imprimé sur le PDF. Un statut inconnu (colonne élargie
+ * un jour) retombe sur la formulation la plus prudente — jamais sur « avis de
+ * virement », qui ne doit désigner qu'une opération réellement exécutée.
+ */
+export function identiteAvis(status: string): IdentiteAvis {
+  if (status === "COMPLETED") {
+    return {
+      titre: "Avis de virement",
+      mention: null,
+      bandeauTitre: "Portée de ce document",
+      bandeauTexte:
+        "Ce document atteste que l'ordre de virement décrit ci-dessous a été exécuté et que le compte " +
+        "du donneur d'ordre a été débité du montant indiqué. Il est délivré à la demande du titulaire. " +
+        "Le crédit effectif du compte du bénéficiaire relève de son propre établissement.",
+      couleur: MENTHE,
+    };
+  }
+  if (status === "REJECTED" || status === "CANCELLED") {
+    return {
+      titre: "Avis de non-exécution",
+      mention: "VIREMENT NON EXECUTE",
+      bandeauTitre: "Ce virement n'a PAS été exécuté",
+      bandeauTexte:
+        status === "REJECTED"
+          ? "L'ordre décrit ci-dessous a été refusé. Aucun montant n'a été débité du compte du donneur " +
+            "d'ordre et aucune somme n'a été transmise au bénéficiaire. Ce document ne vaut en aucun " +
+            "cas justificatif de paiement."
+          : "L'ordre décrit ci-dessous a été annulé avant son exécution. Aucun montant n'a été débité du " +
+            "compte du donneur d'ordre et aucune somme n'a été transmise au bénéficiaire. Ce document " +
+            "ne vaut en aucun cas justificatif de paiement.",
+      couleur: ROUGE,
+    };
+  }
+  // PENDING, BLOCKED, et tout statut inconnu : la formulation la plus prudente.
+  return {
+    titre: "Accusé de réception d'ordre de virement",
+    mention: "ORDRE NON EXECUTE",
+    bandeauTitre: "Ordre enregistré — non exécuté à ce jour",
+    bandeauTexte:
+      "Cet ordre a été enregistré mais n'a PAS encore été exécuté : il est soumis à la validation d'un " +
+      "administrateur de l'établissement et reste susceptible d'être refusé. Aucun montant n'a été " +
+      "débité à ce jour. Ce document accuse réception d'une demande ; il ne vaut PAS justificatif de " +
+      "paiement et ne peut être présenté comme tel à un tiers.",
+    couleur: OR,
+  };
+}
+
+export interface DonneesAvisVirement {
+  marque: MarqueBanque;
+  /**
+   * Le numéro client n'est PAS imprimé sur ce document, pour la même raison que
+   * sur l'attestation d'IBAN : un avis de virement est fait pour être MONTRÉ À
+   * UN TIERS (le bénéficiaire, un fournisseur, un organisme). Y imprimer
+   * l'identifiant de connexion du titulaire le distribuerait à des gens qui
+   * n'ont aucune raison de le connaître.
+   */
+  titulaire: TitulaireDocument;
+  /** Référence « VIR-… », toujours produite par lib/identifiers.referenceVirement. */
+  reference: string;
+  virement: {
+    kind: string;
+    status: string;
+    amount: Prisma.Decimal | string;
+    currency: string;
+    note: string | null;
+    /** Message de l'administrateur (mise en attente, refus, annulation). */
+    decisionNote: string | null;
+    requestedAt: Date;
+    completedAt: Date | null;
+    decidedAt: Date | null;
+    cancelledAt: Date | null;
+  };
+  /** Compte débité. accountNumber peut manquer : fromAccountId est nullable au schéma. */
+  emetteur: {
+    accountNumber: string | null;
+    iban: string | null;
+  };
+  beneficiaire: {
+    nom: string | null;
+    iban: string | null;
+    /** Virement interne : numéro du compte EKBANKING crédité. */
+    accountNumber: string | null;
+    banque: string | null;
+  };
+  /**
+   * Solde du compte débité juste après l'opération, lu sur l'écriture de débit
+   * du grand livre. LECTURE seule — aucune écriture n'est créée ni modifiée ici.
+   * null tant que le virement n'a pas été exécuté : il n'y a alors rien à lire.
+   */
+  soldeApres?: Prisma.Decimal | string | null;
+}
+
+/** Libellé français du sens du virement. */
+function typeVirement(kind: string): string {
+  return kind === "INTERNAL" ? "Virement interne" : "Virement externe";
+}
+
+/**
+ * Avis de virement / accusé d'ordre / avis de non-exécution — voir le pavé
+ * ci-dessus pour la règle qui gouverne le choix entre les trois.
+ *
+ * Reprend à l'identique la séquence en six gestes des deux autres documents :
+ * logoDuDocument → PDFDocument → filigrane → en-tête → corps → pied sur toutes
+ * les pages → versBuffer.
+ */
+export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffer> {
+  const identite = identiteAvis(d.virement.status);
+  const logo = await logoDuDocument(d.marque);
+  const doc = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
+
+  poserFiligrane(doc, logo, d.marque.nom);
+  if (identite.mention) poserMentionDiagonale(doc, identite.mention, identite.couleur);
+  poserEntete(doc, d.marque, logo, identite.titre);
+
+  const largeur = doc.page.width - 96;
+  const gauche = 62;
+  const colonneD = 48 + largeur / 2 + 14;
+  const largeurCol = largeur / 2 - 28;
+
+  /** Saut de page avant de déborder sur le pied, filigrane et en-tête compris. */
+  const assurerPlace = (hauteur: number) => {
+    if (doc.y + hauteur <= doc.page.height - 96) return;
+    doc.addPage();
+    poserFiligrane(doc, logo, d.marque.nom);
+    if (identite.mention) poserMentionDiagonale(doc, identite.mention, identite.couleur);
+    poserEntete(doc, d.marque, logo, `${identite.titre} (suite)`);
+  };
+
+  /**
+   * Champ « LIBELLÉ / valeur ». Redéclaré ici plutôt qu'emprunté à
+   * genererAttestationIban, dont la closure `ligne` capture SA largeur et n'a
+   * pas de sens hors de sa fonction. Renvoie l'ordonnée libre en dessous.
+   */
+  const champ = (
+    x: number,
+    y: number,
+    largeurChamp: number,
+    libelle: string,
+    valeur: string,
+    gras = false
+  ): number => {
+    doc.fontSize(8).fillColor(GRIS).font("Helvetica");
+    doc.text(libelle, x, y, { width: largeurChamp, lineBreak: false });
+    doc.fontSize(gras ? 13 : 10).fillColor(ENCRE).font(gras ? "Helvetica-Bold" : "Helvetica");
+    const h = doc.heightOfString(valeur, { width: largeurChamp });
+    doc.text(valeur, x, y + 11, { width: largeurChamp });
+    return y + 11 + h + 10;
+  };
+
+  // ── Bandeau de portée : la première chose lue, avant tout chiffre ────
+  // Il est posé EN HAUT et non en pied de page : un lecteur pressé regarde le
+  // montant et la date, pas les petits caractères. Sur un ordre non exécuté,
+  // l'avertissement doit précéder le montant, jamais le suivre.
+  doc.fontSize(8).font("Helvetica");
+  const hBandeau = doc.heightOfString(identite.bandeauTexte, { width: largeur - 28 }) + 34;
+  const yBandeau = doc.y;
+  doc.roundedRect(48, yBandeau, largeur, hBandeau, 6).fill(CREME);
+  doc
+    .moveTo(49.5, yBandeau + 3)
+    .lineTo(49.5, yBandeau + hBandeau - 3)
+    .lineWidth(3)
+    .strokeColor(identite.couleur)
+    .stroke();
+  doc
+    .fontSize(9)
+    .fillColor(ENCRE)
+    .font("Helvetica-Bold")
+    .text(identite.bandeauTitre, gauche, yBandeau + 10, { width: largeur - 28 });
+  doc
+    .fontSize(8)
+    .fillColor(GRIS)
+    .font("Helvetica")
+    .text(identite.bandeauTexte, gauche, yBandeau + 24, { width: largeur - 28 });
+  doc.y = yBandeau + hBandeau + 20;
+
+  // ── Encadré « détail de l'opération » ───────────────────────────────
+  const y0 = doc.y;
+  doc.roundedRect(48, y0, largeur, 28, 8).fill(VERT);
+  doc
+    .fontSize(10)
+    .fillColor("#FFFFFF")
+    .font("Helvetica-Bold")
+    .text("DÉTAIL DE L'OPÉRATION", gauche, y0 + 9);
+
+  let yG = y0 + 42;
+  let yD = y0 + 42;
+  yG = champ(gauche, yG, largeurCol, "RÉFÉRENCE DE L'OPÉRATION", d.reference, true);
+  yD = champ(colonneD, yD, largeurCol, "MONTANT", euros(d.virement.amount, d.virement.currency), true);
+
+  yG = champ(gauche, yG, largeurCol, "DATE DE L'ORDRE", dateHeureFr(d.virement.requestedAt));
+  yD = champ(colonneD, yD, largeurCol, "NATURE", typeVirement(d.virement.kind));
+
+  /* DATE D'EXÉCUTION : imprimée UNIQUEMENT quand le virement a réellement été
+     exécuté. Sur un ordre en attente, écrire une date — fût-ce « — » — à côté
+     de ce libellé inviterait à la lire comme une date de paiement. */
+  if (d.virement.status === "COMPLETED" && d.virement.completedAt) {
+    yG = champ(gauche, yG, largeurCol, "DATE D'EXÉCUTION", dateHeureFr(d.virement.completedAt));
+  } else if (d.virement.status === "REJECTED" && d.virement.decidedAt) {
+    yG = champ(gauche, yG, largeurCol, "DATE DU REFUS", dateHeureFr(d.virement.decidedAt));
+  } else if (d.virement.status === "CANCELLED" && (d.virement.cancelledAt || d.virement.decidedAt)) {
+    yG = champ(
+      gauche,
+      yG,
+      largeurCol,
+      "DATE DE L'ANNULATION",
+      dateHeureFr(d.virement.cancelledAt ?? d.virement.decidedAt!)
+    );
+  }
+
+  const etatLisible =
+    d.virement.status === "COMPLETED"
+      ? "Exécuté"
+      : d.virement.status === "REJECTED"
+        ? "Refusé — non exécuté"
+        : d.virement.status === "CANCELLED"
+          ? "Annulé — non exécuté"
+          : d.virement.status === "BLOCKED"
+            ? "En attente — mis en attente par la banque"
+            : "En attente de validation — non exécuté";
+  yD = champ(colonneD, yD, largeurCol, "ÉTAT DE L'ORDRE", etatLisible);
+
+  if (d.virement.status === "COMPLETED" && d.soldeApres !== null && d.soldeApres !== undefined) {
+    yD = champ(
+      colonneD,
+      yD,
+      largeurCol,
+      "SOLDE DU COMPTE APRÈS OPÉRATION",
+      euros(d.soldeApres, d.virement.currency)
+    );
+  }
+
+  const yFin = Math.max(yG, yD) + 4;
+  doc.roundedRect(48, y0, largeur, yFin - y0, 8).lineWidth(1).strokeColor(VERT).stroke();
+  doc.y = yFin + 20;
+
+  // ── Les deux parties ────────────────────────────────────────────────
+  assurerPlace(150);
+  const yP = doc.y;
+  doc.fontSize(9).fillColor(VERT).font("Helvetica-Bold");
+  doc.text("DONNEUR D'ORDRE", gauche, yP, { width: largeurCol });
+  doc.text("BÉNÉFICIAIRE", colonneD, yP, { width: largeurCol });
+  doc
+    .moveTo(48, yP + 14)
+    .lineTo(doc.page.width - 48, yP + 14)
+    .lineWidth(0.5)
+    .strokeColor(MENTHE)
+    .stroke();
+
+  let yPG = yP + 24;
+  let yPD = yP + 24;
+  yPG = champ(gauche, yPG, largeurCol, "TITULAIRE", d.titulaire.nom);
+  if (d.emetteur.accountNumber) {
+    yPG = champ(gauche, yPG, largeurCol, "COMPTE DÉBITÉ", d.emetteur.accountNumber);
+  }
+  if (d.emetteur.iban) {
+    yPG = champ(gauche, yPG, largeurCol, "IBAN", formatIban(d.emetteur.iban));
+  }
+
+  yPD = champ(colonneD, yPD, largeurCol, "NOM", d.beneficiaire.nom || "Non renseigné");
+  if (d.beneficiaire.iban) {
+    yPD = champ(colonneD, yPD, largeurCol, "IBAN", formatIban(d.beneficiaire.iban));
+  }
+  if (d.beneficiaire.accountNumber) {
+    yPD = champ(colonneD, yPD, largeurCol, "COMPTE DESTINATAIRE", d.beneficiaire.accountNumber);
+  }
+  if (d.beneficiaire.banque) {
+    yPD = champ(colonneD, yPD, largeurCol, "ÉTABLISSEMENT", d.beneficiaire.banque);
+  }
+
+  doc.y = Math.max(yPG, yPD) + 8;
+
+  // ── Motif du client ─────────────────────────────────────────────────
+  if (d.virement.note) {
+    assurerPlace(60);
+    doc.y = champ(gauche, doc.y, largeur - 28, "MOTIF INDIQUÉ PAR LE DONNEUR D'ORDRE", d.virement.note);
+  }
+
+  // ── Message de la banque (refus, annulation, mise en attente) ────────
+  if (d.virement.decisionNote) {
+    doc.fontSize(8).font("Helvetica");
+    const hNote = doc.heightOfString(d.virement.decisionNote, { width: largeur - 28 }) + 34;
+    assurerPlace(hNote + 12);
+    const yNote = doc.y;
+    doc.roundedRect(48, yNote, largeur, hNote, 6).fill(CREME);
+    doc
+      .moveTo(49.5, yNote + 3)
+      .lineTo(49.5, yNote + hNote - 3)
+      .lineWidth(3)
+      .strokeColor(identite.couleur)
+      .stroke();
+    const enTeteNote =
+      d.virement.status === "REJECTED"
+        ? "Motif du refus communiqué par l'établissement"
+        : d.virement.status === "CANCELLED"
+          ? "Motif de l'annulation communiqué par l'établissement"
+          : "Message de l'établissement";
+    doc
+      .fontSize(9)
+      .fillColor(ENCRE)
+      .font("Helvetica-Bold")
+      .text(enTeteNote, gauche, yNote + 10, { width: largeur - 28 });
+    doc
+      .fontSize(8)
+      .fillColor(GRIS)
+      .font("Helvetica")
+      .text(d.virement.decisionNote, gauche, yNote + 24, { width: largeur - 28 });
+    doc.y = yNote + hNote + 16;
+  }
+
+  // ── Date de délivrance ──────────────────────────────────────────────
+  assurerPlace(30);
   doc
     .fontSize(9)
     .fillColor(GRIS)

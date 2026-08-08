@@ -22,10 +22,26 @@
     <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
 
     <div class="section-title">
+      <h2>Dossier d'ouverture de compte</h2>
+      <span class="hint" style="margin:0;">État civil, adresse, résidence fiscale, situation, objet du compte et pièce d'identité</span>
+    </div>
+    <!-- id « dossier-ouverture » et non « dossier » : la carte des PIÈCES
+         justificatives, plus bas, porte déjà « dossier ». Deux éléments de même
+         id sur une page rendent getElementById imprévisible — la première carte
+         recevrait le contenu de l'autre. -->
+    <div id="dossier-ouverture" class="card"><div class="empty">Chargement du dossier d'ouverture…</div></div>
+
+    <div class="section-title">
       <h2>Sécurité du compte</h2>
       <span class="hint" style="margin:0;">Double authentification obligatoire — réarmement sur demande identifiée</span>
     </div>
     <div id="security" class="card"><div class="empty">Chargement de l'état de sécurité…</div></div>
+
+    <div class="section-title">
+      <h2>Pièces justificatives déposées</h2>
+      <span class="hint" style="margin:0;">Consultation tracée — validation ou refus avec motif écrit</span>
+    </div>
+    <div id="pieces-justificatives" class="card"><div class="empty">Chargement des pièces…</div></div>
 
     <div class="section-title">
       <h2>Comptes du client</h2>
@@ -401,6 +417,268 @@
           style: "display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--ek-sp-4);"
         }, [el("div", {}, [title, sub, numeroLigne]), actions])
       ]));
+    }
+
+    /* ======================================================================
+       DOSSIER D'OUVERTURE DE COMPTE — CE QUE LE DEMANDEUR A DÉCLARÉ
+
+       Le formulaire d'inscription recueille désormais un dossier d'entrée en
+       relation complet : état civil, adresse, résidence fiscale, situation
+       professionnelle et revenus, objet du compte, exposition politique et
+       pièce d'identité. Recueillir ces informations sans jamais les MONTRER au
+       conseiller qui décide de l'ouverture n'aurait servi à rien — c'est ici
+       qu'elles se lisent, à côté du bouton qui approuve le dossier.
+
+       LECTURE SEULE, ET C'EST VOULU. Ce sont des DÉCLARATIONS du titulaire :
+       si l'administration pouvait les réécrire, la fiche cesserait de dire ce
+       que le client a déclaré pour dire ce que la banque a saisi — et la
+       déclaration sur l'honneur horodatée (kycDeclaredAt) ne se rapporterait
+       plus à rien. Une correction passe par le client, depuis son espace.
+
+       LES CODES SONT TRADUITS PAR LE SERVEUR : /api/auth/register-options sert
+       exactement les nomenclatures que la validation de l'inscription accepte.
+       Les recopier ici les ferait dériver, et la fiche afficherait « rev_2 »
+       le jour où une tranche est ajoutée. Cet appel est PUBLIC (le formulaire
+       d'inscription en a besoin sans compte) : s'il échoue, on affiche le code
+       brut plutôt que rien.
+       ====================================================================== */
+
+    /** Nomenclatures code → libellé, remplies par ouvChargerReferentiel(). */
+    var REF_OUVERTURE = { pays: {}, situationsPro: {}, revenus: {}, objetsCompte: {}, typesPiece: {} };
+
+    function ouvIndexer(liste, cleTexte) {
+      var index = {};
+      (Array.isArray(liste) ? liste : []).forEach(function (item) {
+        if (item && item.code) index[item.code] = item[cleTexte] || item.code;
+      });
+      return index;
+    }
+
+    function ouvChargerReferentiel() {
+      return api("/api/auth/register-options").then(function (data) {
+        /* « nom » pour les pays, « libelle » pour les nomenclatures : ce sont
+           les clés que sert /api/auth/register-options, pas des noms locaux. */
+        REF_OUVERTURE.pays = ouvIndexer(data.pays, "nom");
+        REF_OUVERTURE.situationsPro = ouvIndexer(data.situationsPro, "libelle");
+        REF_OUVERTURE.revenus = ouvIndexer(data.revenus, "libelle");
+        REF_OUVERTURE.objetsCompte = ouvIndexer(data.objetsCompte, "libelle");
+        REF_OUVERTURE.typesPiece = ouvIndexer(data.typesPiece, "libelle");
+      }).catch(function () {
+        /* Référentiel indisponible : la fiche affiche les codes bruts. Mieux
+           vaut « rev_2 » qu'un dossier vide — le conseiller lit quand même. */
+      });
+    }
+
+    /** Code → libellé, avec repli sur le code lui-même. */
+    function ouvLibelle(index, code) {
+      if (!code) return null;
+      return index[code] || String(code);
+    }
+
+    /** Date seule (naissance, expiration) : pas d'heure, elle n'a aucun sens ici. */
+    function ouvDateSeule(iso) {
+      if (!iso) return null;
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return String(iso);
+      return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "long", year: "numeric" });
+    }
+
+    /** Ligne « libellé / valeur » du dossier, ignorée si la valeur est absente. */
+    function ouvLigne(cle, valeur, hint) {
+      if (valeur === null || valeur === undefined || valeur === "") return null;
+      return secRow(cle, valeur, hint);
+    }
+
+    function ouvRenderDossier(host, user) {
+      clear(host);
+
+      /* ── DÉCLARÉ OU NON : ON AFFICHE TOUJOURS CE QU'ON A ──────────────────
+         Ce bloc était autrefois court-circuité par `if (!user.kycDeclaredAt)`,
+         qui renvoyait une carte quasi vide. Conséquence mesurée sur le dossier
+         de démonstration : la banque avait en base une date de naissance, un
+         lieu de naissance, une nationalité et un NUMÉRO DE PIÈCE D'IDENTITÉ,
+         l'API les servait, et la fiche affichait « Dossier d'ouverture non
+         renseigné » suivi du seul email. Le conseiller ne voyait pas ce que
+         son propre établissement savait déjà.
+
+         kycDeclaredAt redevient ce qu'il est — l'HORODATAGE de la déclaration
+         sur l'honneur — et non un interrupteur d'affichage : il devient un
+         bandeau. Les lignes, elles, s'affichent dès qu'elles ont une valeur ;
+         ouvLigne() omet déjà seule celles qui n'en ont pas. Un dossier vraiment
+         vide se réduit donc au bandeau, sans carte trompeuse. */
+      var declare = !!user.kycDeclaredAt;
+      host.appendChild(el("div", { class: declare ? "zone-note soft" : "zone-note" }, [
+        el("p", {
+          style: "margin:0 0 var(--ek-sp-2);font-weight:600;",
+          text: declare
+            ? "Déclaré sur l'honneur par le titulaire le " + formatDate(user.kycDeclaredAt) + "."
+            : "Informations NON déclarées par le titulaire."
+        }),
+        el("p", {
+          class: "hint",
+          style: "margin:0;",
+          text: declare
+            ? "Le titulaire a certifié l'exactitude des informations ci-dessous à cette date, en remplissant " +
+              "le formulaire d'entrée en relation."
+            : "Ce compte a été ouvert avant le formulaire d'entrée en relation, ou renseigné par un autre canal. " +
+              "Ce qui figure ci-dessous vient de la base, mais n'a PAS été certifié par le titulaire : à confirmer " +
+              "auprès de lui avant de s'en servir pour décider. Son accès à son espace n'est en rien affecté."
+        })
+      ]));
+
+      /* ── Pièce d'identité : signaler une pièce périmée ────────────────────
+         Elle était en cours de validité au dépôt (la validation le vérifie),
+         mais un dossier peut dormir des mois dans la file. Une pièce expirée
+         entre-temps ne prouve plus l'identité : le conseiller doit le voir
+         avant d'approuver, pas après. */
+      var pieceExpiree = false;
+      if (user.idDocumentExpiresAt) {
+        var exp = new Date(user.idDocumentExpiresAt);
+        pieceExpiree = !isNaN(exp.getTime()) && exp.getTime() < Date.now();
+      }
+
+      var ppe = user.politicallyExposed;
+      var ppeNoeud = ppe === true
+        ? el("span", { class: "badge pending", text: "Oui — examen renforcé" })
+        : ppe === false
+          ? el("span", { text: "Non" })
+          : el("span", { class: "hint", style: "margin:0;", text: "Non déclaré" });
+
+      var adresse = [
+        user.addressLine1,
+        user.addressLine2,
+        [user.postalCode, user.city].filter(Boolean).join(" "),
+        ouvLibelle(REF_OUVERTURE.pays, user.country)
+      ].filter(function (l) { return l; }).join("\n");
+
+      /* Sections plutôt qu'une liste plate : un dossier hérité n'a souvent que
+         deux ou trois valeurs, et un intitulé de section suivi de RIEN se lit
+         comme une panne. Une section sans aucune ligne ne s'affiche donc pas. */
+      var sections = [
+        {
+          titre: "État civil",
+          lignes: [
+            ouvLigne("Né(e) le", ouvDateSeule(user.birthDate)),
+            ouvLigne("Lieu de naissance", user.birthPlace),
+            /* La nationalité héritée peut être un libellé libre (« Française »)
+               là où le formulaire écrit un code ISO (« FR ») : ouvLibelle()
+               retombe alors sur la chaîne telle quelle, ce qui reste lisible. */
+            ouvLigne("Nationalité", ouvLibelle(REF_OUVERTURE.pays, user.nationality))
+          ]
+        },
+        {
+          titre: "Coordonnées",
+          lignes: [
+            ouvLigne("Email", user.email),
+            ouvLigne(
+              "Téléphone",
+              user.phone,
+              user.phoneCountry
+                ? "Indicatif du numéro : " + (ouvLibelle(REF_OUVERTURE.pays, user.phoneCountry) || user.phoneCountry)
+                : "Aucun indicatif n'était enregistré à l'époque de cette inscription."
+            ),
+            (function () {
+              if (!adresse) return null;
+              /* white-space: pre-line — l'adresse est composée de plusieurs
+                 lignes réelles, les aplatir sur une seule la rend illisible. */
+              return secRow("Adresse", el("span", { style: "white-space:pre-line;", text: adresse }));
+            })(),
+            ouvLigne(
+              "Résidence fiscale",
+              ouvLibelle(REF_OUVERTURE.pays, user.taxResidenceCountry),
+              "Pays où le titulaire déclare ses revenus — distinct de sa nationalité et de son adresse."
+            )
+          ]
+        },
+        {
+          titre: "Situation et objet du compte",
+          lignes: [
+            ouvLigne("Situation", ouvLibelle(REF_OUVERTURE.situationsPro, user.employmentStatus)),
+            ouvLigne("Profession", user.occupation),
+            ouvLigne("Employeur", user.employerName),
+            ouvLigne(
+              "Revenus annuels",
+              ouvLibelle(REF_OUVERTURE.revenus, user.incomeBracket),
+              "Tranche déclarée, exprimée dans la devise de l'établissement."
+            ),
+            ouvLigne("Objet du compte", ouvLibelle(REF_OUVERTURE.objetsCompte, user.accountPurpose)),
+            /* PPE : affichée seulement si la question a été POSÉE. Un dossier
+               hérité n'a jamais eu à y répondre ; écrire « Non déclaré » sous
+               un intitulé aussi lourd ferait croire à une omission du client. */
+            ppe === null || ppe === undefined
+              ? null
+              : secRow(
+                  "Personne politiquement exposée",
+                  ppeNoeud,
+                  ppe === true
+                    ? "Fonction publique importante, ou proche d'une personne qui en exerce une. Ce n'est pas un motif de refus, mais le dossier appelle un examen plus attentif."
+                    : null
+                )
+          ]
+        },
+        {
+          titre: "Pièce d'identité",
+          lignes: [
+            ouvLigne("Type", ouvLibelle(REF_OUVERTURE.typesPiece, user.idDocumentType)),
+            ouvLigne("Numéro", user.idDocumentNumber),
+            ouvLigne("Pays d'émission", ouvLibelle(REF_OUVERTURE.pays, user.idDocumentCountry)),
+            (function () {
+              var texte = ouvDateSeule(user.idDocumentExpiresAt);
+              if (!texte) return null;
+              if (!pieceExpiree) return secRow("Expire le", texte);
+              return secRow(
+                "Expire le",
+                el("span", {}, [
+                  el("span", { text: texte + " " }),
+                  el("span", { class: "badge blocked", text: "Pièce expirée" })
+                ]),
+                "Cette pièce était valide au dépôt du dossier mais ne l'est plus : réclamez-en une nouvelle avant d'approuver l'ouverture."
+              );
+            })()
+          ]
+        }
+      ];
+
+      var premiere = true;
+      var rendues = 0;
+      sections.forEach(function (s) {
+        var lignes = s.lignes.filter(Boolean);
+        if (!lignes.length) return;
+        host.appendChild(el("div", { class: "section-title", style: premiere ? "margin-top:var(--ek-sp-4);" : null }, [
+          el("h3", { style: "margin:0;border:0;padding:0;", text: s.titre })
+        ]));
+        lignes.forEach(function (l) { host.appendChild(l); });
+        premiere = false;
+        rendues += lignes.length;
+      });
+
+      if (!rendues) {
+        host.appendChild(el("div", { class: "empty", text: "Aucune information d'entrée en relation n'est enregistrée pour ce titulaire." }));
+        return;
+      }
+
+      host.appendChild(el("p", {
+        class: "hint",
+        style: "margin-top:var(--ek-sp-5);",
+        text: declare
+          ? "Informations DÉCLARÉES par le titulaire, non vérifiées automatiquement. " +
+            "Elles ne sont pas modifiables ici : la fiche doit continuer de dire ce que le client a déclaré, " +
+            "et non ce que la banque a saisi à sa place."
+          : "Informations issues de la base, non certifiées par le titulaire. Elles ne sont pas modifiables ici : " +
+            "pour les faire confirmer, invitez le client à compléter son dossier depuis son espace."
+      }));
+    }
+
+    /** Chargement isolé : son échec ne prive l'admin d'aucun autre bloc. */
+    function ouvChargerDossier(user) {
+      var host = document.getElementById("dossier-ouverture");
+      if (!host) return;
+      try {
+        ouvRenderDossier(host, user);
+      } catch (e) {
+        clear(host);
+        host.appendChild(el("div", { class: "empty", text: "Dossier d'ouverture illisible. " + errText(e) }));
+      }
     }
 
     /* ======================================================================
@@ -1142,6 +1420,296 @@
     }
 
     /* ======================================================================
+       PIÈCES JUSTIFICATIVES DÉPOSÉES PAR LE CLIENT
+
+       Distinct du « dossier d'ouverture » ci-dessus, qui affiche ce que le
+       client a DÉCLARÉ à l'inscription : ici ce sont les FICHIERS qu'il a
+       déposés — carte d'identité, justificatif de domicile.
+
+       ⚠️ Ce bloc ouvre les pièces d'identité de la clientèle. Trois règles :
+        · Le fichier ne s'obtient que par /api/admin/client-documents/:id/file,
+          qui JOURNALISE chaque consultation (DOWNLOAD_CLIENT_DOCUMENT). Ce
+          n'est pas un détail : sans cette trace, rien ne distinguerait un
+          examen légitime d'un employé qui feuillette les pièces d'identité.
+          C'est pourquoi l'écran le DIT au conseiller, plutôt que de le cacher.
+        · Le nom du fichier sur le disque n'est jamais reçu ni affiché.
+        · Un refus exige un motif écrit : le serveur répond 400 sans lui, et le
+          client ne saurait sinon pas quoi corriger.
+       ====================================================================== */
+
+    function pieceStatutLabel(s) {
+      return { PENDING: "En attente d'examen", APPROVED: "Validée", REJECTED: "Refusée" }[s] || s;
+    }
+    /* Le socle ne connaît pas ces statuts : on les ramène aux siens. */
+    function pieceStatutClass(s) {
+      return { PENDING: "pending", APPROVED: "active", REJECTED: "rejected" }[s] || "";
+    }
+
+    function poidsLisible(octets) {
+      var n = Number(octets) || 0;
+      if (n < 1024) return n + " o";
+      if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " Ko";
+      return (n / 1024 / 1024).toFixed(1) + " Mo";
+    }
+
+    /**
+     * Télécharge une pièce et la remet au conseiller sous forme de fichier.
+     * fetch et non <a href> : la route exige l'en-tête Authorization.
+     * Ne lève jamais — un échec écrit dans la zone d'état de la fiche.
+     */
+    function ouvrirPiece(piece, bouton) {
+      clearFlash();
+      return withBusy(bouton, "Ouverture…", function () {
+        return fetch("/api/admin/client-documents/" + encodeURIComponent(piece.id) + "/file", {
+          headers: getToken() ? { Authorization: "Bearer " + getToken() } : {},
+          cache: "no-store"
+        }).then(function (res) {
+          if (!res.ok) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+              throw new Error((data && data.error) || "Pièce indisponible (erreur " + res.status + ").");
+            });
+          }
+          /* Le nom du fichier écrit sur le poste vient de l'en-tête posé par le
+             SERVEUR, jamais de piece.originalName : celui-ci est une chaîne
+             choisie par le client, extension comprise. Voir ekNomDepuisEntete()
+             (admin-panel/app.js) pour ce que cela évitait. */
+          var entete = res.headers.get("Content-Disposition");
+          return res.blob().then(function (blob) { return { blob: blob, entete: entete }; });
+        }).then(function (recu) {
+          var nomSur = ekNomDepuisEntete(recu.entete, "piece-justificative");
+          var url = URL.createObjectURL(recu.blob);
+          var a = document.createElement("a");
+          a.href = url;
+          a.download = nomSur;
+          a.rel = "noopener";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          /* Révocation différée : Firefox annule un téléchargement dont l'URL
+             d'objet disparaît dans le même tour de boucle. */
+          setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+          flash("Pièce « " + (piece.libelle || piece.kind) + " » téléchargée sous le nom « " + nomSur +
+                " ». Cette consultation a été journalisée.", "success");
+        });
+      }).catch(function (e) { flash(errText(e), "error"); });
+    }
+
+    /** Fenêtre d'examen : décision, motif, date de fin de validité. */
+    function examinerPiece(piece, valider) {
+      var note = el("textarea", {
+        rows: 3, maxlength: 280,
+        placeholder: valider
+          ? "Facultatif : remarque transmise au client."
+          : "Obligatoire : ce que le client doit corriger (pièce illisible, expirée, nom différent…)."
+      });
+      var expire = el("input", { type: "date" });
+
+      return dialog({
+        title: valider ? "Valider cette pièce ?" : "Refuser cette pièce ?",
+        danger: !valider,
+        confirmLabel: valider ? "Valider" : "Refuser",
+        focusFirst: note,
+        body: [
+          el("p", { class: "zone-note", text: (piece.libelle || piece.kind) + " — « " + (piece.originalName || "") + " »" }),
+          el("p", {
+            class: "hint",
+            text: valider
+              ? "Le client en sera informé dans son espace. Vous pouvez indiquer la date de fin de validité de la pièce : elle sera affichée dans son dossier."
+              : "Le motif est transmis TEL QUEL au client : c'est la seule chose qui lui dira quoi corriger. Sans lui, il redéposerait la même pièce."
+          }),
+          el("label", {}, [
+            document.createTextNode(valider ? "Remarque (facultative)" : "Motif du refus (obligatoire)"),
+            note
+          ]),
+          valider ? el("label", {}, [document.createTextNode("Fin de validité de la pièce (facultatif)"), expire]) : null
+        ],
+        read: function (fail) {
+          var texte = String(note.value || "").trim();
+          if (!valider && !texte) {
+            fail("Un motif écrit est obligatoire pour refuser une pièce.");
+            return null;
+          }
+          var corps = { decision: valider ? "APPROVE" : "REJECT" };
+          if (texte) corps.note = texte;
+          if (valider && expire.value) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(expire.value)) { fail("Date invalide."); return null; }
+            corps.expiresAt = expire.value;
+          }
+          return corps;
+        }
+      });
+    }
+
+    function pieceRow(piece) {
+      var actions = el("td", { class: "actions" });
+
+      var voir = el("button", { class: "secondary", text: "Ouvrir" });
+      voir.addEventListener("click", function () { ouvrirPiece(piece, voir); });
+      actions.appendChild(voir);
+
+      /* On n'affiche que les décisions qui CHANGENT quelque chose : revalider
+         une pièce déjà validée n'aurait aucun effet visible et brouillerait
+         la lecture de l'écran. */
+      if (piece.status !== "APPROVED") {
+        var valider = el("button", { class: "success", text: "Valider" });
+        valider.addEventListener("click", function () {
+          examinerPiece(piece, true).then(function (corps) {
+            if (!corps) return;
+            clearFlash();
+            withBusy(valider, "…", function () {
+              return api("/api/admin/client-documents/" + encodeURIComponent(piece.id) + "/review", {
+                method: "POST", body: corps
+              });
+            }).then(function (r) {
+              flash((r && r.message) || "Pièce validée.", "success");
+              loadPieces();
+            }).catch(function (e) { flash(errText(e), "error"); });
+          });
+        });
+        actions.appendChild(valider);
+      }
+      if (piece.status !== "REJECTED") {
+        var refuser = el("button", { class: "danger", text: "Refuser" });
+        refuser.addEventListener("click", function () {
+          examinerPiece(piece, false).then(function (corps) {
+            if (!corps) return;
+            clearFlash();
+            withBusy(refuser, "…", function () {
+              return api("/api/admin/client-documents/" + encodeURIComponent(piece.id) + "/review", {
+                method: "POST", body: corps
+              });
+            }).then(function (r) {
+              flash((r && r.message) || "Pièce refusée. Le motif a été transmis au client.", "success");
+              loadPieces();
+            }).catch(function (e) { flash(errText(e), "error"); });
+          });
+        });
+        actions.appendChild(refuser);
+      }
+
+      /* ── Effacement ─────────────────────────────────────────────────────
+         La contrepartie du refus opposé au client : il ne peut pas retirer une
+         pièce VALIDÉE (elle fait partie du dossier réglementaire), la banque
+         doit donc pouvoir le faire à sa place — à la clôture d'un compte, ou
+         sur demande d'effacement du titulaire. Le motif est OBLIGATOIRE et
+         part au journal : c'est la seule trace qui restera de l'acte. */
+      var supprimer = el("button", { class: "danger", text: "Supprimer" });
+      supprimer.addEventListener("click", function () {
+        var motif = el("textarea", {
+          rows: 3, maxlength: 280,
+          placeholder: "Obligatoire : pourquoi cette pièce quitte le dossier (clôture du compte, demande d'effacement du titulaire, dépôt en double…)."
+        });
+        dialog({
+          title: "Supprimer cette pièce du dossier ?",
+          danger: true,
+          confirmLabel: "Supprimer définitivement",
+          focusFirst: motif,
+          body: [
+            el("p", { class: "zone-note", text: (piece.libelle || piece.kind) + " — déposée le " + formatDate(piece.uploadedAt) }),
+            el("p", {
+              class: "hint",
+              text: "Le fichier est effacé du serveur ET la ligne du dossier : c'est DÉFINITIF, rien ne le restaure. " +
+                    "Le client n'est pas prévenu — il n'a rien à corriger. Pour lui faire redéposer une pièce illisible, " +
+                    "utilisez « Refuser », qui lui transmet le motif."
+            }),
+            el("label", {}, [document.createTextNode("Motif de la suppression (obligatoire)"), motif])
+          ],
+          read: function (fail) {
+            var texte = String(motif.value || "").trim();
+            if (texte.length < 5) {
+              fail("Un motif écrit est obligatoire pour supprimer une pièce du dossier.");
+              return null;
+            }
+            return { motif: texte };
+          }
+        }).then(function (corps) {
+          if (!corps) return;
+          clearFlash();
+          withBusy(supprimer, "…", function () {
+            return api("/api/admin/client-documents/" + encodeURIComponent(piece.id), {
+              method: "DELETE", body: corps
+            });
+          }).then(function (r) {
+            flash((r && r.message) || "Pièce supprimée du dossier.", "success");
+            loadPieces();
+          }).catch(function (e) { flash(errText(e), "error"); });
+        });
+      });
+      actions.appendChild(supprimer);
+
+      var examen = el("div", { class: "hint", style: "margin-top:2px;" });
+      if (piece.reviewedAt) {
+        examen.appendChild(document.createTextNode(
+          "Examinée le " + formatDate(piece.reviewedAt) +
+          (piece.examinePar ? " par " + piece.examinePar : "")
+        ));
+      } else {
+        examen.appendChild(document.createTextNode("Jamais examinée."));
+      }
+      if (piece.expiresAt) {
+        examen.appendChild(el("div", { text: "Valable jusqu'au " + formatDate(piece.expiresAt) }));
+      }
+
+      return el("tr", {}, [
+        el("td", {}, [
+          el("strong", { text: piece.libelle || piece.kind }),
+          el("div", { class: "hint", style: "margin-top:2px;", text: (piece.originalName || "—") + " · " + poidsLisible(piece.sizeBytes) })
+        ]),
+        el("td", { text: formatDate(piece.uploadedAt) }),
+        el("td", {}, [
+          el("span", { class: "badge " + pieceStatutClass(piece.status), text: pieceStatutLabel(piece.status) }),
+          examen
+        ]),
+        el("td", { class: "note-cell", text: piece.reviewNote || "" }),
+        actions
+      ]);
+    }
+
+    /** Chargement isolé : son échec ne prive l'admin d'aucun autre bloc. */
+    function loadPieces() {
+      var host = document.getElementById("pieces-justificatives");
+      if (!host || !userId) return Promise.resolve();
+      return api("/api/admin/users/" + encodeURIComponent(userId) + "/documents").then(function (data) {
+        clear(host);
+
+        var pieces = (data && Array.isArray(data.documents)) ? data.documents : [];
+        var manquantes = (data && Array.isArray(data.manquantes)) ? data.manquantes : [];
+
+        host.appendChild(el("p", {
+          class: "zone-note soft",
+          text: "Ouvrir une pièce d'identité est journalisé (qui, quand, laquelle). N'ouvrez que ce que l'examen du dossier exige."
+        }));
+
+        if (manquantes.length) {
+          host.appendChild(el("p", {
+            class: "hint",
+            text: "Pièces obligatoires encore absentes : " + manquantes.join(", ") + "."
+          }));
+        }
+
+        if (!pieces.length) {
+          host.appendChild(el("div", { class: "empty", text: "Ce client n'a déposé aucune pièce." }));
+          return;
+        }
+
+        var head = el("tr");
+        ["Pièce", "Déposée le", "Statut", "Motif / remarque"].forEach(function (h) {
+          head.appendChild(el("th", { text: h }));
+        });
+        head.appendChild(el("th", { class: "col-actions" }, [
+          el("span", { class: "visually-hidden", text: "Actions" })
+        ]));
+        var body = el("tbody");
+        pieces.forEach(function (p) { body.appendChild(pieceRow(p)); });
+        host.appendChild(scroller(el("table", {}, [el("thead", {}, [head]), body]),
+          "Pièces justificatives du client"));
+      }).catch(function (e) {
+        clear(host);
+        host.appendChild(el("div", { class: "empty", text: "Pièces indisponibles. " + errText(e) }));
+      });
+    }
+
+    /* ======================================================================
        CHARGEMENT
        ====================================================================== */
 
@@ -1155,6 +1723,7 @@
       return api("/api/admin/users/" + userId).then(function (user) {
         dernierClient = user;
         renderHeader(user);
+        ouvChargerDossier(user);
         clear(accountsEl);
         var list = Array.isArray(user.accounts) ? user.accounts : [];
         if (!list.length) {
@@ -1168,11 +1737,26 @@
           class: "empty",
           text: "Fiche client indisponible. " + errText(e)
         }));
+        var hote = document.getElementById("dossier-ouverture");
+        if (hote) {
+          clear(hote);
+          hote.appendChild(el("div", { class: "empty", text: "Dossier indisponible : la fiche client n'a pas pu être chargée." }));
+        }
         flash(errText(e) || "Fiche client indisponible.", "error");
       });
     }
 
-    loadCurrencies().then(load).then(loadBeneficiaries).then(function () { return loadSecurity(); });
+    /* Le référentiel des nomenclatures est chargé AVANT la fiche : sans lui,
+       ouvRenderDossier() afficherait des codes bruts. Son échec est absorbé par
+       ouvChargerReferentiel() — il ne doit jamais empêcher la fiche de s'afficher. */
+    Promise.all([loadCurrencies(), ouvChargerReferentiel()])
+      .then(load)
+      .then(loadBeneficiaries)
+      /* Chargement isolé, comme les précédents : les pièces justificatives
+         arrivent par leur propre appel, et leur indisponibilité n'emporte ni
+         la fiche, ni le carnet, ni l'état de sécurité. */
+      .then(loadPieces)
+      .then(function () { return loadSecurity(); });
   })();
   </script>
   <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en

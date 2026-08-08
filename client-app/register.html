@@ -7,8 +7,19 @@
 <link rel="stylesheet" href="/shared/theme.css" />
 <link rel="stylesheet" href="style.css" />
 <style>
-  /* Bloc « votre numéro client », révélé après une inscription acceptée.
-     Uniquement des var(--ek-*) : aucune couleur en dur, aucune ressource externe. */
+  /* Uniquement des var(--ek-*) : aucune couleur en dur, aucune ressource externe. */
+
+  /* Le socle donne 430 px à .auth-container : c'est la largeur d'un formulaire
+     de connexion à deux champs, pas celle d'un dossier d'ouverture de compte.
+     Élargi ICI seulement — les autres écrans d'authentification gardent leur
+     colonne étroite. */
+  .auth-split .auth-container { max-width: 760px; }
+  /* Le panneau centre verticalement son contenu (align-items:center) : sur un
+     formulaire plus haut que l'écran, cela rogne le haut du dossier au lieu de
+     le laisser défiler. On repart du haut. */
+  .auth-panel { align-items: flex-start; }
+
+  /* Bloc « votre numéro client », révélé après une inscription acceptée. */
   #numero-bloc[hidden] { display: none !important; }
   .numero-bloc {
     margin: var(--ek-sp-5) 0;
@@ -33,6 +44,62 @@
   }
   .numero-alerte { font-weight: 600; }
   .numero-actions { margin-top: var(--ek-sp-4); }
+
+  /* Rangée « indicatif + numéro » : l'indicatif ne prend que sa place. */
+  .tel-row { align-items: flex-end; }
+  .tel-row > .tel-indicatif { flex: 0 1 220px; min-width: 150px; }
+  .tel-row > .tel-numero { flex: 2 1 220px; }
+  /* Sous 720px, theme.css bascule .row en colonne et remet TOUS ses enfants à
+     `flex: 0 0 auto` — parce qu'une base flex de 220px devient une HAUTEUR
+     imposée une fois l'axe vertical, et laisse 150px de vide sous chaque
+     champ. Mes deux règles ci-dessus sont plus spécifiques que la sienne
+     (`.row > *`) : sans ce rappel, le défaut réapparaît ici seul, et il
+     réapparaissait effectivement — 200px de vide entre l'indicatif et le
+     numéro sur téléphone. */
+  @media (max-width: 720px) {
+    .tel-row > .tel-indicatif,
+    .tel-row > .tel-numero { flex: 0 0 auto; min-width: 0; }
+  }
+
+  /* Choix binaire (personne politiquement exposée) : deux vraies options
+     visibles, sans présélection — « non déclaré » et « déclaré non » ne sont
+     pas la même chose, et une case décochée ne doit pas valoir une réponse. */
+  .choix-oui-non {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ek-sp-4);
+    margin: var(--ek-sp-2) 0 0;
+  }
+  .choix-oui-non label {
+    display: flex;
+    align-items: center;
+    gap: var(--ek-sp-2);
+    margin: 0;
+    padding: var(--ek-sp-3) var(--ek-sp-4);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-card);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .choix-oui-non input { width: auto; margin: 0; }
+  .choix-oui-non label:has(input:checked) {
+    border-color: var(--ek-green);
+    box-shadow: inset 0 0 0 1px var(--ek-green);
+  }
+
+  /* Déclaration sur l'honneur : case + texte sur une ligne. */
+  .declaration {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ek-sp-3);
+    margin: var(--ek-sp-5) 0 var(--ek-sp-4);
+    font-weight: 500;
+  }
+  .declaration input { width: auto; margin: 3px 0 0; flex: 0 0 auto; }
+
+  /* Marqueur « obligatoire » posé/retiré par le script sur la profession,
+     qui n'est exigée que pour les situations qui en comportent une. */
+  .obligatoire-si[hidden] { display: none; }
 </style>
 </head>
 <body class="auth-page">
@@ -43,7 +110,7 @@
       <p class="auth-tagline" data-ek="tagline">La banque en ligne à validation manuelle</p>
       <h2>Ouvrez votre compte en quelques minutes.</h2>
       <p>
-        Renseignez vos informations : votre demande est étudiée par un
+        Renseignez votre dossier : votre demande est étudiée par un
         conseiller, puis votre compte est ouvert et vos identifiants activés.
       </p>
       <ul class="auth-points">
@@ -65,23 +132,201 @@
 
         <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
 
-        <form id="register-form">
-          <div class="row">
-            <div>
-              <label for="firstName">Prénom</label>
-              <input type="text" id="firstName" required autocomplete="given-name" />
+        <!-- ── FORMULAIRE D'OUVERTURE ────────────────────────────────────────
+             Les champs sont ceux d'une entrée en relation bancaire : état
+             civil, coordonnées, adresse, résidence fiscale, situation
+             professionnelle, objet du compte et pièce d'identité.
+
+             Les listes déroulantes (pays, situations, tranches de revenus…)
+             sont remplies par le SERVEUR, depuis /api/auth/register-options :
+             ce sont exactement les valeurs que la validation accepte. Les
+             écrire ici les ferait dériver au premier ajout, et le demandeur
+             choisirait une option refusée sans comprendre pourquoi.
+
+             L'indicatif téléphonique est PRÉSÉLECTIONNÉ sur le pays retenu par
+             l'administration (le même que celui des IBAN). Ce n'est qu'une
+             présélection : le demandeur en change d'un clic. -->
+        <form id="register-form" novalidate>
+
+          <fieldset>
+            <legend>Votre identité</legend>
+            <div class="row">
+              <div>
+                <label for="firstName">Prénom</label>
+                <input type="text" id="firstName" required maxlength="80" autocomplete="given-name" />
+              </div>
+              <div>
+                <label for="lastName">Nom</label>
+                <input type="text" id="lastName" required maxlength="80" autocomplete="family-name" />
+              </div>
             </div>
-            <div>
-              <label for="lastName">Nom</label>
-              <input type="text" id="lastName" required autocomplete="family-name" />
+            <div class="row">
+              <div>
+                <label for="birthDate">Date de naissance</label>
+                <input type="date" id="birthDate" required autocomplete="bday" />
+              </div>
+              <div>
+                <label for="birthPlace">Lieu de naissance</label>
+                <input type="text" id="birthPlace" required maxlength="120" placeholder="Ville et pays" />
+              </div>
             </div>
-          </div>
-          <label for="email">Email</label>
-          <input type="email" id="email" required autocomplete="email" />
-          <label for="phone">Téléphone (optionnel)</label>
-          <input type="tel" id="phone" autocomplete="tel" />
-          <label for="password">Mot de passe (8 caractères min.)</label>
-          <input type="password" id="password" required minlength="8" autocomplete="new-password" />
+            <label for="nationality">Nationalité</label>
+            <select id="nationality" required></select>
+            <p class="hint">
+              L'ouverture d'un compte en ligne est réservée aux personnes
+              majeures. Pour un compte au nom d'un mineur, le représentant légal
+              doit contacter un conseiller.
+            </p>
+          </fieldset>
+
+          <fieldset>
+            <legend>Vos coordonnées</legend>
+            <label for="email">Email</label>
+            <input type="email" id="email" required autocomplete="email" />
+
+            <div class="row tel-row">
+              <div class="tel-indicatif">
+                <label for="phoneCountry">Indicatif</label>
+                <select id="phoneCountry" required></select>
+              </div>
+              <div class="tel-numero">
+                <label for="phone">Téléphone</label>
+                <input type="tel" id="phone" required maxlength="30" autocomplete="tel-national"
+                       aria-describedby="phone-aide" />
+              </div>
+            </div>
+            <p class="hint" id="phone-aide">
+              Saisissez votre numéro tel que vous le composez chez vous ;
+              l'indicatif choisi à gauche est ajouté automatiquement. C'est par
+              ce numéro qu'un conseiller vous rappelle si votre dossier demande
+              une précision : il est obligatoire.
+            </p>
+          </fieldset>
+
+          <fieldset>
+            <legend>Votre adresse</legend>
+            <label for="addressLine1">Adresse</label>
+            <input type="text" id="addressLine1" required maxlength="160"
+                   placeholder="Numéro et voie" autocomplete="address-line1" />
+            <label for="addressLine2">Complément d'adresse (facultatif)</label>
+            <input type="text" id="addressLine2" maxlength="160"
+                   placeholder="Bâtiment, étage, boîte postale, lieu-dit" autocomplete="address-line2" />
+            <div class="row">
+              <div>
+                <label for="postalCode">Code postal</label>
+                <input type="text" id="postalCode" required maxlength="20" autocomplete="postal-code" />
+              </div>
+              <div>
+                <label for="city">Ville</label>
+                <input type="text" id="city" required maxlength="120" autocomplete="address-level2" />
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <label for="country">Pays de résidence</label>
+                <select id="country" required></select>
+              </div>
+              <div>
+                <label for="taxResidenceCountry">Pays de résidence fiscale</label>
+                <select id="taxResidenceCountry" required></select>
+              </div>
+            </div>
+            <p class="hint">
+              Le pays de résidence fiscale est celui où vous déclarez vos
+              revenus. Il est souvent le même que votre pays de résidence, mais
+              pas toujours : c'est lui qui détermine les obligations
+              déclaratives de la banque.
+            </p>
+          </fieldset>
+
+          <fieldset>
+            <legend>Votre situation</legend>
+            <label for="employmentStatus">Situation professionnelle</label>
+            <select id="employmentStatus" required></select>
+
+            <label for="occupation">
+              Profession exercée
+              <span class="obligatoire-si" id="occupation-obligatoire" hidden> — obligatoire</span>
+            </label>
+            <input type="text" id="occupation" maxlength="120" placeholder="ex : infirmière, chauffeur, comptable" />
+
+            <label for="employerName">Employeur (facultatif)</label>
+            <input type="text" id="employerName" maxlength="160" />
+
+            <label for="incomeBracket">Revenus annuels nets</label>
+            <select id="incomeBracket" required></select>
+
+            <label for="accountPurpose">Objet principal du compte</label>
+            <select id="accountPurpose" required></select>
+
+            <fieldset style="margin-top:var(--ek-sp-5);">
+              <legend>Personne politiquement exposée</legend>
+              <p class="hint" id="ppe-aide">
+                Vous exercez, ou avez exercé depuis moins d'un an, une fonction
+                publique importante (membre d'un gouvernement, parlementaire,
+                magistrat d'une haute juridiction, dirigeant d'une entreprise
+                publique, officier général…), ou vous êtes un membre direct de
+                la famille ou un proche associé d'une telle personne. Répondre
+                « oui » n'empêche pas l'ouverture d'un compte : cela signale
+                simplement un examen renforcé du dossier.
+              </p>
+              <div class="choix-oui-non" role="radiogroup" aria-labelledby="ppe-legende" aria-describedby="ppe-aide">
+                <span id="ppe-legende" class="visually-hidden">Êtes-vous une personne politiquement exposée ?</span>
+                <label><input type="radio" name="ppe" value="non" /> Non</label>
+                <label><input type="radio" name="ppe" value="oui" /> Oui</label>
+              </div>
+            </fieldset>
+          </fieldset>
+
+          <fieldset>
+            <legend>Votre pièce d'identité</legend>
+            <div class="row">
+              <div>
+                <label for="idDocumentType">Type de pièce</label>
+                <select id="idDocumentType" required></select>
+              </div>
+              <div>
+                <label for="idDocumentNumber">Numéro de la pièce</label>
+                <input type="text" id="idDocumentNumber" required maxlength="60" autocomplete="off" spellcheck="false" />
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <label for="idDocumentCountry">Pays d'émission</label>
+                <select id="idDocumentCountry" required></select>
+              </div>
+              <div>
+                <label for="idDocumentExpiresAt">Date d'expiration</label>
+                <input type="date" id="idDocumentExpiresAt" required />
+              </div>
+            </div>
+            <p class="hint">
+              La pièce doit être en cours de validité : une pièce périmée ne
+              permet pas d'ouvrir un compte. Vous n'avez rien à téléverser
+              maintenant — les justificatifs se déposent une fois votre espace
+              ouvert.
+            </p>
+          </fieldset>
+
+          <fieldset>
+            <legend>Votre mot de passe</legend>
+            <label for="password">Mot de passe (8 caractères min.)</label>
+            <input type="password" id="password" required minlength="8" autocomplete="new-password" />
+            <p class="hint">
+              Vous ne vous connecterez PAS avec votre email, mais avec le numéro
+              client à dix chiffres qui vous sera affiché juste après l'envoi de
+              cette demande.
+            </p>
+          </fieldset>
+
+          <label class="declaration" for="declarationAccepted">
+            <input type="checkbox" id="declarationAccepted" />
+            <span>
+              Je certifie l'exactitude des informations déclarées ci-dessus et
+              m'engage à signaler tout changement à ma banque.
+            </span>
+          </label>
+
           <button type="submit">Envoyer ma demande</button>
         </form>
 
@@ -138,25 +383,285 @@
   <script src="app.js"></script>
   <script>
     /* ═══════════════════════════════════════════════════════════════════════
-       INSCRIPTION — ET L'AFFICHAGE DU NUMÉRO CLIENT
+       DEMANDE D'OUVERTURE DE COMPTE
 
-       Le serveur attribue le numéro de connexion à l'inscription et le renvoie
-       ici. C'est la SEULE occasion de le montrer au demandeur : il ne peut pas
-       se connecter pour le lire, et aucun email ne partira le lui rappeler. La
-       page ne redirige donc vers rien du tout — c'est le demandeur qui clique
-       « J'ai noté », une fois son numéro recopié.
+       Trois choses seulement se passent ici :
+
+       1. LES LISTES viennent du serveur (/api/auth/register-options). Ce sont
+          exactement les valeurs que la validation accepte — pays et leurs
+          indicatifs, situations professionnelles, tranches de revenus, objets
+          de compte, types de pièce. Les recopier dans cette page les ferait
+          dériver au premier ajout côté serveur.
+
+       2. LE CONTRÔLE AVANT ENVOI est fait ici pour éviter au demandeur un
+          aller-retour par champ oublié. Il ne REMPLACE jamais celui du
+          serveur : c'est le serveur qui décide, cette page ne fait qu'être
+          polie. Le formulaire porte `novalidate` pour que les messages soient
+          les nôtres — français, complets, et affichés dans #msg, qui est
+          role="status" et n'est donc jamais replié derrière l'aide « ? ».
+
+       3. LE NUMÉRO CLIENT est affiché après acceptation, et le formulaire
+          disparaît : le renvoyer créerait un second dossier, et surtout ferait
+          perdre de vue le numéro qui vient d'être attribué.
 
        Tout ce qui vient de l'API est inséré avec textContent.
        ═══════════════════════════════════════════════════════════════════════ */
     (function () {
+      "use strict";
+
       var formulaire = document.getElementById("register-form");
       var msg = document.getElementById("msg");
       var bloc = document.getElementById("numero-bloc");
       var valeur = document.getElementById("numero-valeur");
       var msgNumero = document.getElementById("numero-msg");
       var boutonCopier = document.getElementById("numero-copier");
+      var boutonEnvoyer = formulaire.querySelector("button[type=submit]");
       /** Numéro brut (chiffres seuls) : c'est LUI qu'on copie et qu'on saisit. */
       var numeroBrut = "";
+      /** Codes des situations professionnelles qui exigent une profession. */
+      var situationsAvecProfession = [];
+
+      function $(id) { return document.getElementById(id); }
+      function val(id) { var el = $(id); return el ? String(el.value || "").trim() : ""; }
+
+      /* ── Remplissage des listes ─────────────────────────────────────────── */
+
+      /**
+       * Remplit un <select> à partir d'une liste [{code, libelle}] ou
+       * [{code, nom, indicatif}]. Une première ligne vide OBLIGE à choisir :
+       * sur une déclaration (nationalité, résidence fiscale, objet du compte),
+       * une valeur présélectionnée est une réponse que le demandeur n'a pas
+       * donnée. Seul l'indicatif téléphonique est présélectionné — c'est un
+       * confort de saisie, pas une déclaration.
+       */
+      function remplir(select, liste, texteDe, placeholder) {
+        if (!select) return;
+        select.replaceChildren();
+        if (placeholder) {
+          var vide = document.createElement("option");
+          vide.value = "";
+          vide.textContent = placeholder;
+          select.appendChild(vide);
+        }
+        liste.forEach(function (item) {
+          var option = document.createElement("option");
+          option.value = item.code;
+          option.textContent = texteDe(item);
+          select.appendChild(option);
+        });
+      }
+
+      function texteOption(o) { return o.libelle; }
+      function textePays(p) { return p.nom; }
+      function textePaysIndicatif(p) { return p.indicatif + "  " + p.nom; }
+
+      function chargerReferentiel() {
+        return api("/api/auth/register-options").then(function (data) {
+          var pays = Array.isArray(data.pays) ? data.pays : [];
+          if (!pays.length) throw new Error("Référentiel des pays vide.");
+
+          situationsAvecProfession = Array.isArray(data.situationsAvecProfession)
+            ? data.situationsAvecProfession
+            : [];
+
+          remplir($("nationality"), pays, textePays, "— Choisir —");
+          remplir($("country"), pays, textePays, "— Choisir —");
+          remplir($("taxResidenceCountry"), pays, textePays, "— Choisir —");
+          remplir($("idDocumentCountry"), pays, textePays, "— Choisir —");
+          /* L'indicatif : pas de ligne vide, et présélection sur le pays retenu
+             par l'administration (le même que celui des IBAN). C'est la valeur
+             juste pour l'immense majorité des demandeurs, et elle se change
+             d'un clic pour les autres. */
+          remplir($("phoneCountry"), pays, textePaysIndicatif, null);
+          if (data.phoneCountryDefaut) $("phoneCountry").value = data.phoneCountryDefaut;
+          if (!$("phoneCountry").value && pays.length) $("phoneCountry").value = pays[0].code;
+
+          remplir($("employmentStatus"), data.situationsPro || [], texteOption, "— Choisir —");
+          remplir($("incomeBracket"), data.revenus || [], texteOption, "— Choisir —");
+          remplir($("accountPurpose"), data.objetsCompte || [], texteOption, "— Choisir —");
+          remplir($("idDocumentType"), data.typesPiece || [], texteOption, "— Choisir —");
+
+          majProfession();
+        });
+      }
+
+      /* ── Profession : exigée seulement là où elle a une réponse ─────────── */
+
+      function majProfession() {
+        var exigee = situationsAvecProfession.indexOf(val("employmentStatus")) !== -1;
+        var champ = $("occupation");
+        var marqueur = $("occupation-obligatoire");
+        if (champ) champ.required = exigee;
+        if (marqueur) marqueur.hidden = !exigee;
+      }
+
+      var champSituation = $("employmentStatus");
+      if (champSituation) champSituation.addEventListener("change", majProfession);
+
+      /* ── Bornes de dates posées par le navigateur ────────────────────────
+         Confort de saisie uniquement : c'est le serveur qui refuse une date de
+         naissance de mineur ou une pièce périmée, avec sa phrase à lui. */
+      (function bornerLesDates() {
+        var aujourdhui = new Date();
+        function iso(d) {
+          function p(n) { return (n < 10 ? "0" : "") + n; }
+          return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+        }
+        var naissance = $("birthDate");
+        if (naissance) {
+          naissance.max = iso(aujourdhui);
+          naissance.min = iso(new Date(aujourdhui.getFullYear() - 120, aujourdhui.getMonth(), aujourdhui.getDate()));
+        }
+        var expiration = $("idDocumentExpiresAt");
+        if (expiration) expiration.min = iso(aujourdhui);
+      })();
+
+      /* ── Contrôle avant envoi ────────────────────────────────────────────
+         Renvoie null si tout va bien, sinon { champ, message }. On s'arrête au
+         PREMIER manque et on y place le focus : une liste de douze reproches
+         d'un coup n'aide personne. */
+
+      var LIBELLES = {
+        firstName: "le prénom",
+        lastName: "le nom",
+        birthDate: "la date de naissance",
+        birthPlace: "le lieu de naissance",
+        nationality: "la nationalité",
+        email: "l'adresse email",
+        phoneCountry: "l'indicatif téléphonique",
+        phone: "le numéro de téléphone",
+        addressLine1: "l'adresse",
+        postalCode: "le code postal",
+        city: "la ville",
+        country: "le pays de résidence",
+        taxResidenceCountry: "le pays de résidence fiscale",
+        employmentStatus: "la situation professionnelle",
+        occupation: "la profession exercée",
+        incomeBracket: "les revenus annuels",
+        accountPurpose: "l'objet du compte",
+        idDocumentType: "le type de pièce d'identité",
+        idDocumentNumber: "le numéro de la pièce d'identité",
+        idDocumentCountry: "le pays d'émission de la pièce",
+        idDocumentExpiresAt: "la date d'expiration de la pièce",
+        password: "le mot de passe"
+      };
+
+      var OBLIGATOIRES = [
+        "firstName", "lastName", "birthDate", "birthPlace", "nationality",
+        "email", "phoneCountry", "phone",
+        "addressLine1", "postalCode", "city", "country", "taxResidenceCountry",
+        "employmentStatus", "incomeBracket", "accountPurpose",
+        "idDocumentType", "idDocumentNumber", "idDocumentCountry", "idDocumentExpiresAt",
+        "password"
+      ];
+
+      function ppeChoisi() {
+        var coche = formulaire.querySelector("input[name=ppe]:checked");
+        return coche ? coche.value === "oui" : null;
+      }
+
+      function premierManque() {
+        for (var i = 0; i < OBLIGATOIRES.length; i++) {
+          var id = OBLIGATOIRES[i];
+          if (!val(id)) {
+            return { champ: $(id), message: "Renseignez " + LIBELLES[id] + "." };
+          }
+        }
+        if ($("occupation").required && !val("occupation")) {
+          return { champ: $("occupation"), message: "Renseignez la profession exercée." };
+        }
+        if (val("password").length < 8) {
+          return { champ: $("password"), message: "Le mot de passe doit faire au moins 8 caractères." };
+        }
+        if (ppeChoisi() === null) {
+          return {
+            champ: formulaire.querySelector("input[name=ppe]"),
+            message: "Indiquez si vous êtes une personne politiquement exposée : répondez « oui » ou « non »."
+          };
+        }
+        if (!$("declarationAccepted").checked) {
+          return {
+            champ: $("declarationAccepted"),
+            message: "Cochez la case certifiant l'exactitude des informations déclarées."
+          };
+        }
+        return null;
+      }
+
+      /* ── MESSAGE POSÉ CONTRE LE CHAMP FAUTIF ───────────────────────────────
+         Un seul nœud, réutilisé, déplacé d'un champ à l'autre : deux messages
+         d'erreur simultanés dans un formulaire diraient au demandeur qu'il a
+         deux problèmes alors qu'on ne lui en signale qu'un à la fois.
+
+         role="alert" et classe .msg : shared/aide.js exclut explicitement les
+         deux du repli derrière le « ? » (ligne 275). Une réponse à une action
+         ne se cache jamais — la cacher rendrait le formulaire muet, ce qui est
+         exactement le défaut qu'on corrige ici.
+         ──────────────────────────────────────────────────────────────────── */
+      var ID_ERREUR_CHAMP = "erreur-du-champ";
+      var noeudErreurChamp = null;
+      var champEnErreur = null;
+
+      function effacerErreurDeChamp() {
+        if (champEnErreur) {
+          try {
+            champEnErreur.removeAttribute("aria-invalid");
+            champEnErreur.removeAttribute("aria-describedby");
+          } catch (e) { /* ignoré */ }
+          champEnErreur = null;
+        }
+        if (noeudErreurChamp && noeudErreurChamp.parentNode) {
+          noeudErreurChamp.parentNode.removeChild(noeudErreurChamp);
+        }
+      }
+
+      function poserErreurDeChamp(champ, texte) {
+        if (!champ) return;
+        if (!noeudErreurChamp) {
+          noeudErreurChamp = document.createElement("p");
+          noeudErreurChamp.id = ID_ERREUR_CHAMP;
+          noeudErreurChamp.className = "msg error";
+          noeudErreurChamp.setAttribute("role", "alert");
+          noeudErreurChamp.style.marginTop = "6px";
+        }
+        noeudErreurChamp.textContent = texte;
+        noeudErreurChamp.style.display = "block";
+
+        try {
+          /* Juste APRÈS le champ : le message se lit à l'endroit exact où la
+             correction se fait. Si l'insertion échoue (champ détaché, structure
+             inattendue), on ne perd rien — la zone du haut porte déjà le texte. */
+          champ.parentNode.insertBefore(noeudErreurChamp, champ.nextSibling);
+          champ.setAttribute("aria-invalid", "true");
+          champ.setAttribute("aria-describedby", ID_ERREUR_CHAMP);
+          champEnErreur = champ;
+        } catch (e) { /* ignoré */ }
+
+        /* focus SANS défilement, puis défilement sur le MESSAGE : dans cet
+           ordre, c'est le message qui décide de la position finale, et le champ
+           — qui le touche — est visible avec lui. preventScroll n'est pas
+           universel : le défilement qui suit rattrape les navigateurs qui
+           l'ignorent. */
+        try { champ.focus({ preventScroll: true }); } catch (e) {
+          try { champ.focus(); } catch (e2) { /* ignoré */ }
+        }
+        try {
+          (noeudErreurChamp.parentNode ? noeudErreurChamp : champ).scrollIntoView({ block: "center" });
+        } catch (e) { /* ignoré */ }
+      }
+
+      /* Le message disparaît dès que le demandeur corrige CE champ-là — et lui
+         seul : taper ailleurs ne doit pas effacer un reproche qui tient encore.
+         La zone du haut, elle, reste : c'est une réponse à une action, elle
+         n'est effacée qu'au prochain envoi. */
+      formulaire.addEventListener("input", function (ev) {
+        if (champEnErreur && ev.target === champEnErreur) effacerErreurDeChamp();
+      });
+      formulaire.addEventListener("change", function (ev) {
+        if (champEnErreur && ev.target === champEnErreur) effacerErreurDeChamp();
+      });
+
+      /* ── Affichage du numéro client ──────────────────────────────────────── */
 
       /** « 6835651015 » → « 68 35 65 10 15 ». Repli local si l'API ne le formate pas. */
       function grouper(n) {
@@ -203,24 +708,76 @@
 
       if (boutonCopier) boutonCopier.addEventListener("click", copier);
 
+      /* ── Envoi ──────────────────────────────────────────────────────────── */
+
       formulaire.addEventListener("submit", async function (e) {
         e.preventDefault();
         showMsg(msg, "", "info");
-        var bouton = formulaire.querySelector("button[type=submit]");
-        var libelle = bouton.textContent;
-        bouton.disabled = true;
-        bouton.textContent = "Envoi…";
+
+        effacerErreurDeChamp();
+        var manque = premierManque();
+        if (manque) {
+          /* La zone du haut reste écrite : c'est la zone canonique de la page,
+             celle que relisent les lecteurs d'écran et celle où atterrissent
+             aussi les refus du serveur. */
+          showMsg(msg, manque.message, "error");
+          /* …mais elle ne suffisait pas. Le geste qui suivait — focus() puis
+             scrollIntoView() sur le CHAMP — emportait le message hors de
+             l'écran : mesuré à y = -1744 px sur le dernier contrôle (la case
+             de déclaration, juste au-dessus du bouton). Le demandeur cliquait
+             « Envoyer ma demande » et RIEN ne se passait de visible : le bouton
+             mort classique, sur la seule porte d'entrée de nouveaux clients.
+             On pose donc le message CONTRE le champ fautif, puis on amène ce
+             couple à l'écran — les deux sont alors visibles ensemble, et le
+             demandeur voit à la fois ce qui manque et où le taper. */
+          poserErreurDeChamp(manque.champ, manque.message);
+          return;
+        }
+
+        var libelle = boutonEnvoyer.textContent;
+        boutonEnvoyer.disabled = true;
+        boutonEnvoyer.textContent = "Envoi…";
         try {
-          var data = await api("/api/auth/client/register", {
-            method: "POST",
-            body: {
-              firstName: document.getElementById("firstName").value.trim(),
-              lastName: document.getElementById("lastName").value.trim(),
-              email: document.getElementById("email").value.trim(),
-              phone: document.getElementById("phone").value.trim() || undefined,
-              password: document.getElementById("password").value,
-            },
-          });
+          /* Le corps porte EXACTEMENT les clés que le schéma serveur connaît :
+             il est `.strict()`, une clé de trop est un refus net plutôt qu'une
+             donnée avalée en silence. */
+          var corps = {
+            firstName: val("firstName"),
+            lastName: val("lastName"),
+            birthDate: val("birthDate"),
+            birthPlace: val("birthPlace"),
+            nationality: val("nationality"),
+
+            email: val("email"),
+            phoneCountry: val("phoneCountry"),
+            phone: val("phone"),
+
+            addressLine1: val("addressLine1"),
+            postalCode: val("postalCode"),
+            city: val("city"),
+            country: val("country"),
+            taxResidenceCountry: val("taxResidenceCountry"),
+
+            employmentStatus: val("employmentStatus"),
+            incomeBracket: val("incomeBracket"),
+            accountPurpose: val("accountPurpose"),
+            politicallyExposed: ppeChoisi(),
+
+            idDocumentType: val("idDocumentType"),
+            idDocumentNumber: val("idDocumentNumber"),
+            idDocumentCountry: val("idDocumentCountry"),
+            idDocumentExpiresAt: val("idDocumentExpiresAt"),
+
+            password: $("password").value,
+            declarationAccepted: true
+          };
+          /* Champs facultatifs : on ne les envoie que renseignés, pour ne pas
+             écrire des chaînes vides à la place d'un « non renseigné ». */
+          if (val("addressLine2")) corps.addressLine2 = val("addressLine2");
+          if (val("occupation")) corps.occupation = val("occupation");
+          if (val("employerName")) corps.employerName = val("employerName");
+
+          var data = await api("/api/auth/client/register", { method: "POST", body: corps });
 
           var affiche = afficherNumero(data.customerNumber, data.customerNumberFormate);
           showMsg(
@@ -239,11 +796,48 @@
           if (hint) hint.hidden = false;
         } catch (err) {
           showMsg(msg, err.message, "error");
+          try { msg.scrollIntoView({ block: "center" }); } catch (e2) { /* ignoré */ }
         } finally {
-          bouton.disabled = false;
-          bouton.textContent = libelle;
+          boutonEnvoyer.disabled = false;
+          boutonEnvoyer.textContent = libelle;
         }
       });
+
+      /* ── Démarrage ───────────────────────────────────────────────────────
+         Le référentiel est indispensable : sans lui les listes sont vides et
+         aucune demande ne peut aboutir. On le dit franchement plutôt que de
+         laisser le demandeur buter sur des listes vides, et on lui donne un
+         bouton pour réessayer — l'API peut simplement s'être réveillée entre
+         temps. Le formulaire reste affiché : rien ne le masque jamais. */
+      function demarrer() {
+        showMsg(msg, "Chargement du formulaire…", "info");
+        boutonEnvoyer.disabled = true;
+        chargerReferentiel().then(function () {
+          showMsg(msg, "", "info");
+          boutonEnvoyer.disabled = false;
+        }).catch(function (err) {
+          boutonEnvoyer.disabled = true;
+          showMsg(
+            msg,
+            "Le formulaire n'a pas pu charger ses listes (pays, situations…) : " +
+              (err && err.message ? err.message : "service indisponible") +
+              ". Vérifiez votre connexion, puis réessayez.",
+            "error"
+          );
+          var reessayer = document.createElement("button");
+          reessayer.type = "button";
+          reessayer.className = "secondary";
+          reessayer.style.marginTop = "var(--ek-sp-3)";
+          reessayer.textContent = "Réessayer";
+          reessayer.addEventListener("click", function () {
+            reessayer.remove();
+            demarrer();
+          });
+          msg.appendChild(reessayer);
+        });
+      }
+
+      demarrer();
     })();
   </script>
   <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en

@@ -140,7 +140,221 @@
   }
   .qr-chrono { text-align: center; margin: 0; }
   .qr-actions { margin-top: var(--ek-sp-4); }
+
+  /* ── REPRISE DE SESSION ────────────────────────────────────────────────
+     LE SENS DE LA MÉCANIQUE : le HTML livre le formulaire UTILISABLE et
+     visible ; c'est le script du <head> qui le masque, et seulement s'il
+     trouve un jeton. Script absent, script cassé, JavaScript désactivé,
+     stockage interdit : la classe .ek-reprise n'est jamais posée, ces deux
+     règles ne s'appliquent pas, le client a son formulaire. L'inverse —
+     masquer en CSS puis compter sur le script pour révéler — transformerait
+     la moindre panne de script en banque inaccessible.
+
+     `!important` : #reprise porte l'attribut [hidden] en dur dans le HTML
+     (donc invisible sans script), et la règle du navigateur pour [hidden]
+     doit céder ici. Un seul basculement de classe pilote les deux états :
+     il n'existe aucun instant où le formulaire ET le panneau de reprise
+     seraient cachés en même temps. */
+  html.ek-reprise .auth-container { display: none !important; }
+  html.ek-reprise #reprise { display: block !important; }
+
+  .reprise { width: 100%; max-width: 420px; }
+  .reprise h1 {
+    margin: 0 0 var(--ek-sp-2);
+    color: var(--ek-ink);
+    font-size: clamp(1.5rem, 1.1rem + 1.2vw, 1.75rem);
+    font-weight: 300;
+    letter-spacing: -0.005em;
+  }
+  .reprise-etat { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+  .reprise-barre {
+    margin: var(--ek-sp-5) 0 0;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--ek-line);
+    overflow: hidden;
+  }
+  .reprise-barre span {
+    display: block;
+    width: 40%;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--ek-mint-ink, var(--ek-green));
+    animation: reprise-glisse 1.1s ease-in-out infinite;
+  }
+  @keyframes reprise-glisse {
+    from { transform: translateX(-110%); }
+    to   { transform: translateX(260%); }
+  }
+  /* Une barre qui glisse sans fin est un déclencheur connu de gêne
+     vestibulaire : sous « animations réduites », elle devient un trait fixe. */
+  @media (prefers-reduced-motion: reduce) {
+    .reprise-barre span { width: 100%; animation: none; }
+  }
+  #reprise .btn { width: 100%; margin-top: var(--ek-sp-5); }
 </style>
+<script>
+  /* ═════════════════════════════════════════════════════════════════════════
+     REPRISE DE SESSION — DÉCIDÉE AVANT LA PREMIÈRE PEINTURE
+
+     LE DÉFAUT CORRIGÉ. La vérification vivait auparavant tout en bas du
+     document, après trois scripts bloquants : le navigateur peignait donc le
+     formulaire de connexion, PUIS partait demander au serveur si le jeton
+     valait encore quelque chose, PUIS redirigeait. En local l'aller-retour
+     gagnait de quelques millisecondes et le défaut ne se voyait pas ; sur un
+     lien lent, ou sur un service qui sort de veille, un client déjà connecté
+     fixait une seconde ou plus un formulaire de connexion qu'il n'avait rien
+     à faire de voir — et pouvait croire sa session perdue.
+
+     POURQUOI ICI, DANS LE <head>. La peinture ne peut pas précéder l'analyse
+     du <head> : les feuilles de style qui s'y trouvent la bloquent. Décider
+     ici, c'est décider AVANT le premier pixel, quelle que soit la latence du
+     réseau — le masquage ne dépend d'AUCUNE réponse serveur. Accessoirement,
+     l'appel de vérification part environ 25 ms plus tôt qu'auparavant.
+
+     LE SENS DE LA MÉCANIQUE. Ce script MASQUE ; il ne révèle rien qui ne soit
+     déjà visible. Sans jeton il ne fait rien du tout et le formulaire s'affiche
+     comme avant, sans un millième de seconde de retard. S'il ne s'exécute pas
+     (JavaScript coupé, fichier tronqué, erreur de syntaxe), le formulaire reste
+     à l'écran : la panne dégrade vers la banque ACCESSIBLE, jamais vers la page
+     vide.
+
+     LE PIÈGE DU JETON PÉRIMÉ. La REDIRECTION reste décidée par le SERVEUR, et
+     par lui seul. Rediriger sur la simple présence du jeton rouvrirait la
+     boucle que ce code a été écrit pour fermer : dashboard.html ne renvoie pas
+     vers la connexion sur un 401, donc un jeton mort enverrait le client sur
+     une page qu'il ne peut ni utiliser ni quitter. Ici un 401 efface la session
+     et redonne le formulaire ; toute autre réponse, toute erreur réseau et
+     l'expiration du filet de sécurité redonnent le formulaire SANS rien
+     effacer — une panne serveur passagère ne doit pas coûter sa session au
+     client.
+
+     QUATRE CHEMINS DE RETOUR, parce qu'un seul serait un point de rupture :
+       • réponse 401              → session effacée + formulaire ;
+       • autre réponse / erreur   → formulaire ;
+       • filet de 6 s             → formulaire, même si le serveur ne répond
+                                    jamais ;
+       • bouton « autre compte »  → formulaire tout de suite.
+
+     ⚠️ UNE FOIS LE FORMULAIRE RENDU, IL RESTE. C'est la règle qui rend ces
+     quatre chemins réellement équivalents, et elle a coûté cher à établir.
+     Le filet posait `rendu` sans poser `abandonne` : la réponse tardive
+     trouvait donc `abandonne === false` et redirigeait — en pleine saisie.
+     Mesuré : à 9 s de latence, formulaire rendu à 6 029 ms, client en train de
+     taper son mot de passe à 6,6 s, arrachement à 9,5 s ; à 12 s de latence,
+     le client était à l'étape du code à six chiffres quand la page a sauté.
+     Le remède se retournait exactement sur le cas qu'il visait — un serveur qui
+     sort de veille. D'où le test sur `rendu` dans le .then() ci-dessous :
+     AUCUN état où le formulaire a été redonné ne justifie une redirection.
+     ═════════════════════════════════════════════════════════════════════════ */
+  (function () {
+    "use strict";
+
+    var CLE_JETON = "ek_client_token";
+    var CLE_PROFIL = "ek_client_user";
+    /* 6 s : au-delà, mieux vaut un formulaire de connexion qu'un écran d'attente
+       sans fin. Le client garde de toute façon le bouton d'échappement. */
+    var FILET_MS = 6000;
+
+    var racine = document.documentElement;
+
+    /* Même lecture que getToken() (app.js) : un navigateur ayant subi l'ancien
+       bug porte encore la chaîne "undefined", qui est truthy. La traiter comme
+       une absence évite de masquer le formulaire pour un jeton qui n'en est
+       pas un. Le stockage peut aussi être interdit (navigation privée stricte,
+       cookies tiers bloqués) : l'accès est donc protégé. */
+    var jeton = null;
+    try {
+      var brut = window.localStorage.getItem(CLE_JETON);
+      if (brut && brut !== "undefined" && brut !== "null") jeton = brut;
+    } catch (e) {
+      jeton = null;
+    }
+
+    if (!jeton) return;                              // aucune session : rien à faire
+    if (typeof window.fetch !== "function") return;  // sans fetch, on ne saurait pas révéler
+
+    racine.classList.add("ek-reprise");
+
+    var rendu = false;      // le formulaire a-t-il été redonné ?
+    var abandonne = false;  // le client a-t-il demandé le formulaire lui-même ?
+
+    function redonnerLeFormulaire() {
+      if (rendu) return;
+      rendu = true;
+      window.clearTimeout(filet);
+      racine.classList.remove("ek-reprise");
+    }
+
+    function oublierSession() {
+      try {
+        window.localStorage.removeItem(CLE_JETON);
+        window.localStorage.removeItem(CLE_PROFIL);
+      } catch (e) { /* stockage indisponible : rien à effacer */ }
+    }
+
+    var filet = window.setTimeout(redonnerLeFormulaire, FILET_MS);
+
+    /* Écouteur posé sur le document, pas sur le bouton : à cet instant le
+       <body> n'existe pas encore, et dépendre du DOMContentLoaded ajouterait
+       une occasion de panne au seul chemin de sortie manuel. */
+    document.addEventListener("click", function (ev) {
+      var noeud = ev.target;
+      while (noeud && noeud !== document) {
+        if (noeud.id === "reprise-formulaire") {
+          abandonne = true;      // la réponse serveur, si elle arrive, ne redirigera plus
+          redonnerLeFormulaire();
+          return;
+        }
+        noeud = noeud.parentNode;
+      }
+    });
+
+    /* Retour arrière depuis le tableau de bord : la page peut être restaurée
+       telle quelle depuis le cache de navigation, classe comprise et sans
+       réexécuter le moindre script. Sans ce filet, le client retrouverait un
+       panneau d'attente définitivement figé. On redonne le formulaire — on ne
+       relance PAS la vérification, qui le renverrait aussitôt en avant et
+       l'empêcherait de revenir en arrière. */
+    window.addEventListener("pageshow", function (ev) {
+      if (ev.persisted) redonnerLeFormulaire();
+    });
+
+    window
+      .fetch("/api/client/profile", {
+        headers: { Authorization: "Bearer " + jeton },
+        cache: "no-store",
+        credentials: "same-origin",
+      })
+      .then(function (r) {
+        /* Le jeton mort part TOUJOURS, formulaire déjà rendu ou non : jeter une
+           session que le serveur vient de refuser ne déplace rien à l'écran, et
+           le garder ferait revenir le client sur un tableau de bord inutilisable
+           par le raccourci de la vitrine (shared/session-lien.js). */
+        if (r.status === 401) oublierSession(); // périmé, révoqué, ou compte suspendu
+
+        /* `rendu` autant qu'`abandonne` : le formulaire est peut-être déjà
+           revenu (filet de 6 s, retour arrière depuis le tableau de bord), et
+           le client est peut-être en train d'y taper. Rediriger maintenant
+           détruirait sa saisie — jusqu'à une double authentification en cours.
+           Une fois le formulaire rendu, seule une connexion explicite fait
+           quitter cette page. */
+        if (abandonne || rendu) return;
+
+        if (r.ok) {
+          /* replace() et non href : la connexion ne doit pas s'intercaler dans
+             l'historique, sinon le bouton « précédent » du tableau de bord
+             ramène ici et déclenche une nouvelle redirection. */
+          window.location.replace("/app/dashboard.html");
+          return;
+        }
+        redonnerLeFormulaire();
+      })
+      .catch(function () {
+        redonnerLeFormulaire(); // serveur injoignable : le formulaire reste la bonne réponse
+      });
+  })();
+</script>
 </head>
 <body class="auth-page">
   <main class="auth-split">
@@ -166,6 +380,31 @@
     </aside>
 
     <div class="auth-panel">
+
+      <!-- ── ÉTAT DE REPRISE ─────────────────────────────────────────────
+           Ce que voit un client DÉJÀ CONNECTÉ, à la place du formulaire, le
+           temps que le serveur confirme son jeton. `hidden` est écrit en dur :
+           sans le script du <head>, ce bloc n'apparaît jamais et c'est le
+           formulaire qui reste — la panne va toujours vers l'accessible.
+
+           Le bouton n'est pas un ornement : c'est la sortie de secours. Il
+           rend le formulaire immédiatement et annule la redirection, pour le
+           client qui veut ouvrir un AUTRE compte, et pour celui que le serveur
+           laisserait attendre.
+
+           #reprise-etat est role="status" : c'est une réponse à une action,
+           elle ne se replie derrière aucun composant d'aide. -->
+      <section id="reprise" class="reprise" hidden aria-labelledby="reprise-titre">
+        <h1 id="reprise-titre">Reprise de votre session</h1>
+        <p id="reprise-etat" class="reprise-etat" role="status" aria-live="polite">
+          Vous êtes déjà connecté — ouverture de votre espace client…
+        </p>
+        <div class="reprise-barre" aria-hidden="true"><span></span></div>
+        <button type="button" id="reprise-formulaire" class="btn secondary">
+          Se connecter avec un autre compte
+        </button>
+      </section>
+
       <div class="auth-container">
         <h1>Connexion</h1>
         <p class="auth-sub">Espace client</p>
@@ -957,28 +1196,15 @@
       }
 
       /* ────────────────────────────────────────────────────────────────
-         SESSION DÉJÀ OUVERTE
-         Le jeton vit 12 h, mais rien ne le vérifiait ici : un client déjà
-         connecté qui repassait par l'accueil et cliquait « Accéder à mon
-         compte » retombait sur ce formulaire et se croyait déconnecté.
-         On demande donc au SERVEUR si le jeton vaut encore quelque chose —
-         se fier à sa seule présence provoquerait une boucle de redirection
-         avec un jeton périmé (dashboard renvoie ici, qui renvoie là-bas…).
+         SESSION DÉJÀ OUVERTE — DÉPLACÉE DANS LE <head>
+         La vérification vivait ici. Elle n'y a plus sa place : à cet endroit
+         du document, le formulaire est peint depuis longtemps, et un client
+         déjà connecté le voyait le temps d'un aller-retour serveur. Elle est
+         désormais le premier script du <head>, où la décision précède la
+         première peinture. Ne pas la rétablir ici : deux vérifications
+         signifieraient deux appels à /api/client/profile et deux redirections
+         concurrentes.
          ──────────────────────────────────────────────────────────────── */
-      (function verifierSessionExistante() {
-        if (!getToken()) return;
-        fetch("/api/client/profile", { headers: { Authorization: "Bearer " + getToken() } })
-          .then(function (r) {
-            if (r.ok) {
-              window.location.replace("/app/dashboard.html");
-            } else if (r.status === 401) {
-              clearSession(); // jeton périmé : on nettoie et on laisse le formulaire
-            }
-          })
-          .catch(function () {
-            /* Serveur injoignable : on laisse le formulaire, il reste utilisable. */
-          });
-      })();
     })();
   </script>
   <script>

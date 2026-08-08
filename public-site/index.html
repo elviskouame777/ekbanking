@@ -13,7 +13,8 @@
      1. /shared/theme.css   design system + socle vitrine (§18)
      2. <style> local        ce qui n'appartient qu'à CETTE page
      3. /shared/site-config.js  marque, coordonnées, mentions (contrat data-ek)
-     4. /shared/icons.js        pictogrammes (data-icon) -->
+     4. /shared/icons.js        pictogrammes (data-icon)
+     5. /shared/session-lien.js raccourci vers l espace client si session ouverte -->
 <link rel="stylesheet" href="/shared/theme.css" />
 <style>
   /* --------------------------------------------------------------------
@@ -514,6 +515,10 @@
      Tolérante aux pannes — si /api/site-config tombe, le HTML en dur fait foi. -->
 <script src="/shared/site-config.js" defer></script>
 <script src="/shared/icons.js" defer></script>
+<!-- Raccourci « je suis déjà connecté » : réécrit les liens /app/login.html vers
+     le tableau de bord quand une session vivante existe. Absent ou en panne, les
+     liens mènent à la connexion — le comportement sûr, jamais l'inverse. -->
+<script src="/shared/session-lien.js" defer></script>
 </head>
 <body>
 
