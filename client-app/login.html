@@ -222,7 +222,7 @@
               <li id="oubli-li-email" hidden>Email : <a data-ek="contact-email" href="#"></a></li>
               <li id="oubli-li-phone" hidden>Téléphone : <a data-ek="contact-phone" href="#"></a></li>
             </ul>
-            <p class="hint" id="oubli-repli">
+            <p class="hint" id="oubli-repli" data-aide="non">
               Contactez votre conseiller par les moyens habituels (agence, ou
               coordonnées figurant sur vos documents bancaires) : il vous
               redonnera votre numéro client après vérification de votre identité.
@@ -237,7 +237,7 @@
              et c'est ici que la session se gagne réellement. -->
         <section id="twofa-panel" class="twofa-panel" hidden aria-labelledby="twofa-titre">
           <h2 id="twofa-titre">Vérification en deux étapes</h2>
-          <p id="twofa-intro" class="hint">
+          <p id="twofa-intro" class="hint" data-aide="non">
             Saisissez le code à 6 chiffres affiché par votre application
             d'authentification.
           </p>
@@ -276,7 +276,7 @@
              arrive à la toute fin, avec les codes de secours. -->
         <section id="enroll-panel" class="enroll-panel" hidden aria-labelledby="enroll-titre">
           <h2 id="enroll-titre">Activez votre double authentification</h2>
-          <p id="enroll-intro" class="hint">
+          <p id="enroll-intro" class="hint" data-aide="non">
             Votre espace exige désormais un code à usage unique en plus de votre
             mot de passe.
           </p>
@@ -1283,5 +1283,10 @@
       }
     })();
   </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
 </body>
 </html>

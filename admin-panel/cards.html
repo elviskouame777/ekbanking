@@ -129,6 +129,47 @@
       return c.expiryMonth ? pad2(c.expiryMonth) + "/" + c.expiryYear : "—";
     }
 
+    /* ---------------- gammes de carte ----------------
+       Liste FERMÉE, identique à celle du serveur (CARD_TIERS dans
+       routes/admin.ts). La gamme est purement visuelle : elle change la
+       couleur du visuel côté client, et rien d'autre — aucun plafond, aucun
+       privilège, aucune tarification. */
+    var TIERS = [
+      { code: "STANDARD", libelle: "Standard (vert)" },
+      { code: "GOLD", libelle: "Gold (or)" },
+      { code: "PREMIUM", libelle: "Premium (nuit)" },
+      { code: "BLACK", libelle: "Black (noir)" }
+    ];
+    function tierLabel(code) {
+      for (var i = 0; i < TIERS.length; i++) if (TIERS[i].code === code) return TIERS[i].libelle;
+      return code || "Standard (vert)";
+    }
+
+    /* ---------------- date de demande ----------------
+       <input type="datetime-local"> parle en HEURE LOCALE, sans fuseau ;
+       l'API, elle, stocke de l'UTC. On convertit dans les deux sens plutôt
+       que de tronquer l'ISO — un simple slice() décalerait la date de
+       plusieurs heures selon le fuseau du poste de l'administrateur. */
+    function isoVersChampLocal(iso) {
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return "";
+      return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) +
+             "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+    }
+    function champLocalVersIso(valeur) {
+      if (!valeur) return null;
+      var d = new Date(valeur);          // interprété en heure locale
+      if (isNaN(d.getTime())) return null;
+      return d.toISOString();
+    }
+    function dateDemandeLisible(iso) {
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return "—";
+      try {
+        return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
+      } catch (e) { return d.toISOString().slice(0, 10); }
+    }
+
     /* ---------------- ligne dépliée sous une carte ----------------
        Une seule à la fois : ouvrir un panneau ferme le précédent, ce qui
        efface aussi tout secret encore affiché. */
@@ -170,6 +211,13 @@
       if (tr.parentNode) tr.parentNode.insertBefore(row, tr.nextSibling);
       openPanel = { row: row, body: body, timer: timer || null, afterClose: afterClose || null };
       sizePanel();
+      /* Les textes explicatifs de ce panneau sont créés APRÈS le chargement de
+         la page : shared/aide.js ne les a jamais vus. On rejoue la passe sur le
+         sous-arbre inséré. Sans EKAide, ils restent affichés en clair — la
+         page fonctionne exactement comme avant. */
+      if (window.EKAide && typeof EKAide.apply === "function") {
+        try { EKAide.apply(body); } catch (e) { /* une aide ne casse pas un formulaire */ }
+      }
       return row;
     }
 
@@ -217,6 +265,12 @@
     /* ---------------- formulaire d'édition ---------------- */
 
     function editPanel(card, tr, colspan) {
+      /* Une carte NON ÉMISE (en attente, rejetée) n'a ni titulaire gravé, ni
+         expiration, ni numéro : proposer ces champs ferait envoyer au serveur
+         une expiration inventée par les valeurs par défaut des <select>.
+         Sur ces cartes-là, seuls la GAMME et la DATE DE DEMANDE sont éditables. */
+      var emise = card.status === "ACTIVE" || card.status === "BLOCKED";
+
       var holder = el("input", { type: "text", maxlength: 60, autocomplete: "off", placeholder: "AWA DIOP" });
       holder.value = card.holderName || "";
 
@@ -228,6 +282,21 @@
       var year = el("select", { "aria-label": "Année d'expiration" });
       for (var y = thisYear; y <= thisYear + 20; y++) year.appendChild(el("option", { value: String(y), text: String(y) }));
       if (card.expiryYear && Number(card.expiryYear) >= thisYear) year.value = String(card.expiryYear);
+
+      /* Gamme : liste fermée. Le <select> ne peut porter que les 4 codes
+         connus, et le serveur les revalide de toute façon. */
+      var tier = el("select", { "aria-label": "Gamme de la carte" });
+      TIERS.forEach(function (t) {
+        tier.appendChild(el("option", { value: t.code, text: t.libelle }));
+      });
+      tier.value = card.tier || "STANDARD";
+
+      /* Date de demande : le client la voit sur son espace (« Demandée le… »).
+         La réécrire est une retouche d'historique — d'où la mention sous le
+         champ, et la trace ancienne/nouvelle valeur au journal d'audit. */
+      var demande = el("input", { type: "datetime-local", "aria-label": "Date de la demande" });
+      demande.value = isoVersChampLocal(card.requestedAt);
+      var demandeInitiale = demande.value;
 
       var pan = el("input", {
         type: "text", maxlength: 25, autocomplete: "off", spellcheck: "false",
@@ -250,12 +319,28 @@
       }
 
       var form = el("form", {}, [
-        el("div", { class: "row" }, [
+        emise ? el("div", { class: "row" }, [
           el("div", {}, [el("label", {}, [txt("Titulaire gravé"), holder])]),
           el("div", {}, [el("label", {}, [txt("Mois d'expiration"), month])]),
           el("div", {}, [el("label", {}, [txt("Année d'expiration"), year])])
+        ]) : null,
+        el("div", { class: "row", style: "margin-top:var(--ek-sp-3);" }, [
+          el("div", {}, [
+            el("label", {}, [txt("Gamme de la carte"), tier]),
+            el("p", {
+              class: "hint", style: "margin-bottom:0;",
+              text: "Change uniquement la couleur du visuel dans l'espace du client. Aucun plafond, aucun privilège et aucun tarif n'y est attaché."
+            })
+          ]),
+          el("div", {}, [
+            el("label", {}, [txt("Date de la demande"), demande]),
+            el("p", {
+              class: "hint", style: "margin-bottom:0;",
+              text: "Le client voit cette date sur son espace. La modifier réécrit un historique : l'ancienne et la nouvelle valeur sont inscrites au journal d'audit."
+            })
+          ])
         ]),
-        el("fieldset", { class: "zone-warn", style: "margin-top:var(--ek-sp-4);" }, [
+        emise ? el("fieldset", { class: "zone-warn", style: "margin-top:var(--ek-sp-4);" }, [
           el("legend", { text: "Coordonnées émises par un partenaire (facultatif)" }),
           el("p", {
             class: "hint", style: "margin-top:0;",
@@ -265,7 +350,10 @@
             el("div", {}, [el("label", {}, [txt("Numéro de carte (12 à 19 chiffres)"), pan])]),
             el("div", {}, [el("label", {}, [txt("CVV (3 ou 4 chiffres)"), cvv])])
           ])
-        ]),
+        ]) : el("p", {
+          class: "hint", style: "margin-top:var(--ek-sp-4);",
+          text: "Cette carte n'est pas encore émise : le titulaire gravé, l'expiration et le numéro seront générés à l'approbation."
+        }),
         localErr,
         el("div", { class: "actions", style: "justify-content:flex-end;" }, [cancel, save])
       ]);
@@ -276,23 +364,39 @@
         clearFlash();
 
         var body = {};
-        var name = holder.value.trim();
-        if (name && name !== (card.holderName || "")) {
-          if (name.length < 2) { showLocal("Le titulaire doit comporter au moins 2 caractères."); return; }
-          body.holderName = name;
+        if (emise) {
+          var name = holder.value.trim();
+          if (name && name !== (card.holderName || "")) {
+            if (name.length < 2) { showLocal("Le titulaire doit comporter au moins 2 caractères."); return; }
+            body.holderName = name;
+          }
+          if (Number(month.value) !== Number(card.expiryMonth)) body.expiryMonth = Number(month.value);
+          if (Number(year.value) !== Number(card.expiryYear)) body.expiryYear = Number(year.value);
         }
-        if (Number(month.value) !== Number(card.expiryMonth)) body.expiryMonth = Number(month.value);
-        if (Number(year.value) !== Number(card.expiryYear)) body.expiryYear = Number(year.value);
 
-        var panValue = pan.value.replace(/[\s-]/g, "");
-        if (panValue) {
-          if (!/^[0-9]{12,19}$/.test(panValue)) { showLocal("Numéro de carte invalide : 12 à 19 chiffres."); return; }
-          body.cardNumber = panValue;
+        if (tier.value !== (card.tier || "STANDARD")) body.tier = tier.value;
+
+        if (demande.value !== demandeInitiale) {
+          var iso = champLocalVersIso(demande.value);
+          if (!iso) { showLocal("Date de demande invalide."); return; }
+          if (new Date(iso).getTime() > Date.now()) {
+            showLocal("La date de demande ne peut pas être dans le futur.");
+            return;
+          }
+          body.requestedAt = iso;
         }
-        var cvvValue = cvv.value.trim();
-        if (cvvValue) {
-          if (!/^[0-9]{3,4}$/.test(cvvValue)) { showLocal("CVV invalide : 3 ou 4 chiffres."); return; }
-          body.cvv = cvvValue;
+
+        if (emise) {
+          var panValue = pan.value.replace(/[\s-]/g, "");
+          if (panValue) {
+            if (!/^[0-9]{12,19}$/.test(panValue)) { showLocal("Numéro de carte invalide : 12 à 19 chiffres."); return; }
+            body.cardNumber = panValue;
+          }
+          var cvvValue = cvv.value.trim();
+          if (cvvValue) {
+            if (!/^[0-9]{3,4}$/.test(cvvValue)) { showLocal("CVV invalide : 3 ou 4 chiffres."); return; }
+            body.cvv = cvvValue;
+          }
         }
 
         if (!Object.keys(body).length) { showLocal("Aucune modification à enregistrer."); return; }
@@ -308,12 +412,14 @@
 
       cancel.addEventListener("click", function () { closePanel(); });
       openPanelUnder(tr, colspan, form, null, null);
-      try { holder.focus(); } catch (e) { /* ignoré */ }
+      // Sur une carte non émise le champ « titulaire » n'est pas dans le
+      // document : le focus part sur le premier champ réellement présent.
+      try { (emise ? holder : tier).focus(); } catch (e) { /* ignoré */ }
     }
 
     /* ---------------- rendu de la liste ---------------- */
 
-    var COLSPAN = 6;
+    var COLSPAN = 7;
 
     function cardRow(c) {
       var tr = el("tr");
@@ -324,9 +430,13 @@
         el("strong", { text: (user.firstName || "?") + " " + (user.lastName || "") }),
         el("div", { class: "hint", style: "margin:0;", text: user.email || "" })
       ]));
-      tr.appendChild(el("td", {}, [el("code", { text: (c.account && c.account.accountNumber) || "—" })]));
+      tr.appendChild(el("td", {}, [
+        el("code", { text: (c.account && c.account.accountNumber) || "—" }),
+        el("div", { class: "hint", style: "margin:0;", text: "Demandée le " + dateDemandeLisible(c.requestedAt) })
+      ]));
       tr.appendChild(el("td", { text: c.last4 ? "•••• " + c.last4 : "—" }));
       tr.appendChild(el("td", { text: expiryText(c) }));
+      tr.appendChild(el("td", { text: tierLabel(c.tier) }));
 
       var statusCell = el("td", {}, [
         el("span", { class: "badge " + String(c.status).toLowerCase(), text: statusLabel(c.status) })
@@ -383,6 +493,13 @@
         actions.appendChild(toggle);
       }
 
+      /* « Modifier » sur TOUTES les cartes : la gamme et la date de demande
+         se corrigent quel que soit l'état. Le panneau retire de lui-même les
+         champs d'émission sur une carte pas encore émise. */
+      var edit = el("button", { class: "secondary", text: "Modifier" });
+      edit.setAttribute("data-edit", c.id);
+      edit.addEventListener("click", function () { clearFlash(); editPanel(c, tr, COLSPAN); });
+
       if (c.status === "ACTIVE") {
         var reveal = el("button", { class: "secondary", text: "Révéler" });
         reveal.setAttribute("data-reveal", c.id);
@@ -395,12 +512,38 @@
           }).catch(function (e) { flash(errText(e), "error"); });
         });
         actions.appendChild(reveal);
-
-        var edit = el("button", { class: "secondary", text: "Modifier" });
-        edit.setAttribute("data-edit", c.id);
-        edit.addEventListener("click", function () { clearFlash(); editPanel(c, tr, COLSPAN); });
-        actions.appendChild(edit);
       }
+
+      actions.appendChild(edit);
+
+      /* SUPPRESSION — carte attribuée par erreur.
+         Confirmation obligatoire : l'acte est irréversible et fait disparaître
+         le numéro chiffré. Il ne touche AUCUNE écriture comptable (une carte
+         ne porte aucune écriture) et reste inscrit au journal d'audit. */
+      var remove = el("button", { class: "danger", text: "Supprimer" });
+      remove.setAttribute("data-delete", c.id);
+      remove.addEventListener("click", function () {
+        var quoi = c.last4 ? "la carte •••• " + c.last4 : "cette demande de carte";
+        var compte = (c.account && c.account.accountNumber) || "—";
+        promptConfirm(
+          "Supprimer " + quoi + " ?",
+          "Titulaire : " + ((user.firstName || "?") + " " + (user.lastName || "")).trim() +
+            " — compte " + compte + ". La carte et son numéro chiffré sont effacés " +
+            "définitivement. Aucun solde ni aucune écriture du registre n'est modifié, " +
+            "et la suppression est inscrite au journal d'audit.",
+          "Supprimer définitivement"
+        ).then(function (ok) {
+          if (!ok) return;
+          clearFlash();
+          withBusy(remove, "Suppression…", function () {
+            return api("/api/admin/cards/" + c.id, { method: "DELETE" });
+          }).then(function (res) {
+            flash(res.message || "Carte supprimée.", "success");
+            load(true);
+          }).catch(function (e) { flash(errText(e), "error"); });
+        });
+      });
+      actions.appendChild(remove);
 
       tr.appendChild(actions);
       return tr;
@@ -423,6 +566,7 @@
             el("th", { text: "Compte" }),
             el("th", { text: "Numéro" }),
             el("th", { text: "Expiration" }),
+            el("th", { text: "Gamme" }),
             el("th", { text: "Statut" }),
             el("th", { class: "col-actions" }, [el("span", { class: "visually-hidden", text: "Actions" })])
           ])]),
@@ -445,5 +589,10 @@
     load();
   })();
   </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
 </body>
 </html>

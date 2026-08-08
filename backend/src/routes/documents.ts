@@ -61,7 +61,24 @@ async function marqueBanque(): Promise<MarqueBanque> {
     contactEmail: s.contactEmail,
     contactPhone: s.contactPhone,
     contactAddress: s.contactAddress,
+    // Réglages d'affichage du logo. lib/pdf.ts retombe seul sur le repli TEXTE
+    // quand le logo est coupé, absent ou illisible.
+    pdfLogoEnabled: s.pdfLogoEnabled,
+    logoDisplayMode: s.logoDisplayMode === "logo_seul" ? "logo_seul" : "logo_et_nom",
   };
+}
+
+/**
+ * BIC / SWIFT à imprimer sur l'attestation d'IBAN, ou null.
+ *
+ * Renvoie null tant qu'aucun code n'est enregistré : le rendu PDF n'écrit alors
+ * aucune ligne BIC. On n'invente jamais ce code — un BIC faux sur une
+ * attestation ferait rejeter le virement par la banque du donneur d'ordre.
+ */
+async function bicBanque(): Promise<string | null> {
+  const s = await getSiteSetting();
+  const bic = (s.bic || "").trim().toUpperCase();
+  return bic === "" ? null : bic;
 }
 
 /** Nom de fichier sûr : pas de séparateur, pas d'accent, pas de guillemet. */
@@ -211,9 +228,10 @@ export async function documentRoutes(app: FastifyInstance) {
         currency: account.currency,
         type: account.type,
       },
-      // Le BIC n'existe pas en base : on ne l'invente pas. Un BIC faux sur une
-      // attestation ferait rejeter un virement par la banque du donneur d'ordre.
-      bic: null,
+      // BIC saisi par l'administrateur, ou null s'il n'a rien renseigné : on ne
+      // l'invente pas. Un BIC faux sur une attestation ferait rejeter un
+      // virement par la banque du donneur d'ordre.
+      bic: await bicBanque(),
     });
 
     const fichier = nomFichier(`attestation-iban-${account.accountNumber}.pdf`);

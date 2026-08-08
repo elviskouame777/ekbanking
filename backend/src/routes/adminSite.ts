@@ -97,6 +97,35 @@ const settingsSchema = z.object({
     .toUpperCase()
     .refine((v) => /^[A-Z]{2,6}$/.test(v), "Le préfixe doit contenir 2 à 6 lettres (A-Z), sans chiffre ni espace")
     .optional(),
+
+  /**
+   * BIC / SWIFT imprimé sur l'attestation d'IBAN.
+   *
+   * Format ISO 9362 : 4 lettres (banque) + 2 lettres (pays) + 2 alphanumériques
+   * (place) + 3 alphanumériques facultatifs (agence) — soit 8 ou 11 caractères.
+   * Le champ vide REMET LA VALEUR À NULL : l'attestation ressort alors sans
+   * ligne BIC, ce qui est le comportement voulu. Un BIC approximatif ferait
+   * rejeter le virement par la banque du donneur d'ordre : on préfère l'absence.
+   */
+  bic: z
+    .string()
+    .max(20)
+    .transform((v) => v.trim().toUpperCase())
+    .transform((v) => (v === "" ? null : v))
+    .refine(
+      (v) => v === null || /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(v),
+      "BIC invalide : 8 ou 11 caractères (ex. EKBAFRPPXXX)"
+    )
+    .nullable()
+    .optional(),
+
+  /// Interrupteur du logo sur les documents PDF. À false, le rendu retombe sur
+  /// le repli TEXTE déjà codé dans lib/pdf.ts — jamais sur un document nu.
+  pdfLogoEnabled: z.boolean().optional(),
+
+  /// « logo_seul » ou « logo_et_nom ». En « logo_seul », le nom de la banque
+  /// reste dans l'arbre d'accessibilité (aria-label / .visually-hidden).
+  logoDisplayMode: z.enum(["logo_seul", "logo_et_nom"]).optional(),
 });
 
 const slideSchema = z.object({

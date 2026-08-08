@@ -226,6 +226,12 @@ function showAdminCard() {
   backdrop.addEventListener("mousedown", (e) => { if (e.target === backdrop) close(); });
   document.addEventListener("keydown", onKey, true);
   document.body.appendChild(backdrop);
+  /* Les deux textes explicatifs de cette fenêtre sont construits ici, bien
+     après le chargement de la page : on rejoue la passe de shared/aide.js sur
+     le sous-arbre. Sans EKAide ils restent affichés en clair. */
+  if (window.EKAide && typeof EKAide.apply === "function") {
+    try { EKAide.apply(backdrop); } catch { /* une aide ne casse pas la fenêtre */ }
+  }
   try { closeBtn.focus(); } catch { /* ignoré */ }
 }
 
@@ -280,6 +286,83 @@ function renderNav(active) {
 }
 
 /** Petite modale : demande une raison texte avant une action (rejet/blocage/ajustement). */
+/**
+ * Confirmation d'un acte IRRÉVERSIBLE. Résout true si l'administrateur
+ * confirme, false s'il annule ou appuie sur Échap.
+ *
+ * Volontairement bâti en createElement plutôt qu'en innerHTML : le libellé et
+ * le détail viennent d'un appelant qui peut y avoir mis une donnée de l'API
+ * (un numéro de compte, un nom). En textContent, la question ne se pose pas.
+ */
+function promptConfirm(title, detail, confirmLabel = "Confirmer") {
+  return new Promise((resolve) => {
+    const rendu = document.activeElement;
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+
+    const modal = document.createElement("div");
+    modal.className = "modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+
+    const h = document.createElement("h3");
+    h.id = "confirm-title-" + Math.random().toString(36).slice(2, 9);
+    h.textContent = title;
+    modal.setAttribute("aria-labelledby", h.id);
+    modal.appendChild(h);
+
+    if (detail) {
+      const p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = detail;
+      modal.appendChild(p);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    actions.style.marginTop = "var(--ek-sp-5)";
+    actions.style.justifyContent = "flex-end";
+
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "secondary";
+    cancel.textContent = "Annuler";
+
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "danger";
+    ok.textContent = confirmLabel;
+
+    actions.appendChild(cancel);
+    actions.appendChild(ok);
+    modal.appendChild(actions);
+    backdrop.appendChild(modal);
+    document.body.appendChild(backdrop);
+
+    const cleanup = (value) => {
+      document.removeEventListener("keydown", onKey, true);
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      // Le focus revient d'où il venait : sans cela il repart sur <body> et
+      // l'utilisateur au clavier perd sa place dans le tableau.
+      try { if (rendu && rendu.focus) rendu.focus(); } catch (e) { /* ignoré */ }
+      resolve(value);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); cleanup(false); }
+    };
+
+    document.addEventListener("keydown", onKey, true);
+    cancel.addEventListener("click", () => cleanup(false));
+    ok.addEventListener("click", () => cleanup(true));
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) cleanup(false); });
+
+    // Le bouton neutre prend le focus : on n'arme jamais l'action destructrice
+    // sous la touche Entrée d'un administrateur qui ouvre la fenêtre au clavier.
+    try { cancel.focus(); } catch (e) { /* ignoré */ }
+  });
+}
+
 function promptReason(title, fieldLabel = "Raison") {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div");

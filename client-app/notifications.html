@@ -115,7 +115,7 @@
     </div>
 
     <div class="notif-head">
-      <p class="hint" id="notif-summary">Chargement…</p>
+      <p class="hint" id="notif-summary" data-aide="non">Chargement…</p>
       <button type="button" id="read-all" class="btn secondary" data-icon="check" disabled>
         Tout marquer comme lu
       </button>
@@ -342,5 +342,10 @@
 
     load();
   </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
 </body>
 </html>

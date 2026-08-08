@@ -36,6 +36,14 @@
        <small>ADMIN</small> pilote la topbar verte via `.topbar:has(.brand
        small)` — la perdre ferait basculer tout le back-office en thème client.
        Opération idempotente : ré-appliquer ne duplique rien.
+       MODE « LOGO SEUL » (brand.logoDisplayMode === "logo_seul") : le préfixe
+       et le suffixe ne sont plus DESSINÉS ; ils sont repliés dans un
+       <span class="visually-hidden"> qui garde le nom dans l'arbre
+       d'accessibilité — un logotype ne doit jamais devenir une image muette.
+       Ce mode ne s'applique qu'aux éléments contenant une <img data-ek="logo">
+       ET quand brand.logoUrl est renseigné : partout ailleurs le nom reste
+       écrit, sinon la marque disparaîtrait de la page. Le <small> ADMIN, lui,
+       revient dans tous les cas.
 
    data-ek="brand-full"
        Nom complet en texte simple (brand.full, ex. « EKBANKING »).
@@ -177,8 +185,17 @@
    * Reconstruit le contenu de l'élément en : [<img> conservée]
    * + nœud texte(préfixe) + <span>suffixe</span> + [<small> conservés].
    * Idempotent, et sans innerHTML.
+   *
+   * @param {boolean} logoSeul  mode « logo seul » : le nom n'est plus DESSINÉ,
+   *        mais il reste dans l'arbre d'accessibilité, replié dans un
+   *        <span class="visually-hidden">. Un logotype ne doit jamais devenir
+   *        une image muette pour un lecteur d'écran.
+   *        C'est l'APPELANT qui décide de ce mode : lui seul sait, depuis la
+   *        configuration, si un logo sera effectivement dessiné dans cet
+   *        élément. Le déduire ici serait faux — l'<img> n'a pas encore reçu
+   *        sa source au moment où l'on passe.
    */
-  function renderBrand(el, prefix, suffix) {
+  function renderBrand(el, prefix, suffix, logoSeul) {
     var kept = [];
     var node = el.firstChild;
     while (node) {
@@ -198,19 +215,40 @@
       if (kept[i].tagName === "IMG") el.appendChild(kept[i]);
     }
 
-    if (isFilled(prefix)) el.appendChild(document.createTextNode(prefix));
+    if (logoSeul) {
+      /* Le nom complet, hors écran mais présent pour les technologies
+         d'assistance. .visually-hidden est déjà défini dans shared/theme.css. */
+      var joined = (isFilled(prefix) ? prefix : "") + (isFilled(suffix) ? suffix : "");
+      if (isFilled(joined)) {
+        var cache = document.createElement("span");
+        cache.className = "visually-hidden";
+        cache.textContent = joined;
+        el.appendChild(cache);
+      }
+    } else {
+      if (isFilled(prefix)) el.appendChild(document.createTextNode(prefix));
 
-    if (isFilled(suffix)) {
-      var span = document.createElement("span");
-      span.textContent = suffix;
-      el.appendChild(span);
+      if (isFilled(suffix)) {
+        var span = document.createElement("span");
+        span.textContent = suffix;
+        el.appendChild(span);
+      }
     }
 
+    /* Le <small> (mention ADMIN) revient TOUJOURS, quel que soit le mode :
+       c'est lui qui pilote le thème vert de la topbar du back-office via
+       `.topbar:has(.brand small)`. Le perdre ferait basculer tout l'admin en
+       thème client. */
     for (i = 0; i < kept.length; i++) {
       if (kept[i].tagName === "SMALL") el.appendChild(kept[i]);
     }
 
     show(el);
+  }
+
+  /** Mode d'affichage de la marque publié par le serveur (brand.logoDisplayMode). */
+  function estLogoSeul(cfg) {
+    return pick(cfg, "brand", "logoDisplayMode") === "logo_seul";
   }
 
   /* ----------------------------------------------------------------------
@@ -251,7 +289,21 @@
         var suffix = typeof brand.suffix === "string" ? brand.suffix : "";
         /* Rien d'exploitable : on laisse le logotype écrit en dur intact. */
         if (!isFilled(prefix) && !isFilled(suffix)) return;
-        renderBrand(el, prefix, suffix);
+
+        /* « Logo seul » ne vaut que là où un logo sera EFFECTIVEMENT dessiné.
+           On le déduit de la configuration et non de l'état du DOM : dans
+           l'ordre du document, l'élément de marque est traité AVANT l'<img>
+           qu'il contient — au moment où l'on passe ici, l'image n'a pas encore
+           reçu sa source, et l'inspecter conclurait toujours « pas de logo ».
+           Sur un élément de marque sans <img> (une mention dans un titre, par
+           exemple), le texte reste écrit : sinon la marque y disparaîtrait. */
+        var logoSeul =
+          estLogoSeul(cfg) &&
+          !!safeUrl(brand.logoUrl) &&
+          typeof el.querySelector === "function" &&
+          !!el.querySelector("img[data-ek='logo'], img[data-ek=\"logo\"]");
+
+        renderBrand(el, prefix, suffix, logoSeul);
         break;
       }
 

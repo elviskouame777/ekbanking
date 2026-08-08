@@ -47,7 +47,7 @@
           d'adresse, ouverture de compte, virement, carte, alerte de sécurité.
         </p>
 
-        <p class="zone-note soft" id="smtp-warning">
+        <p class="zone-note soft" id="smtp-warning" data-aide="non">
           Les réglages saisis ici <strong>l'emportent</strong> sur les variables d'environnement
           <span class="num">SMTP_*</span> de l'hébergeur, qui restent le repli tant que
           l'interrupteur ci-dessous est éteint ou qu'aucun serveur n'est renseigné.
@@ -211,7 +211,7 @@
     <section class="tab-panel" id="panel-modeles" role="tabpanel" aria-labelledby="tab-modeles" tabindex="0" hidden>
       <section class="card">
         <div class="section-title"><h2>Modèles d'e-mails</h2></div>
-        <p class="hint" style="margin-top:0;" id="templates-help">
+        <p class="hint" style="margin-top:0;" id="templates-help" data-aide="non">
           Chaque type d'e-mail a son texte. Les variables s'écrivent
           <span class="num">{{nom}}</span> et sont remplacées à l'envoi par du texte échappé.
         </p>
@@ -553,6 +553,12 @@
       });
       if (!smtpEventsBox.firstChild) {
         smtpEventsBox.appendChild(el("div", { class: "empty", text: "Aucun type d'e-mail disponible." }));
+      }
+      /* Ces descriptions sont construites depuis la réponse de l'API, donc
+         APRÈS le passage de shared/aide.js : on rejoue la passe sur la liste.
+         Sans EKAide, elles restent affichées en clair — rien ne casse. */
+      if (window.EKAide && typeof EKAide.apply === "function") {
+        try { EKAide.apply(smtpEventsBox); } catch (e) { /* ignoré */ }
       }
     }
 
@@ -1405,5 +1411,10 @@
     loadAll();
   })();
   </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
 </body>
 </html>

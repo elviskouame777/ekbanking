@@ -28,6 +28,35 @@ export interface MarqueBanque {
   contactEmail?: string | null;
   contactPhone?: string | null;
   contactAddress?: string | null;
+  /**
+   * Interrupteur d'affichage du logo sur les PDF (réglage d'administration).
+   * À false, le logo n'est même pas résolu : le document retombe sur le repli
+   * TEXTE déjà codé (filigrane du nom incliné, nom en en-tête). Aucun document
+   * ne sort sans marque.
+   * Absent = true, pour que tout appelant qui l'ignore garde l'ancien rendu.
+   */
+  pdfLogoEnabled?: boolean;
+  /**
+   * « logo_seul » : l'en-tête ne porte que l'image.
+   * « logo_et_nom » (défaut) : le nom de la banque est écrit à côté du logo.
+   * Sans logo — absent, désactivé ou illisible — le nom est écrit dans les
+   * deux cas : un en-tête sans marque du tout ne rendrait service à personne.
+   */
+  logoDisplayMode?: "logo_seul" | "logo_et_nom" | null;
+}
+
+/**
+ * Logo réellement utilisable pour ce document : null si l'administrateur a
+ * coupé l'interrupteur, si aucun fichier n'est renseigné, ou s'il est illisible.
+ */
+async function logoDuDocument(marque: MarqueBanque): Promise<string | null> {
+  if (marque.pdfLogoEnabled === false) return null;
+  return resoudreLogo(marque.logoPath);
+}
+
+/** Le nom de la banque doit-il être écrit à côté du logo ? */
+function nomAvecLogo(marque: MarqueBanque): boolean {
+  return marque.logoDisplayMode !== "logo_seul";
 }
 
 /**
@@ -117,7 +146,13 @@ function poserFiligrane(doc: PDFKit.PDFDocument, logo: string | null, nomBanque:
   doc.restore();
 }
 
-/** En-tête commun : logo (ou nom) à gauche, intitulé du document à droite. */
+/**
+ * En-tête commun : marque à gauche, intitulé du document à droite.
+ *
+ * La marque est, selon le réglage « mode d'affichage du logo » : le logo seul,
+ * ou le logo suivi du nom. Sans logo utilisable, le nom est écrit seul — on ne
+ * laisse jamais un en-tête sans marque.
+ */
 function poserEntete(
   doc: PDFKit.PDFDocument,
   marque: MarqueBanque,
@@ -125,14 +160,38 @@ function poserEntete(
   titre: string
 ) {
   const y = 48;
+
+  /* Largeur réellement occupée par l'intitulé, aligné à droite : le nom de la
+     banque s'arrête avant, sinon les deux textes se chevaucheraient sur un
+     document au titre long. */
+  doc.fontSize(16).font("Helvetica");
+  const largeurTitre = Math.min(doc.widthOfString(titre), doc.page.width - 96);
+
+  let logoPose = false;
+  let x = 48;
   if (logo) {
     try {
-      doc.image(logo, 48, y - 6, { fit: [120, 40] });
+      doc.image(logo, x, y - 6, { fit: [120, 40] });
+      logoPose = true;
+      x += 128;
     } catch {
-      doc.fontSize(20).fillColor(VERT).font("Helvetica-Bold").text(marque.nom, 48, y);
+      /* image illisible : le nom écrit ci-dessous prend le relais */
     }
-  } else {
+  }
+
+  if (!logoPose) {
     doc.fontSize(20).fillColor(VERT).font("Helvetica-Bold").text(marque.nom, 48, y);
+  } else if (nomAvecLogo(marque)) {
+    const dispo = doc.page.width - 48 - largeurTitre - 12 - x;
+    // Sous ~40 pt il ne resterait qu'un moignon de nom collé au titre : on
+    // s'abstient plutôt que d'imprimer une bouillie.
+    if (dispo >= 40) {
+      doc
+        .fontSize(20)
+        .fillColor(VERT)
+        .font("Helvetica-Bold")
+        .text(marque.nom, x, y + 6, { width: dispo, lineBreak: false });
+    }
   }
 
   doc
@@ -213,7 +272,7 @@ export interface DonneesReleve {
 
 /** Relevé de compte : identité, solde, puis le détail des écritures de la période. */
 export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
-  const logo = await resoudreLogo(d.marque.logoPath);
+  const logo = await logoDuDocument(d.marque);
   const doc = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
 
   poserFiligrane(doc, logo, d.marque.nom);
@@ -379,7 +438,7 @@ export interface DonneesIban {
  * gros caractères, zone détachable.
  */
 export async function genererAttestationIban(d: DonneesIban): Promise<Buffer> {
-  const logo = await resoudreLogo(d.marque.logoPath);
+  const logo = await logoDuDocument(d.marque);
   const doc = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
 
   poserFiligrane(doc, logo, d.marque.nom);

@@ -112,6 +112,8 @@ export async function clientRoutes(app: FastifyInstance) {
         expiryMonth: true,
         expiryYear: true,
         status: true,
+        // Gamme : pilote la COULEUR du visuel de la carte, rien d'autre.
+        tier: true,
         requestedAt: true,
         decidedAt: true,
         decisionNote: true,

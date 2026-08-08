@@ -184,6 +184,49 @@
   }
   .bank-card-val.num { font-family: var(--ek-font-mono); font-variant-numeric: tabular-nums; }
 
+  /* --- Gammes de carte -------------------------------------------------
+     SEUL endroit du projet où des couleurs hors des variables de
+     shared/theme.css sont admises : une gamme de carte EST une couleur, et
+     black / gold / premium n'ont pas d'équivalent dans la palette du site.
+     Elles restent cantonnées à ces quatre règles.
+
+     La gamme est purement décorative : elle ne change aucun droit, aucun
+     plafond, aucun tarif.
+
+     Ces règles sont posées AVANT les variantes d'état : une carte bloquée ou
+     rejetée doit rester visiblement éteinte, quelle que soit sa gamme.
+     Le texte reste blanc sur les quatre fonds, tous très sombres ou saturés. */
+
+  /* STANDARD : le vert de la banque — c'est le fond par défaut ci-dessus,
+     aucune règle n'est nécessaire. */
+
+  .bank-card--gold {
+    background:
+      radial-gradient(120% 150% at 88% 6%, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0) 58%),
+      linear-gradient(135deg, #8a6a1f 0%, #b8912f 46%, #6d5216 100%);
+  }
+  .bank-card--gold .bank-card-chip {
+    background: linear-gradient(135deg, #f6e6b4 0%, #d9bd6a 100%);
+  }
+
+  .bank-card--premium {
+    background:
+      radial-gradient(120% 150% at 88% 6%, rgba(126, 154, 214, 0.34) 0%, rgba(126, 154, 214, 0) 58%),
+      linear-gradient(135deg, #2a3566 0%, #1b2246 48%, #10142c 100%);
+  }
+  .bank-card--premium .bank-card-chip {
+    background: linear-gradient(135deg, #d8dcf0 0%, #9aa3cc 100%);
+  }
+
+  .bank-card--black {
+    background:
+      radial-gradient(120% 150% at 88% 6%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 58%),
+      linear-gradient(135deg, #2b2b2b 0%, #141414 48%, #050505 100%);
+  }
+  .bank-card--black .bank-card-chip {
+    background: linear-gradient(135deg, #d7d7d7 0%, #9c9c9c 100%);
+  }
+
   /* --- Variantes d'état ------------------------------------------------ */
   .bank-card.is-pending {
     background:
@@ -346,6 +389,24 @@
 
     function statusLabel(s) {
       return { PENDING: "En attente", ACTIVE: "Active", BLOCKED: "Bloquée", REJECTED: "Rejetée" }[s] || s;
+    }
+
+    /* GAMME → classe CSS, par LISTE BLANCHE.
+       La valeur vient de l'API : on ne la concatène jamais dans un nom de
+       classe. Une gamme inconnue (ancienne carte, valeur ajoutée côté serveur
+       sans mise à jour de cette page) retombe silencieusement sur le visuel
+       standard, plutôt que de produire une classe inexistante. */
+    const CLASSE_GAMME = {
+      STANDARD: "",                      // le vert par défaut de .bank-card
+      GOLD: "bank-card--gold",
+      PREMIUM: "bank-card--premium",
+      BLACK: "bank-card--black",
+    };
+    function classeGamme(tier) {
+      return Object.prototype.hasOwnProperty.call(CLASSE_GAMME, tier) ? CLASSE_GAMME[tier] : "";
+    }
+    function libelleGamme(tier) {
+      return { STANDARD: "Standard", GOLD: "Gold", PREMIUM: "Premium", BLACK: "Black" }[tier] || "Standard";
     }
 
     function cardHolder() {
@@ -575,6 +636,9 @@
 
       item.dataset.last4 = c.last4 || "";
       const cardEl = item.querySelector(".bank-card");
+      const gamme = classeGamme(c.tier);
+      // La gamme se pose AVANT l'état : une carte bloquée doit rester éteinte.
+      if (gamme) cardEl.classList.add(gamme);
       if (state) cardEl.classList.add(`is-${state}`);
 
       const badge = slot(item, "status");
@@ -589,6 +653,9 @@
 
       const notes = [];
       if (!c.last4) notes.push("Numéro communiqué à l'activation");
+      // La gamme est écrite en toutes lettres : sur une carte, la couleur
+      // seule ne dit rien à qui ne la distingue pas (WCAG 1.4.1).
+      notes.push("Gamme " + libelleGamme(c.tier));
       notes.push("Demandée le " + formatDate(c.requestedAt));
       if (c.decisionNote) notes.push(c.decisionNote);
       slot(item, "note").textContent = notes.join(" · ");
@@ -660,5 +727,10 @@
     // Chaque chargeur gère déjà son erreur : aucune promesse ne peut échouer ici.
     Promise.all([loadAccounts(), loadCards()]);
   </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
 </body>
 </html>

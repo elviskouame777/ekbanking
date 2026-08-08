@@ -1175,5 +1175,10 @@
     loadCurrencies().then(load).then(loadBeneficiaries).then(function () { return loadSecurity(); });
   })();
   </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
 </body>
 </html>

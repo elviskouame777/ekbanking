@@ -363,6 +363,16 @@ model Card {
   expiryMonth    Int?
   expiryYear     Int?
   status         CardStatus @default(PENDING)
+  /// GAMME de la carte, purement visuelle : elle pilote la couleur du visuel
+  /// dans l'espace client et rien d'autre. Aucun privilège, aucun plafond,
+  /// aucune tarification n'y est attaché — changer la gamme d'une carte ne
+  /// modifie NI un solde NI une écriture du grand livre.
+  /// Valeurs admises : STANDARD (défaut), GOLD, PREMIUM, BLACK.
+  /// DEFAULT et non NULLABLE : les cartes déjà émises gardent le rendu actuel.
+  tier           String     @default("STANDARD")
+  /// Date de la DEMANDE. Modifiable par un administrateur (correction d'un
+  /// dossier saisi en retard) : toute réécriture est journalisée avec
+  /// l'ancienne et la nouvelle valeur — retoucher un historique se trace.
   requestedAt    DateTime   @default(now())
   decidedAt      DateTime?
   decidedById    String?
@@ -403,6 +413,27 @@ model SiteSetting {
   logoUrl     String?
   cardLogoUrl String?
   faviconUrl  String?
+
+  /// AFFICHAGE DU LOGO SUR LES DOCUMENTS PDF (relevé, attestation d'IBAN).
+  /// À false, lib/pdf.ts reçoit `logo = null` et retombe sur le repli TEXTE
+  /// déjà codé (filigrane du nom incliné, nom en en-tête) : aucun document
+  /// ne sort vide. DEFAULT true = comportement actuel, inchangé.
+  pdfLogoEnabled Boolean @default(true)
+
+  /// MODE D'AFFICHAGE DE LA MARQUE sur les trois frontends et sur les PDF :
+  ///   « logo_et_nom » (défaut) : l'image ET le logotype texte, côte à côte ;
+  ///   « logo_seul »            : l'image seule.
+  /// En mode « logo_seul », le nom reste porté par un intitulé accessible
+  /// (aria-label / .visually-hidden) : un logotype ne doit jamais devenir une
+  /// image muette pour un lecteur d'écran. Sans logo téléversé, le texte
+  /// revient de lui-même — sinon la marque disparaîtrait entièrement.
+  logoDisplayMode String @default("logo_et_nom")
+
+  /// BIC / SWIFT de l'établissement, imprimé sur l'attestation d'IBAN.
+  /// NULLABLE et sans défaut : tant qu'aucun code n'est saisi, l'attestation
+  /// sort SANS ligne BIC. Un BIC inventé ferait rejeter le virement par la
+  /// banque du donneur d'ordre : mieux vaut l'absence qu'une valeur fausse.
+  bic String?
 
   /// Devise appliquée aux comptes créés ensuite. Ne convertit JAMAIS
   /// rétroactivement les comptes existants (ce serait falsifier des soldes).

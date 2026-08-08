@@ -2152,3 +2152,94 @@ body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
     bottom: 4px;
   }
 }
+
+
+/* ==========================================================================
+   AIDE CONTEXTUELLE — le texte explicatif replié derrière une icône « ? »
+   Piloté par shared/aide.js. Aucune couleur inventée : tout vient des
+   variables déclarées en tête de ce fichier.
+   ========================================================================== */
+
+.ek-aide {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ek-sp-2);
+  /* Le texte replié laisse la place du bouton, pas celle d'un paragraphe :
+     la marge du .hint est reprise ici pour que rien ne saute à l'ouverture. */
+  margin-top: 6px;
+}
+.ek-aide--en-ligne { display: inline-flex; margin-top: 0; vertical-align: middle; }
+
+/* Le bouton « ? ». Cible tactile de 44×44 px obtenue par min-width/min-height,
+   jamais par du rembourrage : la zone reste garantie quel que soit le texte. */
+.ek-aide-bouton {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  /* Le rond visible est plus petit que la cible : 26 px dessinés, 44 px
+     cliquables. C'est la marge invisible qui fait la différence au doigt. */
+  padding: 0;
+  margin: -9px 0 0 -9px;
+  background: none;
+  border: 0;
+  color: var(--ek-green);
+  font-family: var(--ek-font);
+  font-size: var(--ek-fs-sm);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none;
+}
+.ek-aide-bouton > span[aria-hidden="true"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--ek-line-strong);
+  border-radius: 50%;
+  background: var(--ek-green-050);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.ek-aide-bouton:hover > span[aria-hidden="true"] {
+  background: var(--ek-green-soft);
+  border-color: var(--ek-green);
+}
+.ek-aide-bouton:active { transform: none; }
+.ek-aide-bouton[aria-expanded="true"] > span[aria-hidden="true"] {
+  background: var(--ek-green);
+  border-color: var(--ek-green);
+  color: var(--ek-white);
+}
+/* L'anneau de focus se pose sur le rond dessiné, pas sur la cible invisible :
+   sinon il flotterait à 9 px du repère visuel. */
+.ek-aide-bouton:focus { outline: none; }
+.ek-aide-bouton:focus-visible > span[aria-hidden="true"] {
+  outline: 2px solid var(--ek-green);
+  outline-offset: 2px;
+}
+
+/* Le texte révélé garde exactement l'aspect qu'il avait en clair. */
+.ek-aide-texte { margin-top: 0; min-width: 0; }
+.ek-aide .ek-aide-texte { flex: 1 1 auto; }
+
+/* REPLI D'UNE DESCRIPTION DE CHAMP (cible d'un aria-describedby).
+   Rognage visuel et NON `display:none` : le nœud reste dans l'arbre
+   d'accessibilité, donc le lecteur d'écran continue de l'annoncer à l'entrée
+   dans le champ qu'il décrit — ce que `hidden` supprimerait. */
+.ek-aide-texte--rogne {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Sur aplat vert (topbar, encarts sombres), le « ? » reprend l'encre claire. */
+.topbar .ek-aide-bouton,
+.zone-green .ek-aide-bouton { color: var(--ek-on-green); }

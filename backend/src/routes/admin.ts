@@ -110,9 +110,37 @@ const ledgerEditSchema = z
     message: "Aucune modification fournie",
   });
 
+/**
+ * GAMMES DE CARTE. Liste FERMÉE, et c'est délibéré : la valeur voyage jusqu'au
+ * navigateur du client où elle sert à composer un nom de classe CSS
+ * (`bank-card--gold`). Une chaîne libre y ouvrirait une injection de classe ;
+ * le client refait d'ailleurs le même contrôle de son côté.
+ *
+ * Une gamme est purement DÉCORATIVE : aucun plafond, aucun privilège, aucune
+ * tarification ne s'y rattache, et la changer ne touche aucun montant.
+ */
+export const CARD_TIERS = ["STANDARD", "GOLD", "PREMIUM", "BLACK"] as const;
+
 const cardEditSchema = z
   .object({
     holderName: z.string().trim().min(2).max(60).optional(),
+    /// Gamme (couleur) de la carte.
+    tier: z.enum(CARD_TIERS).optional(),
+    /**
+     * Date de la DEMANDE, réécrite à la main par l'administrateur pour
+     * corriger un dossier saisi en retard. Bornée au passé : une carte
+     * demandée « demain » afficherait une incohérence au client, qui voit
+     * cette date sur son espace. L'ancienne valeur part au journal d'audit.
+     */
+    requestedAt: z.coerce
+      .date()
+      .refine((d) => !Number.isNaN(d.getTime()), "Date de demande invalide")
+      .refine((d) => d.getTime() <= Date.now(), "La date de demande ne peut pas être dans le futur")
+      .refine(
+        (d) => d.getFullYear() >= 2000,
+        "Date de demande invalide (antérieure à 2000)"
+      )
+      .optional(),
     expiryMonth: z.number().int().min(1).max(12).optional(),
     expiryYear: z
       .number()
@@ -904,11 +932,13 @@ export async function adminRoutes(app: FastifyInstance) {
     const card = await prisma.card.findUnique({ where: { id } });
     if (!card) return reply.code(404).send({ error: "Carte introuvable" });
 
-    const { holderName, expiryMonth, expiryYear, cardNumber, cvv } = parsed.data;
+    const { holderName, expiryMonth, expiryYear, cardNumber, cvv, tier, requestedAt } = parsed.data;
     const data: Prisma.CardUpdateInput = {};
     if (holderName !== undefined) data.holderName = holderName.toUpperCase();
     if (expiryMonth !== undefined) data.expiryMonth = expiryMonth;
     if (expiryYear !== undefined) data.expiryYear = expiryYear;
+    if (tier !== undefined) data.tier = tier;
+    if (requestedAt !== undefined) data.requestedAt = requestedAt;
     if (cardNumber !== undefined) {
       data.panEncrypted = encryptSecret(cardNumber);
       data.last4 = cardNumber.slice(-4);
@@ -922,14 +952,72 @@ export async function adminRoutes(app: FastifyInstance) {
     });
 
     // On journalise les CHAMPS touchés, jamais les valeurs secrètes elles-mêmes.
+    // Exception assumée : la gamme et la DATE DE DEMANDE partent avec leur
+    // ancienne ET leur nouvelle valeur. Réécrire une date de demande, c'est
+    // retoucher un historique que le client voit sur son espace : l'acte doit
+    // rester reconstituable. Ni l'une ni l'autre n'est un secret.
     await logAdminAction(request.auth!.sub, "UPDATE_CARD", "Card", id, {
       champsModifies: Object.keys(parsed.data),
       numeroRemplace: cardNumber !== undefined,
       cvvRemplace: cvv !== undefined,
       ancienLast4: card.last4,
       nouveauLast4: updated.last4,
+      ...(tier !== undefined ? { ancienneGamme: card.tier, nouvelleGamme: updated.tier } : {}),
+      ...(requestedAt !== undefined
+        ? {
+            ancienneDateDemande: card.requestedAt.toISOString(),
+            nouvelleDateDemande: updated.requestedAt.toISOString(),
+          }
+        : {}),
     });
 
     return reply.send({ message: "Carte mise à jour", card: updated });
+  });
+
+  /**
+   * SUPPRESSION d'une carte attribuée par erreur.
+   *
+   * Sûreté comptable : Card ne porte AUCUNE relation vers LedgerEntry ni vers
+   * Transfer — c'est une pièce d'identification, pas un support d'écriture.
+   * La supprimer ne retire donc pas un centime d'un solde et ne casse aucune
+   * clé étrangère. Le grand livre n'est ni lu ni écrit ici.
+   *
+   * La trace, elle, survit à la carte : le journal d'audit conserve les quatre
+   * derniers chiffres, le compte, le statut et la date de demande. Le PAN et le
+   * CVV chiffrés, eux, disparaissent avec la ligne — c'est le but.
+   */
+  app.delete("/api/admin/cards/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const card = await prisma.card.findUnique({
+      where: { id },
+      include: { account: { select: { id: true, accountNumber: true, userId: true } } },
+    });
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+
+    await prisma.card.delete({ where: { id } });
+
+    await logAdminAction(request.auth!.sub, "DELETE_CARD", "Card", id, {
+      last4: card.last4,
+      accountId: card.accountId,
+      numeroCompte: card.account.accountNumber,
+      clientId: card.account.userId,
+      statutAvantSuppression: card.status,
+      gamme: card.tier,
+      dateDemande: card.requestedAt.toISOString(),
+    });
+
+    notifierTelegram("carte_decision", "Carte SUPPRIMÉE", async () => [
+      { label: "Supprimée par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: (await titulaireDuCompte(card.accountId)).nom },
+      { label: "Compte", valeur: compteMasque(card.account.accountNumber) },
+      { label: "Carte", valeur: card.last4 ? `•••• ${card.last4}` : "sans numéro enregistré" },
+      { label: "Statut avant suppression", valeur: card.status },
+    ]);
+
+    return reply.send({
+      message: card.last4
+        ? `Carte •••• ${card.last4} supprimée. Aucune écriture comptable n'est touchée ; la suppression est inscrite au journal d'audit.`
+        : "Carte supprimée. Aucune écriture comptable n'est touchée ; la suppression est inscrite au journal d'audit.",
+    });
   });
 }

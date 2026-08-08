@@ -538,9 +538,12 @@
         EKBANKING est une plateforme de gestion de comptes à validation manuelle,
         <strong>sans licence bancaire</strong> et <strong>sans connexion aux réseaux bancaires réels</strong>.
         Aucun virement n'est exécuté automatiquement : chaque opération est lue et validée à la main
-        par un administrateur. La plateforme <strong>n'attribue aucun code SWIFT/BIC</strong> et
-        <strong>n'accorde aucun prêt</strong>. Aucun élément de cette page ne constitue une offre
-        bancaire ou un engagement de quelque nature que ce soit.
+        par un administrateur. La plateforme <strong>n'attribue elle-même aucun code SWIFT/BIC</strong>
+        et n'est enregistrée auprès d'aucun réseau interbancaire : si un code BIC figure sur une
+        attestation d'IBAN, c'est une valeur <strong>saisie par l'administrateur</strong> dans la
+        configuration, sous sa seule responsabilité. La plateforme <strong>n'accorde aucun prêt</strong>.
+        Aucun élément de cette page ne constitue une offre bancaire ou un engagement de quelque
+        nature que ce soit.
       </div>
     </div>
   </section>
@@ -595,5 +598,10 @@
     </div>
   </footer>
 
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
 </body>
 </html>

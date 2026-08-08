@@ -35,6 +35,15 @@ export async function getPublicSiteConfig() {
       logoUrl: setting.logoUrl,
       cardLogoUrl: setting.cardLogoUrl,
       faviconUrl: setting.faviconUrl,
+      /**
+       * Mode d'affichage de la marque, consommé par shared/site-config.js.
+       *
+       * On NE renvoie « logo_seul » que si un logo existe réellement : sans
+       * fichier, masquer le texte ferait disparaître la marque entièrement des
+       * trois frontends. Le repli est décidé ici, une fois, plutôt que dans
+       * chacune des pages.
+       */
+      logoDisplayMode: setting.logoUrl ? setting.logoDisplayMode : "logo_et_nom",
     },
     hero: {
       title: setting.heroTitle,

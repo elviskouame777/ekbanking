@@ -95,6 +95,51 @@
         </div>
       </section>
 
+      <form class="card" id="logo-display-form">
+        <div class="section-title"><h2>Affichage du logo</h2></div>
+        <p class="hint" style="margin-top:0;">
+          Deux réglages indépendants : ce que montre le <strong>site</strong>, et ce que montrent les
+          <strong>documents PDF</strong> (relevé de compte et attestation d'IBAN).
+        </p>
+
+        <fieldset>
+          <legend>Logo du site</legend>
+          <label for="logo-display-mode">Ce qui s'affiche dans l'en-tête des pages</label>
+          <select id="logo-display-mode" aria-describedby="logo-display-hint">
+            <option value="logo_et_nom">Le logo et le nom de la banque</option>
+            <option value="logo_seul">Le logo seul</option>
+          </select>
+          <p class="hint" id="logo-display-hint">
+            En « logo seul », le nom reste annoncé aux lecteurs d'écran : le logotype ne devient jamais
+            une image muette. Tant qu'aucun logo n'est téléversé, le nom écrit reste affiché de toute
+            façon — sinon la marque disparaîtrait entièrement.
+          </p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Logo sur les documents PDF</legend>
+          <div class="check-list">
+            <div class="check-row">
+              <input type="checkbox" id="pdf-logo-enabled" aria-describedby="pdf-logo-hint" />
+              <div>
+                <label for="pdf-logo-enabled">Afficher le logo sur les relevés et les attestations d'IBAN</label>
+              </div>
+            </div>
+          </div>
+          <p class="hint" id="pdf-logo-hint">
+            Le logo est dessiné deux fois : en filigrane pâle au centre de la page, et en en-tête.
+            Décoché, le document reprend un rendu <strong>texte</strong> — le nom de la banque incliné
+            en filigrane, et écrit en en-tête. Aucun document ne sort sans marque.
+            À noter : un logo au format SVG n'est pas dessinable dans un PDF ; le rendu texte prend
+            alors le relais tout seul.
+          </p>
+        </fieldset>
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-logo-display">Enregistrer l'affichage du logo</button>
+        </div>
+      </form>
+
       <form class="card" id="banking-form">
         <div class="section-title"><h2>Devise et IBAN de la banque</h2></div>
 
@@ -117,13 +162,25 @@
           </div>
         </div>
 
+        <label for="bic">BIC / SWIFT de l'établissement</label>
+        <input type="text" id="bic" maxlength="11" autocomplete="off" spellcheck="false"
+               placeholder="EKBAFRPPXXX" aria-describedby="bic-hint"
+               style="text-transform:uppercase;" />
+        <p class="hint" id="bic-hint">
+          Imprimé sur l'<strong>attestation d'IBAN</strong> que le client remet à un employeur ou à un
+          organisme payeur. Format ISO&nbsp;9362 : 8 ou 11 caractères
+          (4 lettres pour la banque, 2 pour le pays, 2 pour la place, et 3 facultatifs pour l'agence).
+          <strong>Laissez le champ vide si vous n'en avez pas</strong> : l'attestation sortira alors
+          sans ligne BIC. Un code inventé ferait rejeter le virement par la banque du donneur d'ordre.
+        </p>
+
         <p class="zone-note soft">
           Changer la devise ne convertit <strong>aucun</strong> montant, ni ici ni sur les comptes :
           c'est une étiquette d'affichage, jamais un taux de change.
         </p>
 
         <div class="actions form-actions">
-          <button type="submit" id="save-banking">Enregistrer la devise et le pays d'IBAN</button>
+          <button type="submit" id="save-banking">Enregistrer la devise, le pays d'IBAN et le BIC</button>
         </div>
       </form>
 
@@ -767,6 +824,7 @@
 
     var currencySelect = byId("default-currency");
     var ibanSelect = byId("iban-country");
+    var bicInput = byId("bic");
 
     var FALLBACK_CURRENCIES = [
       { code: "XOF", libelle: "Franc CFA (UEMOA)" },
@@ -843,10 +901,45 @@
         flash("Choisissez une devise et un pays d'IBAN avant d'enregistrer.", "error");
         return;
       }
+      /* BIC : normalisé en majuscules, sans espace. Vide = on remet la valeur
+         à null côté serveur, et l'attestation ressort alors sans ligne BIC.
+         Le format est revalidé par le serveur ; le contrôle ci-dessous ne sert
+         qu'à répondre tout de suite, sans aller-retour. */
+      var bic = bicInput.value.replace(/\s/g, "").toUpperCase();
+      if (bic && !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(bic)) {
+        flash("BIC invalide : 8 ou 11 caractères (ex. EKBAFRPPXXX). Laissez le champ vide si vous n'en avez pas.", "error");
+        bicInput.focus();
+        return;
+      }
+
       putSettings(
-        { defaultCurrency: currency, ibanCountry: country },
-        "Devise par défaut (" + currency + ") et pays des IBAN (" + country + ") enregistrés. Les comptes existants sont inchangés.",
+        { defaultCurrency: currency, ibanCountry: country, bic: bic },
+        "Devise par défaut (" + currency + "), pays des IBAN (" + country + ") et " +
+          (bic ? "BIC (" + bic + ")" : "BIC effacé — l'attestation d'IBAN sortira sans cette ligne") +
+          " enregistrés. Les comptes existants sont inchangés.",
         byId("save-banking")
+      ).then(function (updated) {
+        if (updated) bicInput.value = updated.bic || "";
+      });
+    });
+
+    /* ---------------- affichage du logo ---------------- */
+
+    var logoDisplaySelect = byId("logo-display-mode");
+    var pdfLogoCheckbox = byId("pdf-logo-enabled");
+
+    byId("logo-display-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      var mode = logoDisplaySelect.value === "logo_seul" ? "logo_seul" : "logo_et_nom";
+      var pdfLogo = !!pdfLogoCheckbox.checked;
+      putSettings(
+        { logoDisplayMode: mode, pdfLogoEnabled: pdfLogo },
+        (mode === "logo_seul" ? "Le site affichera le logo seul. " : "Le site affichera le logo et le nom. ") +
+          (pdfLogo
+            ? "Le logo est imprimé sur les relevés et les attestations d'IBAN."
+            : "Les documents PDF repartent sur le rendu texte (nom de la banque) — aucun logo n'y est imprimé."),
+        byId("save-logo-display")
       );
     });
 
@@ -1396,6 +1489,12 @@
          avant ou après les réglages : on repose la valeur dans les deux sens. */
       selectValue(currencySelect, s.defaultCurrency);
       selectValue(ibanSelect, s.ibanCountry);
+      bicInput.value = s.bic || "";
+
+      // Réglages absents (serveur antérieur à la migration) : on retombe sur
+      // les valeurs par défaut, c'est-à-dire le comportement historique.
+      logoDisplaySelect.value = s.logoDisplayMode === "logo_seul" ? "logo_seul" : "logo_et_nom";
+      pdfLogoCheckbox.checked = s.pdfLogoEnabled !== false;
 
       accountPrefixInput.value = s.accountPrefix || "";
       paintAccountPrefixPreview();
@@ -1464,5 +1563,10 @@
     loadAll();
   })();
   </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
 </body>
 </html>

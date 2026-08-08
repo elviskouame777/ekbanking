@@ -105,7 +105,7 @@
     <a href="/app/dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
 
     <h1>Autoriser une connexion</h1>
-    <p id="intro" class="hint">Vérification de la demande…</p>
+    <p id="intro" class="hint" data-aide="non">Vérification de la demande…</p>
 
     <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
 
@@ -467,5 +467,10 @@
       chargerContexte();
     })();
   </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
 </body>
 </html>

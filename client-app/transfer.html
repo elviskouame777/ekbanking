@@ -271,12 +271,12 @@
           <div>
             <label for="fromAccountId">Compte à débiter</label>
             <select id="fromAccountId" required></select>
-            <p class="hint balance-hint" id="balance-hint">Solde disponible : —</p>
+            <p class="hint balance-hint" id="balance-hint" data-aide="non">Solde disponible : —</p>
           </div>
           <div>
             <label for="beneficiaryId">Bénéficiaire</label>
             <select id="beneficiaryId" required></select>
-            <p class="hint" id="beneficiary-hint">
+            <p class="hint" id="beneficiary-hint" data-aide="non">
               <a href="beneficiaries.html">Gérer mon carnet de bénéficiaires</a>
             </p>
           </div>
@@ -1353,5 +1353,10 @@
       } catch (err) { /* la page reste utilisable */ }
     })();
   </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
 </body>
 </html>
