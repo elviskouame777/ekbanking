@@ -275,6 +275,32 @@ model User {
   pinHash      String?
   pinUpdatedAt DateTime?
 
+  // ── Code de connexion à SIX CHIFFRES (clavier mélangé) ───────────────────
+  /// Empreinte bcrypt (coût 12, comme passwordHash) du code de connexion.
+  /// Jamais en clair, jamais journalisé, jamais renvoyé — pas même haché.
+  ///
+  /// NULLABLE SANS DÉFAUT, et c'est ce qui rend la migration sûre : la table est
+  /// peuplée, et la clientèle antérieure n'a pas de code. `null` signifie
+  /// exactement « ce client n'en a pas encore » — il continue alors de se
+  /// connecter avec son MOT DE PASSE, sans date butoir côté serveur. Personne
+  /// n'est mis dehors par le déploiement.
+  ///
+  /// Dès que cette colonne est renseignée, le mot de passe CESSE d'être une
+  /// porte de connexion (routes/auth.ts) — il ne cesse pas d'exister : il reste
+  /// la preuve forte exigée par profile.ts (changer d'email) et security.ts
+  /// (poser le PIN, enrôler une application). Laisser les deux portes ouvertes
+  /// indéfiniment reviendrait à ce que l'attaquant choisisse toujours la plus
+  /// faible : six chiffres, c'est un million de possibilités.
+  ///
+  /// ⚠️ NE PAS FUSIONNER AVEC pinHash. Même forme, même hachage, usage
+  /// radicalement différent : pinHash APPROUVE une session ouverte ailleurs
+  /// (qrLogin.ts), loginCodeHash OUVRE une session. Un seul secret volé ferait
+  /// les deux.
+  loginCodeHash      String?
+  /// Instant de la dernière définition ou modification du code. Sert à la fiche
+  /// de sécurité du titulaire ; ne porte aucun secret.
+  loginCodeUpdatedAt DateTime?
+
   accounts      Account[]
   beneficiaries Beneficiary[]
   notifications Notification[]
@@ -482,6 +508,14 @@ model Conversation {
   clientLastReadAt DateTime?
   adminLastReadAt  DateTime?
 
+  /// Dernier COURRIEL « votre conseiller vous a écrit » envoyé au titulaire.
+  /// Sert UNIQUEMENT au regroupement anti-inondation (routes/messages.ts) :
+  /// cinq réponses d'affilée ne doivent pas produire cinq courriels.
+  /// NULLABLE et sans défaut : un fil existant n'a jamais reçu de courriel, et
+  /// `null` se lit exactement comme cela — la première réponse en déclenche un.
+  /// Le CORPS du message n'y figure évidemment pas : c'est un horodatage.
+  lastClientEmailAt DateTime?
+
   messages Message[]
 
   /// Corbeille du back-office : filtre sur l'état, tri sur la date.
@@ -555,6 +589,28 @@ model Beneficiary {
   /// Virement externe : coordonnées libres du bénéficiaire.
   iban          String?
   bankName      String?
+  /// ── Virement par pays (lib/coordonneesBancaires.ts) ──────────────────────
+  /// Toutes ces colonnes sont NULLABLES et sans défaut : les bénéficiaires
+  /// enregistrés avant ce chantier n'ont ni pays ni canal, et restent
+  /// utilisables exactement comme avant (canal déduit à la volée à l'affichage).
+  /// Pays du bénéficiaire (ISO 3166-1 alpha-2).
+  country              String?
+  /// Canal DÉDUIT du pays à l'enregistrement : SEPA, SWIFT, LOCAL_CA, LOCAL_US.
+  /// Stocké et non recalculé : une évolution de la table des pays ne doit pas
+  /// réécrire l'acheminement d'un bénéficiaire déjà enregistré.
+  channel              String?
+  /// BIC / code SWIFT de la banque du bénéficiaire.
+  bic                  String?
+  /// Canada : numéro de transit (5 chiffres) et numéro d'institution (3 chiffres).
+  transitNumber        String?
+  institutionNumber    String?
+  /// États-Unis : routing number ABA (9 chiffres, clé 3-7-1 vérifiée).
+  routingNumber        String?
+  /// Numéro de compte ÉTRANGER (Canada, États-Unis, hors zone IBAN).
+  /// ⚠️ JAMAIS dans `accountNumber` ci-dessus : cette colonne-là sert de clé de
+  /// recherche d'un compte EKBANKING (routes/transfers.ts), un numéro étranger
+  /// y tomberait en 404 — ou pire, sur le compte d'un autre client.
+  foreignAccountNumber String?
   status        BeneficiaryStatus @default(COOLDOWN)
   createdAt     DateTime          @default(now())
   /// Instant à partir duquel le bénéficiaire devient utilisable (création + 24 h).
@@ -637,6 +693,21 @@ model Transfer {
   toAccount       Account?       @relation("ToAccount", fields: [toAccountId], references: [id])
   beneficiaryName String?
   beneficiaryIban String?
+  /// ── Instantané des coordonnées du bénéficiaire (virement par pays) ───────
+  /// Recopiées À LA CRÉATION du virement, comme le sont déjà beneficiaryName et
+  /// beneficiaryIban : un bénéficiaire peut être supprimé du carnet alors que le
+  /// virement, lui, reste. Sans cet instantané, un avis de virement émis dans
+  /// deux ans n'imprimerait plus aucune coordonnée. Toutes nullables.
+  beneficiaryCountry              String?
+  beneficiaryChannel              String?
+  beneficiaryBic                  String?
+  beneficiaryBankName             String?
+  beneficiaryTransitNumber        String?
+  beneficiaryInstitutionNumber    String?
+  beneficiaryRoutingNumber        String?
+  /// Numéro de compte ÉTRANGER du bénéficiaire. Le compte EKBANKING crédité
+  /// d'un virement interne reste, lui, désigné par toAccountId.
+  beneficiaryForeignAccountNumber String?
   amount          Decimal        @db.Decimal(18, 2)
   currency        String         @default("XOF")
   note            String?
@@ -706,6 +777,17 @@ model Card {
   /// Valeurs admises : STANDARD (défaut), GOLD, PREMIUM, BLACK.
   /// DEFAULT et non NULLABLE : les cartes déjà émises gardent le rendu actuel.
   tier         String     @default("STANDARD")
+  /// FORMAT de la carte : VIRTUAL (défaut) ou PHYSICAL. Contrairement à la
+  /// gamme, ce n'est PAS décoratif — c'est ce que le titulaire tient (ou ne
+  /// tient pas) en main, et le seul endroit où la banque le lui dit.
+  /// Il ne modifie NI un solde, NI une écriture du grand livre, NI un plafond.
+  /// Valeurs admises : VIRTUAL (défaut), PHYSICAL — liste blanche CARD_FORMATS
+  /// (routes/admin.ts), sur le modèle exact de `tier` : la valeur voyage
+  /// jusqu'au navigateur où elle compose un nom de classe CSS.
+  /// DEFAULT et non NULLABLE : toutes les cartes déjà émises SONT virtuelles
+  /// (c'est ce que disent les intitulés de l'espace client), le défaut dit donc
+  /// la vérité et ne réétiquette personne.
+  format       String     @default("VIRTUAL")
   /// Date de la DEMANDE. Modifiable par un administrateur (correction d'un
   /// dossier saisi en retard) : toute réécriture est journalisée avec
   /// l'ancienne et la nouvelle valeur — retoucher un historique se trace.

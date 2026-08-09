@@ -54,13 +54,81 @@ export interface MessageEmail {
   text: string;
 }
 
-/** Vert de la charte EKBANKING. Les e-mails ne peuvent pas lire theme.css : la
- *  couleur est donc écrite ici, en un seul endroit, et nulle part ailleurs. */
-const VERT_BANQUE = "#213A38";
-const VERT_CLAIR = "#3F7A6E";
+/* ═══════════════════════════════════════════════════════════════════════════
+   PALETTE DES COURRIERS — ROUGE ET BLANC
+
+   Les e-mails ne peuvent pas lire shared/theme.css : les couleurs sont écrites
+   ici, en un seul endroit, et nulle part ailleurs. ⚠️ Ce fichier et lib/pdf.ts
+   sont les SEULS à passer au rouge. Le vert du site et des applications reste
+   inchangé — et surtout, --ek-red de shared/theme.css, qui est le rouge
+   d'ERREUR des trois interfaces, n'est pas touché : le redéfinir rendrait un
+   message d'échec indistinguable d'un élément de marque sur toutes les pages
+   d'un seul coup.
+
+   DEUX ROUGES, LE MÊME PARTAGE QUE DANS LES PDF :
+     · ROUGE_MARQUE  → identité : bandeau, titres, bouton d'action, liens.
+     · ROUGE_ALERTE  → avertissement. Volontairement INEMPLOYÉ par l'enveloppe
+       et par les modèles du catalogue (voir sa documentation plus bas).
+
+   LA RÈGLE QUI TIENT TOUT — LE ROUGE EST UN APLAT, PAS UNE ENCRE DE TEXTE.
+   Le nom de la banque et le bouton sont du BLANC SUR ROUGE. Le corps du message
+   reste en encre quasi noire sur blanc. C'est ce qui fait qu'une lettre
+   ordinaire ne prend pas des airs d'alerte, et c'est aussi ce qui survit au
+   mode sombre : les clients de messagerie qui retournent les couleurs
+   n'inversent pas les aplats saturés, ils inversent les fonds quasi blancs.
+
+   Contrastes mesurés (WCAG 2.1, sRGB) :
+     blanc sur bandeau / bouton rouge ... 6,22:1
+     titre h1 rouge sur carte blanche ... 6,22:1
+     lien rouge sur carte blanche ....... 5,33:1  (l'ancien lien vert : 4,98)
+     paragraphe encre sur blanc ........ 15,88:1
+     mention discrète sur blanc ......... 5,97:1
+   En mode sombre honoré (voir STYLE_SOMBRE) : 13,75:1 pour le corps,
+   8,37:1 pour les liens, 7,48:1 pour les titres.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * ROUGE DE MARQUE — identité de l'établissement.
+ * S'applique : fond du bandeau, titres h1/h2/h3, fond du bouton d'action.
+ * Toujours accompagné de BLANC quand il sert de fond.
+ */
+const ROUGE_MARQUE = "#C1121F";
+
+/**
+ * Même famille, une marche plus claire : LIENS EN CORPS DE TEXTE uniquement.
+ * Le rouge de marque lui-même serait plus contrasté sur blanc (6,22 contre
+ * 5,33), mais un lien se lit aussi dans une boîte passée en sombre : cette
+ * valeur-ci garde 3,09:1 sur un fond retourné en ~#1F1F1F, là où le rouge de
+ * marque tombe à 2,65:1. Elle reproduit à la virgule près le comportement de
+ * l'ancien lien vert (4,98 sur blanc, 3,31 en sombre), soulignement compris.
+ */
+const ROUGE_MARQUE_CLAIR = "#CC2936";
+
+/**
+ * ROUGE D'ALERTE — le jumeau de celui des PDF, pour les mêmes raisons.
+ *
+ * ⚠️ DÉLIBÉRÉMENT INEMPLOYÉ PAR L'ENVELOPPE ET PAR LES MODÈLES ACTUELS, et
+ * exporté pour qu'il le reste. Le piège d'un courrier passé au rouge est
+ * l'inverse de celui d'un PDF : ici le risque n'est pas qu'une alerte se
+ * fonde dans la marque, c'est que TOUS les messages prennent l'air d'une
+ * alerte. On ne rajoute donc aucun accent rouge d'avertissement dans les
+ * gabarits — « votre compte est ouvert » et « alerte de sécurité » se
+ * distinguent par leur objet et leur titre, pas par leur teinte.
+ * Quiconque ajoutera un jour un encadré d'avertissement doit prendre CETTE
+ * valeur et jamais ROUGE_MARQUE : 2,06:1 les séparent, et c'est le minimum
+ * pour que l'œil les tienne pour deux couleurs différentes.
+ */
+export const ROUGE_ALERTE_EMAIL = "#6A040F";
+
+/** Encres neutres. Inchangées : à cette obscurité leur nuance est invisible, et
+ *  les retoucher n'aurait fait que dépenser du budget de contraste. */
 const ENCRE = "#1B2422";
 const ENCRE_DOUCE = "#5A6663";
-const FOND = "#F4F6F5";
+
+/** Fond de page et bordure de la carte. Neutralisés : les anciennes valeurs
+ *  (#F4F6F5, #E1E6E4) tiraient sur le vert, ce qui se voit à côté d'un rouge. */
+const FOND = "#F5F2F2";
+const BORDURE = "#E7DEDE";
 
 /** Plafond des trois délais nodemailer. Voir l'en-tête : un SMTP muet ne doit pas
  *  retenir une requête bancaire. 7 s laissent le temps d'un vrai serveur lent. */
@@ -832,11 +900,14 @@ async function logoPourEmail(brut: string | null | undefined): Promise<LogoEmail
 /**
  * Bandeau de marque : le logo À CÔTÉ du nom, jamais à sa place (voir la règle 1).
  *
- * Le logo est posé sur une pastille BLANCHE et non sur le vert du bandeau : le
- * logo livré par défaut est lui-même vert foncé #213A38 — exactement la couleur
- * du bandeau — et il disparaîtrait. Le fond blanc est par ailleurs celui sur
- * lequel ce même fichier est déjà imprimé dans les PDF : un logo lisible sur le
- * papier l'est sur la pastille.
+ * Le logo est posé sur une pastille BLANCHE et non sur le fond du bandeau. Ce
+ * choix devient PLUS nécessaire encore depuis le passage au rouge : le logo
+ * livré par défaut est vert foncé #213A38, un logo sur mesure sera souvent lui
+ * aussi rouge (c'est la couleur de la marque), et dans les deux cas il se
+ * perdrait sur l'aplat. Le fond blanc est par ailleurs celui sur lequel ce même
+ * fichier est déjà imprimé dans les PDF : un logo lisible sur le papier l'est
+ * sur la pastille. La pastille reste blanche en mode sombre, pour la même
+ * raison — elle ne porte aucune classe de retournement.
  *
  * Si l'image est bloquée par la messagerie, il reste une pastille blanche portant
  * le texte de remplacement, et le nom de la banque en toutes lettres à côté.
@@ -848,10 +919,10 @@ function bandeauMarque(marque: string, logo: LogoEmail | null): string {
     `${echapper(marque)}</span>`;
 
   if (!logo) {
-    return `<tr><td style="background:${VERT_BANQUE};padding:22px 28px;${police}">${nom}</td></tr>`;
+    return `<tr><td style="background:${ROUGE_MARQUE};padding:22px 28px;${police}">${nom}</td></tr>`;
   }
 
-  return `<tr><td style="background:${VERT_BANQUE};padding:18px 28px;${police}">
+  return `<tr><td style="background:${ROUGE_MARQUE};padding:18px 28px;${police}">
           <table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr>
             <td valign="middle" style="background:#FFFFFF;border-radius:8px;padding:7px 10px;line-height:0;font-size:0;">
               <img src="${echapper(logo.src)}" width="${logo.width}" height="${logo.height}" alt="${echapper(marque)}" border="0"
@@ -867,14 +938,62 @@ function bandeauMarque(marque: string, logo: LogoEmail | null): string {
 // ─────────────────────────────────────────────────────────────
 
 const STYLE_PARAGRAPHE = `margin:0 0 16px;font-size:15px;line-height:1.6;color:${ENCRE};`;
-const STYLE_TITRE = `margin:0 0 18px;font-size:20px;line-height:1.35;color:${VERT_BANQUE};`;
-const STYLE_SOUS_TITRE = `margin:24px 0 10px;font-size:16px;line-height:1.4;color:${VERT_BANQUE};`;
-const STYLE_LIEN = `color:${VERT_CLAIR};text-decoration:underline;`;
+const STYLE_TITRE = `margin:0 0 18px;font-size:20px;line-height:1.35;color:${ROUGE_MARQUE};`;
+const STYLE_SOUS_TITRE = `margin:24px 0 10px;font-size:16px;line-height:1.4;color:${ROUGE_MARQUE};`;
+const STYLE_LIEN = `color:${ROUGE_MARQUE_CLAIR};text-decoration:underline;`;
 const STYLE_BOUTON =
-  `display:inline-block;padding:13px 26px;border-radius:8px;background:${VERT_BANQUE};` +
+  `display:inline-block;padding:13px 26px;border-radius:8px;background:${ROUGE_MARQUE};` +
   `color:#FFFFFF;font-size:15px;font-weight:600;text-decoration:none;`;
 const STYLE_LISTE = `margin:0 0 16px 0;padding:0 0 0 20px;font-size:15px;line-height:1.6;color:${ENCRE};`;
 const STYLE_DISCRET = `margin:0 0 16px;font-size:13px;line-height:1.6;color:${ENCRE_DOUCE};`;
+
+/**
+ * MODE SOMBRE — ce qu'on peut promettre, et ce qu'on ne peut pas.
+ *
+ * Deux mécanismes, dans cet ordre :
+ *
+ *  1. LES DEUX DÉCLARATIONS `color-scheme`. Elles disent au client de messagerie
+ *     « ce message gère lui-même ses couleurs, ne les retourne pas ». Apple Mail
+ *     et Outlook les honorent, Gmail iOS/Android en partie. Sans elles, le
+ *     retournement automatique de Gmail éclaircit les fonds quasi blancs sans
+ *     toucher aux aplats saturés : le corps du message deviendrait sombre
+ *     pendant que la carte resterait blanche, et l'encre quasi noire poserait
+ *     du noir sur du noir. C'est le vrai danger, et il est écarté ici.
+ *
+ *  2. CETTE FEUILLE DE STYLE, pour les clients qui préfèrent quand même du
+ *     sombre. Le `!important` est indispensable, sans quoi les styles EN LIGNE
+ *     — seul balisage fiable en e-mail — l'emporteraient.
+ *
+ * ⚠️ LES SÉLECTEURS DE TEXTE VISENT `.ek-corps` ET `.ek-pied`, PAS `.ek-carte`.
+ * C'est une correction mesurée, pas une préférence : le bandeau de marque est
+ * lui aussi À L'INTÉRIEUR de la carte, et le nom de la banque y est un <span>.
+ * Une règle `.ek-carte span` repeignait donc ce nom en #EDE6E6 par-dessus son
+ * blanc — 5,06:1 au lieu de 6,22:1 sur l'aplat rouge. Lisible, mais ce n'était
+ * pas voulu, et la même règle aurait un jour attrapé un autre élément du
+ * bandeau. Le corps et le pied sont les seules zones que le sombre doit toucher.
+ *
+ * Ce qui ne bouge PAS en sombre, et c'est voulu :
+ *   · le bandeau rouge et son texte blanc (6,22:1 dans les deux modes) ;
+ *   · le bouton, rouge à texte blanc — d'où la règle `a.bouton` posée APRÈS
+ *     celle des liens, à spécificité égale, pour qu'elle l'emporte ;
+ *   · la pastille blanche du logo, sans quoi un logo sombre disparaîtrait.
+ *
+ * ⚠️ Outlook pour Windows ignore les media queries : il rend la version claire.
+ * C'est acceptable — la version claire est complète et lisible ; ce n'est pas
+ * un repli dégradé.
+ */
+const STYLE_SOMBRE = `
+    :root { color-scheme: light dark; supported-color-schemes: light dark; }
+    @media (prefers-color-scheme: dark) {
+      body.ek-page, table.ek-page { background:#161212 !important; }
+      table.ek-carte { background:#221B1B !important; border-color:#3B2E2E !important; }
+      .ek-corps p, .ek-corps li, .ek-corps span, .ek-corps div, .ek-corps td { color:#EDE6E6 !important; }
+      .ek-corps h1, .ek-corps h2, .ek-corps h3 { color:#FF8A8F !important; }
+      .ek-corps a[href] { color:#FF9AA0 !important; }
+      .ek-corps a.bouton { background:${ROUGE_MARQUE} !important; color:#FFFFFF !important; }
+      .ek-pied { border-top-color:#3B2E2E !important; }
+      .ek-pied p { color:#B9AEAE !important; }
+    }`;
 
 interface EnveloppeOptions {
   marque: string;
@@ -890,16 +1009,20 @@ function enveloppe(options: EnveloppeOptions): string {
   const { marque, corpsHtml, pied, logo } = options;
   return `<!doctype html>
 <html lang="fr">
-<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>${echapper(marque)}</title></head>
-<body style="margin:0;padding:0;background:${FOND};">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${FOND};padding:28px 12px;">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="supported-color-schemes" content="light dark" />
+<title>${echapper(marque)}</title>
+<style>${STYLE_SOMBRE}</style></head>
+<body class="ek-page" style="margin:0;padding:0;background:${FOND};">
+  <table role="presentation" class="ek-page" width="100%" cellpadding="0" cellspacing="0" style="background:${FOND};padding:28px 12px;">
     <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid #E1E6E4;">
+      <table role="presentation" class="ek-carte" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid ${BORDURE};">
         ${bandeauMarque(marque, logo ?? null)}
-        <tr><td style="padding:28px;font-family:Arial,Helvetica,sans-serif;">
+        <tr><td class="ek-corps" style="padding:28px;font-family:Arial,Helvetica,sans-serif;">
           ${corpsHtml}
         </td></tr>
-        <tr><td style="padding:18px 28px;border-top:1px solid #E1E6E4;font-family:Arial,Helvetica,sans-serif;">
+        <tr><td class="ek-pied" style="padding:18px 28px;border-top:1px solid ${BORDURE};font-family:Arial,Helvetica,sans-serif;">
           <p style="margin:0;font-size:12px;line-height:1.6;color:${ENCRE_DOUCE};">${echapper(pied)}</p>
         </td></tr>
       </table>
@@ -936,12 +1059,15 @@ export function gabaritEmail(options: GabaritOptions): { html: string; text: str
     `<h1 style="${STYLE_TITRE}">${echapper(titre)}</h1>` +
     paragraphes.map((p) => `<p style="${STYLE_PARAGRAPHE}">${echapper(p)}</p>`).join("") +
     (bouton
-      ? `<p style="margin:24px 0;">
-         <a href="${echapper(bouton.href)}" style="${STYLE_BOUTON}">${echapper(bouton.label)}</a>
+      ? // class="bouton" : elle ne sert à rien en mode clair (le style est déjà
+        // en ligne), elle est la CIBLE de la règle sombre qui garde le texte du
+        // bouton en blanc sur rouge quand les liens, eux, passent au rouge clair.
+        `<p style="margin:24px 0;">
+         <a href="${echapper(bouton.href)}" class="bouton" style="${STYLE_BOUTON}">${echapper(bouton.label)}</a>
        </p>
        <p style="${STYLE_DISCRET}">
          Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br />
-         <span style="word-break:break-all;color:${VERT_CLAIR};">${echapper(bouton.href)}</span>
+         <span style="word-break:break-all;color:${ROUGE_MARQUE_CLAIR};">${echapper(bouton.href)}</span>
        </p>`
       : "");
 
@@ -1002,7 +1128,9 @@ function styleParDefaut(html: string, balise: string, style: string): string {
 /**
  * Habille un corps de modèle : l'administrateur écrit du HTML simple
  * (`<p>`, `<h1>`, `<a>`, `<ul>`), la mise en forme de la banque est appliquée ici.
- * Un lien portant class="bouton" devient le bouton vert du gabarit.
+ * Un lien portant class="bouton" devient le bouton rouge du gabarit — et cette
+ * même classe est ce qui, en mode sombre, lui conserve son texte blanc sur
+ * aplat rouge pendant que les liens ordinaires passent au rouge clair.
  */
 function embellirCorps(html: string): string {
   let sortie = html;
@@ -1101,7 +1229,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
 <p>Ce lien est valable 24 heures.</p>
 <p>Si vous n'êtes à l'origine d'aucune demande, ignorez ce message : aucun compte ne sera ouvert à votre nom sans cette confirmation.</p>
 <p style="margin:24px 0;"><a href="{{lien}}" class="bouton">Confirmer mon adresse</a></p>
-<p style="margin:0 0 16px;font-size:13px;line-height:1.6;color:#5A6663;">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br /><span style="word-break:break-all;color:#3F7A6E;">{{lien}}</span></p>`,
+<p style="margin:0 0 16px;font-size:13px;line-height:1.6;color:#5A6663;">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br /><span style="word-break:break-all;color:#CC2936;">{{lien}}</span></p>`,
     variablesRequises: ["lien"],
     variables: [
       { cle: "prenom", description: "Prénom du demandeur", exemple: "Awa" },
@@ -1233,6 +1361,38 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
         cle: "lienEspace",
         description: "Lien vers l'espace client",
         exemple: "https://ekbanking.onrender.com/app/login.html",
+      },
+    ],
+  },
+  {
+    cle: "message_conseiller",
+    libelle: "Réponse du conseiller (messagerie sécurisée)",
+    description:
+      "Envoyé quand un conseiller écrit au titulaire dans la messagerie sécurisée. Il annonce " +
+      "l'arrivée d'un message et renvoie vers la messagerie : le TEXTE de la correspondance n'y " +
+      "figure jamais. Regroupé côté serveur — cinq réponses d'affilée ne produisent qu'un seul " +
+      "courriel.",
+    essentiel: false,
+    actifParDefaut: true,
+    sujet: "{{marque}} — votre conseiller vous a écrit",
+    corpsHtml: `<h1>Vous avez un message</h1>
+<p>Bonjour {{prenom}},</p>
+<p>{{conseiller}} vous a écrit dans votre messagerie sécurisée {{marque}}.</p>
+<p>Le contenu de votre correspondance n'est jamais repris dans un e-mail : il se consulte uniquement depuis votre espace, après connexion.</p>
+<p style="margin:24px 0;"><a href="{{lienEspace}}" class="bouton">Lire mon message</a></p>
+<p>{{marque}} ne vous demandera jamais vos identifiants, votre code ni votre cryptogramme de carte par e-mail.</p>`,
+    variablesRequises: [],
+    variables: [
+      { cle: "prenom", description: "Prénom du titulaire", exemple: "Awa" },
+      {
+        cle: "conseiller",
+        description: "Nom du conseiller, figé à l'envoi du message",
+        exemple: "Marie Dupont",
+      },
+      {
+        cle: "lienEspace",
+        description: "Lien vers la messagerie sécurisée",
+        exemple: "https://ekbanking.onrender.com/app/messages.html",
       },
     ],
   },

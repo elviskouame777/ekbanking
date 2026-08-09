@@ -6,7 +6,12 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
-import { hashPassword, signToken, verifyPassword } from "../lib/auth.js";
+import { hashPassword, requireClient, signToken, verifyPassword } from "../lib/auth.js";
+import {
+  codeEstDansLeNumeroClient,
+  codeEstUneDateDeNaissance,
+  codeTropDevinable,
+} from "../lib/codeSecret.js";
 import { decryptSecret } from "../lib/crypto.js";
 import { notify } from "../lib/notifications.js";
 import { consommerCodeSecours, verifierCodeTotp } from "../lib/totp.js";
@@ -202,6 +207,34 @@ const registerSchema = z
       })
       .min(8, "Le mot de passe doit faire au moins 8 caractères"),
     /**
+     * CODE DE CONNEXION À SIX CHIFFRES — choisi ici, à l'ouverture.
+     *
+     * Le nouveau client ne voit donc JAMAIS l'écran « choisissez votre code » :
+     * il arrive avec `loginCodeHash` déjà renseigné, et se connecte dès le
+     * premier jour avec son numéro et son code. Ce sont les dossiers ANTÉRIEURS
+     * — qui n'ont pas eu ce champ — qui empruntent le parcours de définition
+     * après connexion (PUT /api/auth/client/code-connexion).
+     *
+     * ⚠️ LE MOT DE PASSE RESTE DEMANDÉ. Il n'est plus la porte de connexion,
+     * mais il demeure la preuve forte exigée pour changer d'email, poser le code
+     * PIN ou enrôler une nouvelle application d'authentification. Un compte créé
+     * sans mot de passe serait un compte incapable de faire ces trois choses.
+     *
+     * ⚠️ POURQUOI PAS LE CLAVIER MÉLANGÉ ICI, alors que la connexion l'impose :
+     * le clavier protège la REQUÊTE, et il n'y a rien à protéger de plus dans
+     * celle-ci — elle transporte déjà, dans le même corps, le mot de passe, la
+     * date de naissance et le numéro de la pièce d'identité. Le mélange n'y
+     * ajouterait qu'une complication, pas une garantie. À la CONNEXION, le code
+     * est le seul secret du message : c'est là qu'il compte.
+     */
+    loginCode: z
+      .string({
+        required_error: "Le code de connexion à 6 chiffres est obligatoire",
+        invalid_type_error: "Le code de connexion à 6 chiffres est obligatoire",
+      })
+      .trim()
+      .regex(/^[0-9]{6}$/, "Le code de connexion comporte exactement 6 chiffres"),
+    /**
      * Déclaration sur l'honneur d'exactitude. `z.literal(true)` et non
      * `z.boolean()` : un `false` doit être un REFUS, pas une valeur acceptée.
      * L'instant de la déclaration est horodaté en base (User.kycDeclaredAt).
@@ -246,6 +279,31 @@ const registerSchema = z
         code: z.ZodIssueCode.custom,
         path: ["occupation"],
         message: "Indiquez la profession exercée",
+      });
+    }
+
+    /**
+     * CODE DE CONNEXION PRÉVISIBLE : refusé dès l'ouverture du compte, avec
+     * exactement les mêmes contrôles que la définition ultérieure
+     * (lib/codeSecret.ts). Un code choisi ici échapperait sinon à la règle, et
+     * la banque ouvrirait des comptes en « 123456 » le jour de leur création.
+     *
+     * La date de naissance est justement saisie dans ce formulaire : c'est le
+     * seul endroit où l'on peut la confronter au code avant qu'il ne soit haché.
+     * Le contrôle sur le numéro client, lui, ne peut pas se faire ici — il n'est
+     * attribué qu'après validation ; il est fait au moment de l'attribution.
+     */
+    if (
+      codeTropDevinable(data.loginCode) ||
+      (naissance.ok && codeEstUneDateDeNaissance(data.loginCode, naissance.valeur))
+    ) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["loginCode"], message: CODE_TROP_FAIBLE });
+    }
+    if (data.loginCode === data.password) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["loginCode"],
+        message: "Votre code de connexion doit être différent de votre mot de passe",
       });
     }
   });
@@ -313,6 +371,7 @@ const LIBELLES_CHAMPS: Record<string, string> = {
   idDocumentCountry: "Pays d'émission de la pièce",
   idDocumentExpiresAt: "Expiration de la pièce",
   password: "Mot de passe",
+  loginCode: "Code de connexion à 6 chiffres",
   declarationAccepted: "Déclaration d'exactitude",
 };
 
@@ -460,6 +519,69 @@ function compterEchecMotDePasse(numero: string): boolean {
 /** Mot de passe correct : l'ardoise du numéro est effacée. */
 function effacerEchecsMotDePasse(numero: string) {
   echecsMotDePasse.delete(numero);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PLAFOND PAR TITULAIRE SUR LA PORTE DU BACK-OFFICE
+
+   Le même manque que celui corrigé plus haut pour les clients, mais sur le
+   compte qui valide les virements et lit les pièces d'identité : ses seaux
+   étaient TOUS indexés sur l'IP. Quarante mots de passe erronés depuis quarante
+   adresses ne rencontraient pas un seul refus (mesuré), et rien n'était
+   journalisé ni signalé. Un carnet de proxys coûte quelques euros ; le seul
+   frein réel était la lenteur du hachage.
+
+   Ce compteur-ci est le PENDANT de `echecsMotDePasse` : il PRÉVIENT là où
+   lib/authRateLimit.ts se contente de PLAFONNER. Sa clé est l'email SAISI,
+   canonisé — jamais l'identifiant en base : un email qui ne correspond à aucun
+   administrateur accumule exactement comme un email réel, si bien que le
+   comportement du serveur ne dit pas « ce compte existe ».
+
+   Le refus reste le MÊME 401 que d'habitude, pour la même raison : un 429
+   distinct renseignerait sur l'existence du compte et sur le rythme tenu. C'est
+   la règle « connexion-admin » du plugin qui rend le 429, une fois son propre
+   plafond atteint.
+
+   ⚠️ IL NE REMPLACE PAS un second facteur sur le back-office. La machinerie
+   TOTP existe déjà (lib/totp.ts) et devrait y être portée : tant qu'elle ne
+   l'est pas, un mot de passe administrateur volé ouvre le back-office d'un
+   seul coup. Ce compteur borne le FORÇAGE, il ne couvre pas le VOL.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const MAX_ECHECS_ADMIN = 15;
+const FENETRE_ECHECS_ADMIN_MS = 15 * 60_000;
+const TAILLE_MAX_ECHECS_ADMIN = 10_000;
+
+const echecsAdmin = new Map<string, SeauMotDePasse>();
+
+/** Échec de connexion admin : on consomme. true = le plafond vient d'être atteint. */
+function compterEchecAdmin(email: string): boolean {
+  const now = Date.now();
+  if (echecsAdmin.size > TAILLE_MAX_ECHECS_ADMIN) {
+    for (const [cle, seau] of echecsAdmin) {
+      if (now - seau.debut >= FENETRE_ECHECS_ADMIN_MS) echecsAdmin.delete(cle);
+    }
+    // Même filet que partout ailleurs : perdre les compteurs vaut mieux que
+    // saturer la mémoire, et les seaux par IP du plugin restent en place.
+    if (echecsAdmin.size > TAILLE_MAX_ECHECS_ADMIN) echecsAdmin.clear();
+  }
+  const existant = echecsAdmin.get(email);
+  const seau =
+    existant && now - existant.debut < FENETRE_ECHECS_ADMIN_MS
+      ? existant
+      : { compte: 0, debut: now, notifie: false };
+  echecsAdmin.set(email, seau);
+  seau.compte += 1;
+  if (seau.compte >= MAX_ECHECS_ADMIN && !seau.notifie) {
+    seau.notifie = true;
+    return true;
+  }
+  return false;
+}
+
+/** Connexion aboutie : l'ardoise de cet email est effacée. */
+function effacerEchecsAdmin(email: string) {
+  echecsAdmin.delete(email);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -613,6 +735,280 @@ function lireDefi(jeton: string): ChargeDefi | null {
   }
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   CODE DE CONNEXION À SIX CHIFFRES — LE CLAVIER EST MÉLANGÉ AU SERVEUR
+
+   ─────────────────────────────────────────────────────────────────────────────
+   CE QUI EST EN JEU, DIT SANS LE MAQUILLER
+
+   Passer d'un mot de passe alphanumérique à six chiffres fait tomber l'espace
+   des possibles d'environ dix mille milliards à UN MILLION. Un million se
+   parcourt entièrement. Ce choix n'est tenable qu'adossé à trois garde-fous,
+   tous présents et aucun optionnel :
+
+     (a) un plafond PAR COMPTE, indépendant de l'adresse IP — le seau
+         `echecsMotDePasse` ci-dessus, PARTAGÉ avec le mot de passe (un seau
+         propre au code offrirait 10 essais mot de passe + 10 essais code, soit
+         un doublement silencieux du plafond), doublé de la règle
+         « code-connexion » de lib/authRateLimit.ts, qui porte désormais une clé
+         `id:` sans IP ;
+     (b) le refus des codes prévisibles — suites, répétitions, motifs, date de
+         naissance du titulaire, tranches de son numéro client (lib/codeSecret.ts) ;
+     (c) le SECOND FACTEUR RESTE OBLIGATOIRE. La route ci-dessous reproduit à
+         l'identique la fin de /login : statut, twoFactorRequired,
+         enrollmentRequired. Rien n'y est allégé au motif que la connexion est
+         devenue plus simple — ce serait annuler le bénéfice.
+
+   ─────────────────────────────────────────────────────────────────────────────
+   POURQUOI LA DISPOSITION EST TIRÉE AU SERVEUR, ET NON PAR LE NAVIGATEUR
+
+   Un clavier mélangé PAR LE NAVIGATEUR ne protège que du regard par-dessus
+   l'épaule : le corps de la requête reste { code: "418302" }. Quiconque lit ce
+   corps — extension compromise, proxy d'entreprise qui termine le TLS, XSS sur
+   la page, journal de débogage mal configuré — obtient les six vrais chiffres,
+   et peut les rejouer.
+
+   Ici, la disposition est tirée au SERVEUR et n'en sort que sous forme de dix
+   chiffres à peindre. Le navigateur ne renvoie que les POSITIONS touchées :
+   { layoutId, positions: [7,2,9,0,4,1] }. Ces six nombres ne signifient rien
+   sans la disposition, qui ne quitte jamais ce processus, ne sert QU'UNE FOIS et
+   expire en deux minutes. Une capture du fil n'est donc pas rejouable — ce que
+   le mélange navigateur ne peut structurellement pas offrir.
+
+   Trois raisons de retenir cette variante, dont deux propres à ce produit :
+     1. cette banque protège déjà le CONTENU de ce qui circule, avec constance
+        (empreinte leurre contre l'oracle temporel, défi jamais rangé en
+        localStorage ni en URL, empreintes jamais renvoyées). Laisser six
+        chiffres traverser le réseau en clair applicatif serait la seule
+        exception, et elle porterait sur le secret le plus faible du produit ;
+     2. la machinerie existe déjà à l'identique : crypto.randomInt, les Map en
+        mémoire à fenêtre et plafond de taille, les jetons courts à charge typée ;
+     3. non-rejouabilité réelle : disposition consommée à la première
+        soumission, une par tentative, neuve à chaque réaffichage.
+
+   ⚠️ CE QUE CELA NE FAIT PAS, et qu'il ne faut pas vendre au client : cela
+   défait la capture de la REQUÊTE, pas la capture de l'ÉCRAN. Un logiciel
+   malveillant qui photographie le clavier affiché et les clics retrouve le code.
+   Aucune page web ne corrige cela.
+
+   ─────────────────────────────────────────────────────────────────────────────
+   LA ROUTE DE PRÉPARATION N'EST PAS UN ORACLE
+
+   Elle ne touche PAS la base : elle rend une disposition pour TOUT numéro bien
+   formé, existant ou non, en temps constant. Elle ne consomme pas non plus le
+   seau `echecsMotDePasse` — sinon quiconque connaît le numéro d'un client le
+   verrouillerait quinze minutes en demandant dix claviers.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/** Six chiffres. La longueur est ici, pas éparpillée dans les schémas. */
+const LONGUEUR_CODE = 6;
+
+/**
+ * Deux minutes : le temps de lire un clavier et de taper six chiffres, pas celui
+ * de constituer un catalogue de dispositions.
+ */
+const DUREE_DISPOSITION_MS = 2 * 60_000;
+
+/**
+ * Plafond de la table des dispositions.
+ *
+ * Relevé de 20 000 à 200 000 : une entrée pèse une dizaine de petits nombres et
+ * deux chaînes courtes, soit quelques centaines d'octets — 200 000 entrées
+ * tiennent dans quelques dizaines de mégaoctets, et elles ne vivent que deux
+ * minutes. L'ancien seuil se franchissait en dix-sept secondes depuis une seule
+ * machine (mesuré : 26 400 tirages), ce qui n'en faisait pas un filet
+ * anti-saturation mais un interrupteur à portée de main.
+ *
+ * LE CHIFFRE N'EST PAS ARBITRAIRE : il doit dépasser (débit de tirage
+ * atteignable) × (durée de vie d'une disposition). Débit mesuré depuis une seule
+ * machine : ~1 500 tirages/s ; durée de vie : 120 s. Soit ~180 000 entrées avant
+ * qu'une disposition tirée au départ n'expire d'elle-même. À 200 000, aucune
+ * disposition VALIDE ne peut être évincée à ce débit : la table se vide d'abord
+ * par expiration naturelle. Si le débit atteignable augmentait — machine plus
+ * rapide, quota par IP relâché —, ce plafond devrait suivre.
+ */
+const TAILLE_MAX_DISPOSITIONS = 200_000;
+
+interface Disposition {
+  /** Les dix chiffres DANS L'ORDRE D'AFFICHAGE : l'index d'une touche est sa position. */
+  chiffres: number[];
+  /** Numéro client pour lequel elle a été tirée : elle ne vaut que pour lui. */
+  numero: string;
+  expire: number;
+}
+
+/**
+ * Dispositions en vol, en mémoire du processus — comme les compteurs de défis et
+ * les seaux de lib/authRateLimit.ts (instance unique assumée). Un redémarrage
+ * les perd : le client reçoit alors « clavier expiré » et en obtient un neuf,
+ * ce qui est exactement le comportement d'une disposition périmée.
+ */
+const dispositions = new Map<string, Disposition>();
+
+/**
+ * Purge : d'abord les dispositions EXPIRÉES, puis, si la table dépasse encore le
+ * plafond, les PLUS ANCIENNES — jamais la table entière.
+ *
+ * ⚠️ CE QUI ÉTAIT ÉCRIT ICI ÉTAIT FAUX, et le commentaire l'assumait à tort :
+ * « le coût pour un client est un clavier à redemander, jamais un refus
+ * d'accès ». Un `clear()` emporte les dispositions ENCORE VALIDES, y compris
+ * celle qu'un client vient de se faire afficher. Sous afflux soutenu — la route
+ * qui alimente cette table ne touche ni la base ni bcrypt, et n'a délibérément
+ * aucun plafond par compte — chaque clavier neuf était effacé avant d'avoir pu
+ * servir : c'est bien un refus d'accès, pas une gêne. Mesuré : 26 400 tirages
+ * en 19 secondes suffisaient à faire répondre 409 à un clavier légitime âgé de
+ * moins de deux minutes, là où le témoin répondait normalement.
+ *
+ * L'éviction par ancienneté rend la propriété que le commentaire promettait :
+ * ce qu'on perd, ce sont les dispositions les plus vieilles — donc les plus
+ * proches de l'expiration —, et jamais celle que quelqu'un vient d'afficher.
+ * Une Map JavaScript conserve l'ordre d'insertion : sa première clé est la plus
+ * ancienne, et comme la durée de vie est la même pour toutes, la plus proche de
+ * sa fin.
+ */
+function purgerDispositions(now: number) {
+  for (const [id, d] of dispositions) {
+    if (d.expire <= now) dispositions.delete(id);
+  }
+  if (dispositions.size <= TAILLE_MAX_DISPOSITIONS) return;
+
+  // On redescend sous le plafond en retirant par la tête, et on garde une marge
+  // (90 %) pour ne pas refaire ce travail à chaque tirage suivant.
+  const cible = Math.floor(TAILLE_MAX_DISPOSITIONS * 0.9);
+  for (const id of dispositions.keys()) {
+    if (dispositions.size <= cible) break;
+    dispositions.delete(id);
+  }
+}
+
+/**
+ * Tire une disposition NEUVE : mélange de Fisher-Yates, aléa CRYPTOGRAPHIQUE.
+ *
+ * crypto.randomInt et non Math.random : une suite prévisible de dispositions
+ * permettrait de reconstituer un code à partir de positions capturées.
+ */
+function tirerDisposition(numero: string): { id: string; chiffres: number[] } {
+  const now = Date.now();
+  if (dispositions.size > TAILLE_MAX_DISPOSITIONS / 2) purgerDispositions(now);
+
+  const chiffres = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  for (let i = chiffres.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(0, i + 1);
+    const tampon = chiffres[i]!;
+    chiffres[i] = chiffres[j]!;
+    chiffres[j] = tampon;
+  }
+
+  const id = crypto.randomBytes(16).toString("hex");
+  dispositions.set(id, { chiffres, numero, expire: now + DUREE_DISPOSITION_MS });
+  return { id, chiffres };
+}
+
+/**
+ * Traduit des listes de POSITIONS en codes, et BRÛLE la disposition.
+ *
+ * Elle est retirée de la table dès qu'elle est lue, quel que soit le résultat :
+ * une disposition ne sert qu'une fois, un code faux impose donc d'en réafficher
+ * une neuve. C'est ce qui rend une capture inexploitable.
+ *
+ * Plusieurs listes pour une seule disposition : la définition du code demande la
+ * saisie ET sa confirmation sur le MÊME clavier affiché, en un seul appel.
+ *
+ * Rend `null` si la disposition est inconnue, expirée, tirée pour un autre
+ * numéro, ou si une position sort du clavier.
+ */
+function consommerDisposition(id: string, numero: string, listes: number[][]): string[] | null {
+  const d = dispositions.get(id);
+  if (!d) return null;
+  dispositions.delete(id);
+  if (d.expire <= Date.now()) return null;
+  if (d.numero !== numero) return null;
+
+  const codes: string[] = [];
+  for (const positions of listes) {
+    if (positions.length !== LONGUEUR_CODE) return null;
+    let code = "";
+    for (const position of positions) {
+      const chiffre = d.chiffres[position];
+      if (chiffre === undefined) return null;
+      code += String(chiffre);
+    }
+    codes.push(code);
+  }
+  return codes;
+}
+
+/** Positions touchées : six index de touches, rien d'autre ne circule. */
+const positionsSchema = z
+  .array(z.number().int().min(0).max(9), { invalid_type_error: "Code invalide" })
+  .length(LONGUEUR_CODE, "Votre code comporte 6 chiffres");
+
+const clavierSchema = z.object({
+  customerNumber: z.string().max(64, "Numéro client invalide"),
+});
+
+const codeLoginSchema = z.object({
+  customerNumber: z.string().max(64, "Numéro client invalide"),
+  layoutId: z.string().trim().min(1, "Clavier manquant").max(64, "Clavier invalide"),
+  positions: positionsSchema,
+});
+
+/**
+ * Refus UNIFORME de la connexion par code — même rôle que REFUS_CONNEXION pour
+ * le mot de passe : « ce numéro n'existe pas », « ce client n'a pas encore de
+ * code » et « code faux » reçoivent le MÊME texte et le MÊME code HTTP, après le
+ * MÊME bcrypt coût 12. Sans cela, le parcours en deux écrans deviendrait un
+ * oracle d'existence — exactement ce que HACHE_LEURRE a été écrit pour fermer.
+ */
+const REFUS_CODE = "Numéro client ou code incorrect";
+
+/** Le clavier a expiré ou a déjà servi : ce n'est ni un refus, ni un indice. */
+const CLAVIER_PERIME =
+  "Votre clavier a expiré : par sécurité, une nouvelle disposition est tirée à chaque saisie. " +
+  "Un clavier neuf vient d'être préparé, ressaisissez votre code.";
+
+/**
+ * Message de refus d'un code trop faible. Il NOMME les familles de codes
+ * refusées, sans jamais dire lequel des contrôles a mordu : préciser « c'est
+ * votre date de naissance » ou « c'est dans votre numéro client » ferait de ce
+ * message une grille de lecture pour qui tâtonne sur le compte d'un autre.
+ */
+const CODE_TROP_FAIBLE =
+  "Ce code est trop facile à deviner. Évitez les suites (123456), les chiffres identiques " +
+  "(000000), les motifs répétés (121212), votre date de naissance et les chiffres de votre " +
+  "numéro client.";
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   FREINAGE DE LA DÉFINITION DU CODE — au nom du titulaire
+
+   Cette route éprouve le MOT DE PASSE avec un jeton déjà en main. Même
+   raisonnement que routes/security.ts : cinq tentatives par quart d'heure et par
+   titulaire, effacées dès qu'une définition aboutit.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const MAX_ESSAIS_DEFINITION = 5;
+const essaisDefinition = new Map<string, { compte: number; debut: number }>();
+
+function consommerEssaiDefinition(userId: string): boolean {
+  const now = Date.now();
+  if (essaisDefinition.size > 10_000) {
+    for (const [cle, seau] of essaisDefinition) {
+      if (now - seau.debut >= FENETRE_ECHECS_MDP_MS) essaisDefinition.delete(cle);
+    }
+  }
+  const existant = essaisDefinition.get(userId);
+  const seau =
+    existant && now - existant.debut < FENETRE_ECHECS_MDP_MS ? existant : { compte: 0, debut: now };
+  essaisDefinition.set(userId, seau);
+  if (seau.compte >= MAX_ESSAIS_DEFINITION) return false;
+  seau.compte += 1;
+  return true;
+}
+
+function effacerEssaisDefinition(userId: string) {
+  essaisDefinition.delete(userId);
+}
+
 /**
  * Trace d'un événement de connexion. N'échoue JAMAIS : un journal indisponible
  * ne doit ni refuser une connexion légitime, ni masquer un refus.
@@ -621,14 +1017,18 @@ async function journaliser(
   app: FastifyInstance,
   userId: string,
   action: string,
-  meta?: Record<string, unknown>
+  meta?: Record<string, unknown>,
+  /* « AdminUser » pour les traces de la porte du back-office : l'identifiant
+     n'y désigne pas un client, et un journal qui prétendrait le contraire
+     enverrait le lecteur chercher une fiche client qui n'existe pas. */
+  entityType: "User" | "AdminUser" = "User"
 ) {
   try {
     await prisma.auditLog.create({
       data: {
         actorType: "SYSTEM",
         action,
-        entityType: "User",
+        entityType,
         entityId: userId,
         meta: meta as Prisma.InputJsonValue | undefined,
       },
@@ -750,8 +1150,21 @@ export async function authRoutes(app: FastifyInstance) {
      * Attribué à l'approbation, il aurait été inconnaissable.
      *
      * Il est renvoyé dans la réponse ci-dessous, que la page affiche en grand.
+     *
+     * ⚠️ ON ÉVITE QU'IL CONTIENNE LE CODE DE CONNEXION. Le numéro et le code
+     * sont saisis sur deux écrans voisins, notés sur le même papier et dictés
+     * par le même conseiller : un numéro dont une tranche de six chiffres serait
+     * exactement le code ferait des deux facteurs un seul. C'est la BANQUE qui
+     * tire le numéro — elle peut donc en tirer un autre, ce qui est infiniment
+     * plus courtois que de refuser le code du demandeur. Le cas est rarissime
+     * (cinq fenêtres sur dix chiffres, soit ~5 chances sur un million) ; la
+     * boucle est bornée et retombe sur le dernier tirage plutôt que d'échouer.
      */
-    const customerNumber = await generateCustomerNumber();
+    let customerNumber = await generateCustomerNumber();
+    for (let essai = 0; essai < 5; essai += 1) {
+      if (!codeEstDansLeNumeroClient(parsed.data.loginCode, customerNumber)) break;
+      customerNumber = await generateCustomerNumber();
+    }
 
     let user;
     try {
@@ -760,6 +1173,11 @@ export async function authRoutes(app: FastifyInstance) {
           email,
           customerNumber,
           passwordHash: await hashPassword(password),
+          /* Empreinte bcrypt coût 12, comme le mot de passe : le code n'est
+             jamais stocké en clair, jamais journalisé, jamais renvoyé — pas
+             même dans la réponse qui affiche le numéro client. */
+          loginCodeHash: await hashPassword(parsed.data.loginCode),
+          loginCodeUpdatedAt: new Date(),
           firstName,
           lastName,
           phone,
@@ -924,7 +1342,31 @@ export async function authRoutes(app: FastifyInstance) {
      */
     const motDePasseValide = await verifyPassword(password, user?.passwordHash ?? HACHE_LEURRE);
 
-    if (!user || !motDePasseValide) {
+    /* ═══════════════════════════════════════════════════════════════════════
+       LE MOT DE PASSE CESSE D'ÊTRE UNE PORTE DÈS QU'UN CODE EXISTE
+
+       C'est ce qui rend la coexistence des deux moyens ACCEPTABLE, et bornée.
+       Tant que `loginCodeHash` est null — toute la clientèle antérieure — cette
+       route fonctionne exactement comme avant : personne n'est mis dehors par le
+       déploiement, et il n'y a pas de date butoir. Dès que le client a choisi
+       son code, laisser aussi le mot de passe ouvert reviendrait à ce que
+       l'attaquant vise toujours la plus faible des deux portes.
+
+       Le mot de passe ne DISPARAÎT pas pour autant : il reste la preuve forte
+       exigée par profile.ts (changer d'email), par security.ts (poser le PIN,
+       enrôler une nouvelle application) et par la définition du code ci-dessous.
+
+       ⚠️ LE REFUS EST STRICTEMENT LE MÊME que pour un mot de passe faux : même
+       401, même texte, et le bcrypt coût 12 a déjà été payé au-dessus. Répondre
+       « ce compte utilise désormais un code » aurait fait de cette route un
+       oracle : une requête, et l'on saurait quels numéros correspondent à un
+       titulaire — précisément ce que HACHE_LEURRE ferme depuis le début.
+       C'est la PAGE, et non le serveur, qui rappelle inconditionnellement à tout
+       le monde que le code remplace le mot de passe une fois défini.
+       ═══════════════════════════════════════════════════════════════════════ */
+    const porteMotDePasseOuverte = !user?.loginCodeHash;
+
+    if (!user || !motDePasseValide || !porteMotDePasseOuverte) {
       if (customerNumber) {
         const plafondAtteint = compterEchecMotDePasse(customerNumber);
         // Notifié une seule fois par fenêtre, et seulement si le dossier existe.
@@ -1143,6 +1585,407 @@ export async function authRoutes(app: FastifyInstance) {
     });
   });
 
+  /* ═════════════════════════════════════════════════════════════════════════
+     ÉTAPE INTERMÉDIAIRE : LA DISPOSITION DU CLAVIER
+
+     Le client a saisi son numéro une fois ; il reçoit ici les dix chiffres à
+     peindre, dans un ordre tiré au sort pour CETTE saisie et pour elle seule.
+     Aucun accès à la base : la réponse est identique, en contenu comme en durée,
+     pour un numéro qui correspond à un titulaire et pour un numéro inventé.
+     ═════════════════════════════════════════════════════════════════════════ */
+  app.post("/api/auth/client/login/keypad", async (request, reply) => {
+    const parsed = clavierSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const numero = normalizeCustomerNumber(parsed.data.customerNumber);
+    // Numéro mal formé : 400, et le plugin de limitation le REMBOURSE (règle
+    // « tout »). Une faute de frappe ne coûte donc aucun quota.
+    if (!numero) {
+      return reply.code(400).send({
+        error: "Votre numéro client comporte 10 chiffres et ne commence pas par 0.",
+      });
+    }
+
+    const { id, chiffres } = tirerDisposition(numero);
+    // Jamais en cache : une disposition mise en cache par un proxy serait
+    // réaffichée à la connexion suivante, et cesserait d'être à usage unique.
+    reply.header("Cache-Control", "no-store");
+    return reply.send({
+      layoutId: id,
+      /** Les dix chiffres à peindre, dans l'ordre d'affichage. */
+      touches: chiffres,
+      /** Disposition imposée : trois colonnes (variante retenue par le client). */
+      colonnes: 3,
+      expireDansSecondes: Math.floor(DUREE_DISPOSITION_MS / 1000),
+    });
+  });
+
+  /* ═════════════════════════════════════════════════════════════════════════
+     CONNEXION PAR CODE À SIX CHIFFRES
+
+     Route SŒUR de /api/auth/client/login : elle en refait exactement les étapes,
+     en remplaçant la seule comparaison du mot de passe par celle du code. Tout
+     ce qui suit — statut du compte, twoFactorRequired, enrollmentRequired — est
+     identique, et c'est ce qui honore l'exigence (c) : le second facteur n'est
+     ni affaibli ni rendu facultatif, il est simplement précédé d'un premier
+     facteur différent.
+
+     Une route sœur, et non un champ `code` ajouté au schéma de /login : le corps
+     serait devenu ambigu, et la règle « connexion-client » du plugin compte les
+     ÉCHECS — un 200 « twoFactorRequired » y remettrait le seau à zéro. La règle
+     « code-connexion » compte TOUT, pour cette raison exacte.
+     ═════════════════════════════════════════════════════════════════════════ */
+  app.post("/api/auth/client/login/code", async (request, reply) => {
+    const parsed = codeLoginSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const customerNumber = normalizeCustomerNumber(parsed.data.customerNumber);
+
+    /**
+     * Numéro mal formé : EXACTEMENT le refus d'un numéro inconnu, au même coût.
+     *
+     * Le bcrypt est payé pour rien, sciemment : c'est ce qui aligne la durée sur
+     * celle des autres refus. Répondre plus vite ici — ou répondre autre chose —
+     * ferait de la forme du numéro un premier tri gratuit.
+     */
+    if (!customerNumber) {
+      await verifyPassword("000000", HACHE_LEURRE);
+      return reply.code(401).send({ error: REFUS_CODE });
+    }
+
+    /**
+     * PLAFOND PAR NUMÉRO, avant tout le reste, et sur le MÊME seau que le mot de
+     * passe. Un seau propre au code aurait offert 10 essais mot de passe PLUS 10
+     * essais code par quart d'heure : un doublement silencieux du plafond.
+     */
+    if (customerNumber) {
+      const attente = attenteMotDePasse(customerNumber);
+      if (attente > 0) {
+        const secondes = Math.max(1, Math.ceil(attente / 1000));
+        return reply.code(429).header("Retry-After", String(secondes)).send({
+          error:
+            "Trop de tentatives de connexion sur ce numéro client. Par sécurité, la connexion " +
+            "est suspendue pendant quinze minutes.",
+          retryAfter: secondes,
+        });
+      }
+    }
+
+    /**
+     * La disposition est BRÛLÉE ici, avant toute lecture en base : approuvée ou
+     * refusée, elle ne resservira pas. Un code faux impose donc un clavier neuf,
+     * et une capture des positions est inexploitable.
+     */
+    const codes = customerNumber
+      ? consommerDisposition(parsed.data.layoutId, customerNumber, [parsed.data.positions])
+      : null;
+    const code = codes?.[0];
+
+    if (!code) {
+      /**
+       * Clavier inconnu, expiré, déjà servi, ou tiré pour un autre numéro. Ce
+       * n'est pas un essai de code : on ne consomme donc PAS le seau du
+       * titulaire — sinon laisser la page ouverte deux minutes coûterait une
+       * tentative. Le 409 est distinct du 401 pour que la page sache qu'il faut
+       * redemander un clavier, et non que le code est faux ; il ne dit rien du
+       * compte visé, et sort avant toute lecture en base.
+       */
+      return reply.code(409).send({ clavierPerime: true, error: CLAVIER_PERIME });
+    }
+
+    const user = customerNumber
+      ? await prisma.user.findUnique({ where: { customerNumber } })
+      : null;
+
+    /**
+     * Le bcrypt est TOUJOURS payé, y compris quand le dossier n'existe pas OU
+     * qu'il n'a pas encore de code : le `??` fait comparer contre HACHE_LEURRE,
+     * au même coût 12 que passwordHash. Sans cela, la durée de réponse
+     * distinguerait « ce numéro a un code » de « ce numéro n'en a pas », et le
+     * parcours en deux écrans deviendrait l'oracle d'existence que tout le reste
+     * de ce fichier s'emploie à fermer.
+     */
+    const codeValide = await verifyPassword(code, user?.loginCodeHash ?? HACHE_LEURRE);
+
+    if (!user || !user.loginCodeHash || !codeValide) {
+      if (customerNumber) {
+        const plafondAtteint = compterEchecMotDePasse(customerNumber);
+        // Notifié une seule fois par fenêtre, et seulement si le dossier existe :
+        // canal latéral, invisible dans la réponse.
+        if (plafondAtteint && user) {
+          await journaliser(app, user.id, "CLIENT_LOGIN_CODE_BLOQUE", { ip: request.ip });
+          await notify(
+            user.id,
+            "SECURITY",
+            "Trop de codes de connexion erronés",
+            "Plusieurs codes erronés viennent d'être saisis pour se connecter à votre espace. " +
+              "La connexion à votre numéro client est suspendue pendant quinze minutes. " +
+              "Si vous n'êtes pas à l'origine de ces tentatives, quelqu'un cherche peut-être à " +
+              "entrer sur votre compte : prévenez votre conseiller.",
+            "/app/notifications.html"
+          );
+          notifierTelegram("securite", "Connexion suspendue : trop de codes de connexion erronés", [
+            { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
+            { label: "Adresse IP", valeur: request.ip },
+            { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+            "Dix codes de connexion erronés en quinze minutes sur ce numéro client. La connexion est suspendue.",
+          ]);
+        }
+      }
+      return reply.code(401).send({ error: REFUS_CODE });
+    }
+
+    // Code correct : l'ardoise du numéro repart de zéro.
+    if (customerNumber) effacerEchecsMotDePasse(customerNumber);
+    if (user.status !== "ACTIVE") {
+      const messages: Record<string, string> = {
+        PENDING: "Votre compte est en attente de validation par un administrateur.",
+        REJECTED: "Votre demande d'ouverture de compte a été refusée.",
+        SUSPENDED: "Votre compte a été suspendu. Contactez le support.",
+      };
+      return reply.code(403).send({ error: messages[user.status] ?? "Compte inactif" });
+    }
+
+    /**
+     * SECOND FACTEUR ACTIF — la session se gagne à l'étape suivante, exactement
+     * comme après un mot de passe. Rien n'est allégé ici.
+     */
+    if (user.totpEnabledAt !== null) {
+      return reply.send({
+        twoFactorRequired: true,
+        challenge: signerDefi(user.id, user.tokenVersion),
+        message: "Saisissez le code à 6 chiffres de votre application d'authentification.",
+      });
+    }
+
+    // Second facteur absent → enrôlement forcé, pas de session. Même contrat que
+    // /login : c'est /api/client/security/enroll/confirm qui délivrera la session.
+    await journaliser(app, user.id, "CLIENT_2FA_ENROLLMENT_REQUIRED", { ip: request.ip });
+    return reply.send({
+      enrollmentRequired: true,
+      enrollToken: signerJetonEnrolement(user.id, user.tokenVersion),
+      prenom: user.firstName,
+      message:
+        "Votre espace exige désormais une double authentification. Activez-la maintenant : " +
+        "c'est l'affaire d'une minute, et elle vous sera demandée à chaque connexion.",
+    });
+  });
+
+  /* ═════════════════════════════════════════════════════════════════════════
+     DÉFINIR SON CODE — CE QUI GARANTIT QUE PERSONNE NE RESTE DEHORS
+
+     LA DÉCISION DE MIGRATION, ET SA JUSTIFICATION.
+
+     La clientèle existante a un mot de passe et pas de code. Trois faits du
+     terrain commandent la réponse :
+       1. AUCUN SMTP n'est branché sur cette banque — il n'existe aucun canal
+          automatique pour transmettre un code ni pour en faire réinitialiser un ;
+       2. cette clientèle subit DÉJÀ un parcours forcé à sa prochaine visite
+          (enrôlement du second facteur : installer une application, scanner,
+          noter huit codes de secours) ;
+       3. le mot de passe ne disparaît de toute façon pas : il reste la preuve
+          forte exigée ailleurs dans l'application.
+
+     D'où : COEXISTENCE BORNÉE, ni bascule sèche, ni coexistence perpétuelle.
+       · `loginCodeHash IS NULL` → le client se connecte par mot de passe, sans
+         changement et sans date butoir. Personne ne peut être mis dehors.
+       · Le code se choisit APRÈS une connexion ABOUTIE — donc après le mot de
+         passe ET le second facteur —, avec une session déjà en main. Un échec
+         ici n'enferme personne : la porte du mot de passe est restée ouverte,
+         puisque `loginCodeHash` est toujours null.
+       · Une fois le code posé, le mot de passe cesse d'être une porte (voir
+         /login ci-dessus) : l'attaquant ne peut plus choisir la plus faible.
+
+     Pourquoi PAS « code obligatoire dès la première connexion, mot de passe
+     supprimé » : le client existant enchaînerait, dans une seule session,
+     l'enrôlement TOTP puis le choix d'un code. C'est là qu'on abandonne — et un
+     abandon ici, sans SMTP, signifie appeler un conseiller pour rentrer chez
+     soi. Le mot de passe conservé rend l'échec réversible.
+
+     Le filet de dernier recours est côté back-office : POST
+     /api/admin/users/:id/security/login-code/reset (routes/adminSecurity.ts)
+     remet `loginCodeHash` à NULL, ce qui rouvre la porte du mot de passe pour le
+     client qui a oublié son code.
+     ═════════════════════════════════════════════════════════════════════════ */
+
+  /** Le titulaire a-t-il déjà un code ? Aucun secret, un booléen et une date. */
+  app.get(
+    "/api/auth/client/code-connexion",
+    { preHandler: requireClient },
+    async (request, reply) => {
+      const user = await prisma.user.findUnique({
+        where: { id: request.auth!.sub },
+        select: { loginCodeHash: true, loginCodeUpdatedAt: true, customerNumber: true },
+      });
+      if (!user) return reply.code(401).send({ error: "Session expirée ou compte inactif" });
+      reply.header("Cache-Control", "no-store");
+      return reply.send({
+        defini: user.loginCodeHash !== null,
+        misAJourLe: user.loginCodeUpdatedAt,
+        // Son propre numéro, qu'il lit déjà sur son profil : la page en a besoin
+        // pour demander un clavier, et ne doit pas dépendre de ce qu'elle a
+        // gardé en mémoire depuis l'écran précédent.
+        customerNumber: user.customerNumber,
+      });
+    }
+  );
+
+  const definitionCodeSchema = z.object({
+    password: z.string().min(1, "Mot de passe requis"),
+    layoutId: z.string().trim().min(1, "Clavier manquant").max(64, "Clavier invalide"),
+    positions: positionsSchema,
+    positionsConfirmation: positionsSchema,
+  });
+
+  app.put(
+    "/api/auth/client/code-connexion",
+    { preHandler: requireClient },
+    async (request, reply) => {
+      const parsed = definitionCodeSchema.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+      const user = await prisma.user.findUnique({ where: { id: request.auth!.sub } });
+      if (!user) return reply.code(401).send({ error: "Session expirée ou compte inactif" });
+      if (!user.customerNumber) {
+        // Sans numéro client, il n'y a pas de connexion par code possible : la
+        // migration 20260807090000 en a attribué un à chaque ligne, ce cas ne
+        // devrait pas exister — on le dit plutôt que d'écrire un code inutilisable.
+        return reply.code(409).send({
+          error:
+            "Votre dossier n'a pas encore de numéro client : votre conseiller doit vous en " +
+            "attribuer un avant que vous puissiez définir un code.",
+        });
+      }
+
+      if (!consommerEssaiDefinition(user.id)) {
+        return reply.code(429).send({ error: "Trop de tentatives. Réessayez dans 15 minutes." });
+      }
+
+      /**
+       * MOT DE PASSE EXIGÉ, y compris pour la toute première définition.
+       *
+       * Une session seule ne suffit pas : un poste resté ouvert permettrait
+       * sinon à un tiers de POSER un code — ce qui refermerait du même geste la
+       * porte du mot de passe pour le titulaire légitime, qui devrait appeler sa
+       * banque pour rentrer chez lui. Exactement la logique de security.ts, qui
+       * exige déjà le mot de passe pour poser le PIN ou enrôler une application.
+       */
+      if (!(await verifyPassword(parsed.data.password, user.passwordHash))) {
+        await journaliser(app, user.id, "CLIENT_LOGIN_CODE_SET_FAILED", { motif: "mot de passe" });
+        return reply.code(400).send({ error: "Mot de passe incorrect." });
+      }
+      /**
+       * Ardoise effacée DÈS que le mot de passe est prouvé — le patron du code
+       * PIN (security.ts). Ce compteur protège le MOT DE PASSE, pas la patience
+       * du client : sans cette ligne, deux codes refusés pour trivialité et une
+       * faute de recopie suffisaient à fermer l'écran pour un quart d'heure,
+       * alors que rien n'avait été deviné.
+       */
+      effacerEssaisDefinition(user.id);
+
+      // Saisie ET confirmation lues sur la MÊME disposition, en un seul appel.
+      const codes = consommerDisposition(parsed.data.layoutId, user.customerNumber, [
+        parsed.data.positions,
+        parsed.data.positionsConfirmation,
+      ]);
+      if (!codes) return reply.code(409).send({ clavierPerime: true, error: CLAVIER_PERIME });
+      const [code, confirmation] = codes as [string, string];
+
+      if (code !== confirmation) {
+        return reply.code(400).send({
+          error: "Les deux saisies ne correspondent pas. Recommencez sur le clavier ci-dessous.",
+        });
+      }
+
+      /**
+       * REFUS DES CODES PRÉVISIBLES — garde-fou (b), et il ne se contente pas
+       * des motifs : la date de naissance du titulaire est EN BASE, elle figure
+       * sur la pièce d'identité de son dossier, et un conseiller la lit au
+       * téléphone. `birthDate` est nullable — la fonction rend false sans
+       * broncher pour la clientèle antérieure, qui doit pouvoir choisir un code.
+       */
+      if (
+        codeTropDevinable(code) ||
+        codeEstUneDateDeNaissance(code, user.birthDate) ||
+        codeEstDansLeNumeroClient(code, user.customerNumber)
+      ) {
+        return reply.code(400).send({ error: CODE_TROP_FAIBLE });
+      }
+      if (await verifyPassword(code, user.passwordHash)) {
+        return reply
+          .code(400)
+          .send({ error: "Votre code de connexion doit être différent de votre mot de passe." });
+      }
+      // Le PIN confirme les connexions par QR code depuis le téléphone : un seul
+      // secret pour les deux usages ferait qu'une épaule regardée ouvre tout.
+      if (user.pinHash && (await verifyPassword(code, user.pinHash))) {
+        return reply
+          .code(400)
+          .send({ error: "Votre code de connexion doit être différent de votre code PIN." });
+      }
+
+      const premierCode = user.loginCodeHash === null;
+
+      /**
+       * tokenVersion INCRÉMENTÉ, exactement comme au changement de mot de passe
+       * (profile.ts). Sans cela, le geste défensif d'un client qui change son
+       * code parce qu'il se croit compromis laisserait jusqu'à 12 h d'accès à
+       * l'intrus déjà connecté.
+       *
+       * Conséquence assumée : la session qui vient de faire cet appel tombe elle
+       * aussi. On en émet donc une NEUVE ci-dessous, sur le modèle de
+       * /enroll/confirm — le client n'est jamais déconnecté par son propre geste.
+       */
+      const maj = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          loginCodeHash: await hashPassword(code),
+          loginCodeUpdatedAt: new Date(),
+          tokenVersion: { increment: 1 },
+        },
+        select: { tokenVersion: true },
+      });
+
+      await notify(
+        user.id,
+        "SECURITY",
+        premierCode ? "Code de connexion défini" : "Code de connexion modifié",
+        (premierCode
+          ? "Votre code de connexion à 6 chiffres vient d'être défini. C'est désormais lui, et " +
+            "non votre mot de passe, qui vous connecte à votre espace — votre mot de passe reste " +
+            "demandé pour modifier votre email ou vos réglages de sécurité."
+          : "Votre code de connexion à 6 chiffres vient d'être modifié.") +
+          " Toutes vos sessions ouvertes ont été fermées. Si vous n'êtes pas à l'origine de ce " +
+          "changement, contactez immédiatement votre conseiller.",
+        "/app/profile.html"
+      );
+      await journaliser(
+        app,
+        user.id,
+        premierCode ? "CLIENT_LOGIN_CODE_SET" : "CLIENT_LOGIN_CODE_CHANGED",
+        { ip: request.ip }
+      );
+
+      // La session neuve, porteuse du tokenVersion à jour.
+      const token = signToken({ sub: user.id, role: "CLIENT", tv: maj.tokenVersion });
+      return reply.send({
+        ok: true,
+        token,
+        user: {
+          id: user.id,
+          email: user.email,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          customerNumber: user.customerNumber,
+        },
+        message: premierCode
+          ? "Code de connexion défini. À votre prochaine visite, vous entrerez avec votre numéro " +
+            "client et ce code — puis votre application d'authentification, comme aujourd'hui."
+          : "Code de connexion modifié.",
+      });
+    }
+  );
+
   app.post("/api/auth/admin/login", async (request, reply) => {
     const parsed = loginSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
@@ -1156,8 +1999,29 @@ export async function authRoutes(app: FastifyInstance) {
       where: { email: { equals: email, mode: "insensitive" } },
     });
     if (!admin || !(await verifyPassword(password, admin.passwordHash))) {
+      /**
+       * Compté sur l'email SAISI, existant ou non : le comptage lui-même ne dit
+       * donc rien de l'existence du compte. La trace et l'alerte, elles, ne
+       * partent que si le compte existe — sinon un inconnu qui tape n'importe
+       * quelle adresse remplirait le journal d'audit et le canal Telegram.
+       */
+      const plafondAtteint = compterEchecAdmin(email);
+      if (plafondAtteint && admin) {
+        await journaliser(app, admin.id, "ADMIN_LOGIN_BLOQUE", { ip: request.ip }, "AdminUser");
+        notifierTelegram("securite", "Forçage de la connexion au back-office", [
+          { label: "Compte visé", valeur: admin.email },
+          { label: "Adresse IP", valeur: request.ip },
+          { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+          `${MAX_ECHECS_ADMIN} mots de passe erronés en quinze minutes sur ce compte d'administration, ` +
+            "toutes adresses confondues. La connexion est suspendue le temps de la fenêtre. " +
+            "Si vous n'êtes pas à l'origine de ces essais, changez ce mot de passe.",
+        ]);
+      }
       return reply.code(401).send({ error: "Email ou mot de passe incorrect" });
     }
+
+    // Mot de passe correct : l'ardoise de cet email repart de zéro.
+    effacerEchecsAdmin(email);
 
     const token = signToken({ sub: admin.id, role: "ADMIN", adminRole: admin.role });
     notifierTelegram("connexion_admin", "Connexion au back-office", [

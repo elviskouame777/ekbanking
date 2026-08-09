@@ -289,6 +289,10 @@
           <div>
             <label for="beneficiaryId">Bénéficiaire</label>
             <select id="beneficiaryId" required></select>
+            <!-- Le canal (SEPA, SWIFT, norme locale) est DÉDUIT DU PAYS par le
+                 serveur au moment où le bénéficiaire est enregistré. Cette page
+                 ne le calcule pas : elle l'affiche. -->
+            <p class="hint" id="canal-info" data-aide="non">Type de virement : —</p>
             <p class="hint" id="beneficiary-hint" data-aide="non">
               <a href="beneficiaries.html">Gérer mon carnet de bénéficiaires</a>
             </p>
@@ -399,6 +403,7 @@
     var liveFlag = document.getElementById("live-flag");
     var balanceHint = document.getElementById("balance-hint");
     var beneficiaryHint = document.getElementById("beneficiary-hint");
+    var canalInfo = document.getElementById("canal-info");
     var submitBtn = formEl.querySelector('button[type="submit"]');
 
     var state = {
@@ -492,6 +497,30 @@
       return (typeof full === "string" && full.trim()) ? full.trim() : "EKBANKING";
     }
 
+    /* Colonne « Type » de l'historique : le canal figé sur l'ordre, en un mot.
+       « Externe » reste le repli des virements d'avant le virement par pays. */
+    var TYPE_COURT = {
+      SEPA: "SEPA",
+      SWIFT: "SWIFT",
+      LOCAL_CA: "Canada",
+      LOCAL_US: "États-Unis"
+    };
+
+    function typeLabel(t) {
+      if (t.kind === "INTERNAL") return "Interne";
+      return TYPE_COURT[t.beneficiaryChannel] || "Externe";
+    }
+
+    /* Canal et pays en une phrase. Le pays n'est répété que lorsqu'il n'est pas
+       DÉJÀ dans le nom du canal : « Virement États-Unis (norme locale) — États-Unis »
+       dirait deux fois la même chose. */
+    function canalEtPays(canal, canalLibelle, paysNom) {
+      var texte = canalLibelle || "Virement externe";
+      var canalLocal = canal && canal.indexOf("LOCAL_") === 0;
+      if (paysNom && !canalLocal) texte += " — " + paysNom;
+      return texte;
+    }
+
     function destinationOf(t) {
       if (t.beneficiaryName) return t.beneficiaryName;
       if (t.beneficiaryIban) return t.beneficiaryIban;
@@ -566,12 +595,52 @@
     }
 
     function beneficiaryOptionLabel(b) {
+      /* `coordonnees` est le résumé composé par le serveur (IBAN, ou transit +
+         institution + compte, ou routing + compte selon le pays). On retombe sur
+         l'IBAN puis le nom de banque pour un bénéficiaire d'avant le pays. */
+      var coord = b.coordonnees || b.iban || b.bankName || "";
       var suffix = b.kind === "INTERNAL"
         ? (b.accountNumber ? " · " + b.accountNumber : "")
-        : (b.iban ? " · " + b.iban : (b.bankName ? " · " + b.bankName : ""));
+        : (coord ? " · " + coord : "");
+      if (b.kind !== "INTERNAL" && b.paysNom) suffix += " · " + b.paysNom;
       if (b.status === "BLOCKED") return b.label + suffix + " — bloqué par la banque";
       if (!b.utilisable) return b.label + suffix + " — disponible dans " + humanDelay(b.disponibleDans);
       return b.label + suffix;
+    }
+
+    /** Le bénéficiaire actuellement choisi dans le sélecteur, ou null. */
+    function selectedBeneficiary() {
+      var id = beneficiarySelect.value;
+      for (var i = 0; i < state.beneficiaries.length; i++) {
+        if (state.beneficiaries[i].id === id) return state.beneficiaries[i];
+      }
+      return null;
+    }
+
+    /**
+     * Affiche le canal DÉDUIT du pays du bénéficiaire choisi.
+     * Aucune déduction n'est faite ici : le serveur a tranché à l'enregistrement,
+     * cette ligne ne fait que le rendre visible avant l'envoi de l'ordre.
+     */
+    function refreshCanalInfo() {
+      canalInfo.textContent = "";
+      var b = selectedBeneficiary();
+      if (!b) {
+        canalInfo.appendChild(document.createTextNode("Type de virement : —"));
+        return;
+      }
+      if (b.kind === "INTERNAL") {
+        canalInfo.appendChild(document.createTextNode(
+          "Virement interne, de compte à compte chez " + brandName() + "."
+        ));
+        return;
+      }
+      canalInfo.appendChild(document.createTextNode("Type de virement : "));
+      canalInfo.appendChild(el("strong", null, canalEtPays(b.canal, b.canalLibelle, b.paysNom)));
+      canalInfo.appendChild(document.createTextNode("."));
+      if (b.coordonnees) {
+        canalInfo.appendChild(document.createTextNode(" Coordonnées : " + b.coordonnees + "."));
+      }
     }
 
     function renderBeneficiaryHint() {
@@ -642,6 +711,7 @@
       }
 
       renderBeneficiaryHint();
+      refreshCanalInfo();
       refreshSubmitState();
     }
 
@@ -987,7 +1057,14 @@
 
       var meta = el("p", "tr-meta");
       meta.appendChild(el("span", null, "Demandé le " + formatDate(t.requestedAt)));
-      meta.appendChild(el("span", null, t.kind === "INTERNAL" ? "Virement interne" : "Virement externe"));
+      /* Canal figé sur l'ordre à sa création : il ne bouge plus, même si le
+         bénéficiaire est modifié ou supprimé du carnet ensuite. */
+      meta.appendChild(el("span", null, t.kind === "INTERNAL"
+        ? "Virement interne"
+        : canalEtPays(t.beneficiaryChannel, t.beneficiaryCanalLibelle, t.beneficiaryPaysNom)));
+      if (t.kind !== "INTERNAL" && t.beneficiaryCoordonnees) {
+        meta.appendChild(el("span", null, t.beneficiaryCoordonnees));
+      }
       if (t.note) meta.appendChild(el("span", null, "Motif : " + t.note));
       card.appendChild(meta);
 
@@ -1116,7 +1193,7 @@
         var row = document.createElement("tr");
         row.appendChild(el("td", null, formatDate(t.requestedAt)));
         row.appendChild(el("td", null, sender ? "Émis" : "Reçu"));
-        row.appendChild(el("td", null, t.kind === "INTERNAL" ? "Interne" : "Externe"));
+        row.appendChild(el("td", null, typeLabel(t)));
         row.appendChild(el("td", null, sender ? destinationOf(t) : "Vers mon compte"));
         row.appendChild(el("td", "num", money(t.amount, t.currency)));
         row.appendChild(el("td", "num", progressOf(t) + " %"));
@@ -1393,6 +1470,10 @@
       refreshBalanceHint();
       showMsg(msgEl, "", "info");
     });
+
+    /* Changer de bénéficiaire change le canal : le client doit le voir AVANT
+       d'envoyer son ordre, pas le découvrir sur l'avis. */
+    beneficiarySelect.addEventListener("change", refreshCanalInfo);
 
     formEl.addEventListener("submit", async function (e) {
       e.preventDefault();

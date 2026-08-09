@@ -114,6 +114,10 @@ export async function clientRoutes(app: FastifyInstance) {
         status: true,
         // Gamme : pilote la COULEUR du visuel de la carte, rien d'autre.
         tier: true,
+        // Format : VIRTUAL | PHYSICAL. Contrairement à la gamme, il porte une
+        // information réelle pour le titulaire — c'est le seul endroit où la
+        // banque lui dit s'il détient un objet ou un numéro.
+        format: true,
         requestedAt: true,
         decidedAt: true,
         decisionNote: true,

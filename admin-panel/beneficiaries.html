@@ -105,17 +105,45 @@
       return td;
     }
 
+    /**
+     * Coordonnées du bénéficiaire, telles qu'un conseiller doit les lire pour
+     * exécuter l'ordre : IBAN en zone SEPA, transit + institution + compte au
+     * Canada, routing ABA + compte aux États-Unis.
+     *
+     * Un bénéficiaire enregistré AVANT le virement par pays n'a ni pays ni
+     * coordonnées locales : la cellule retombe alors sur son IBAN, exactement
+     * comme avant. Rien n'est réécrit en base pour l'affichage.
+     */
     function coordCell(b) {
       const td = make("td", { class: "coord-cell" });
       if (b.kind === "INTERNAL") {
         td.appendChild(make("code", { text: b.accountNumber || "—" }));
         td.appendChild(make("div", { class: "hint", style: "margin-top:2px;", text: "Compte EKBANKING" }));
-      } else {
-        td.appendChild(make("code", { text: b.iban || "—" }));
+        return td;
+      }
+
+      // `coordonnees` est le résumé composé par le serveur pour ce canal.
+      td.appendChild(make("code", { text: b.coordonnees || b.iban || "—" }));
+
+      const detail = [];
+      if (b.canalLibelle) detail.push(b.canalLibelle);
+      if (b.paysNom) detail.push(b.paysNom);
+      if (b.bankName) detail.push(b.bankName);
+      td.appendChild(make("div", {
+        class: "hint",
+        style: "margin-top:2px;",
+        text: detail.length ? detail.join(" · ") : "Banque externe",
+      }));
+
+      /* Le transit canadien ne porte AUCUNE clé de contrôle : le conseiller doit
+         savoir que sa validité n'a pas pu être vérifiée, contrairement à un IBAN
+         ou à un routing ABA. Le taire laisserait croire à un contrôle qui
+         n'existe pas. */
+      if (b.channel === "LOCAL_CA") {
         td.appendChild(make("div", {
           class: "hint",
           style: "margin-top:2px;",
-          text: b.bankName ? "Banque externe · " + b.bankName : "Banque externe",
+          text: "Transit non vérifiable (aucune clé de contrôle) : à relire avec le client.",
         }));
       }
       return td;

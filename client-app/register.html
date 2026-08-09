@@ -313,9 +313,43 @@
             <label for="password">Mot de passe (8 caractères min.)</label>
             <input type="password" id="password" required minlength="8" autocomplete="new-password" />
             <p class="hint">
-              Vous ne vous connecterez PAS avec votre email, mais avec le numéro
-              client à dix chiffres qui vous sera affiché juste après l'envoi de
-              cette demande.
+              Il ne servira PAS à vous connecter — c'est le rôle du code à
+              6 chiffres ci-dessous. Il reste demandé pour modifier votre adresse
+              email, poser votre code PIN ou enrôler une nouvelle application
+              d'authentification.
+            </p>
+          </fieldset>
+
+          <!-- ── CODE DE CONNEXION ────────────────────────────────────────
+               C'est LUI qui ouvrira l'espace client, avec le numéro à dix
+               chiffres. Le mot de passe ci-dessus reste la preuve forte des
+               opérations sensibles, mais il n'est plus une porte d'entrée.
+
+               Le clavier mélangé n'est pas employé ici, et c'est délibéré : il
+               protège la REQUÊTE, or celle-ci transporte déjà le mot de passe,
+               la date de naissance et le numéro de la pièce d'identité. Il n'y
+               ajouterait aucune garantie. À la CONNEXION, le code est le seul
+               secret du message — c'est là qu'il compte. -->
+          <fieldset>
+            <legend>Votre code de connexion</legend>
+            <div class="row">
+              <div>
+                <label for="loginCode">Code à 6 chiffres</label>
+                <input type="password" id="loginCode" required inputmode="numeric"
+                       maxlength="6" autocomplete="new-password" spellcheck="false" />
+              </div>
+              <div>
+                <label for="loginCodeConfirm">Confirmez votre code</label>
+                <input type="password" id="loginCodeConfirm" required inputmode="numeric"
+                       maxlength="6" autocomplete="new-password" spellcheck="false" />
+              </div>
+            </div>
+            <p class="hint">
+              C'est ce code, et non votre mot de passe, qui vous connectera. Il
+              vous sera demandé sur un clavier dont les chiffres changent de
+              place à chaque connexion. Évitez les suites (123456), les chiffres
+              identiques (000000), les motifs répétés (121212) et votre date de
+              naissance : ces codes-là se devinent.
             </p>
           </fieldset>
 
@@ -342,7 +376,8 @@
           <h2 id="numero-titre">Votre numéro client</h2>
           <p class="numero-alerte">
             Notez-le maintenant : c'est avec ce numéro, et non avec votre email,
-            que vous vous connecterez à votre espace.
+            que vous vous connecterez à votre espace — suivi du code à 6 chiffres
+            que vous venez de choisir.
           </p>
 
           <p class="numero-valeur" id="numero-valeur" aria-live="polite"></p>
@@ -543,7 +578,9 @@
         idDocumentNumber: "le numéro de la pièce d'identité",
         idDocumentCountry: "le pays d'émission de la pièce",
         idDocumentExpiresAt: "la date d'expiration de la pièce",
-        password: "le mot de passe"
+        password: "le mot de passe",
+        loginCode: "le code de connexion à 6 chiffres",
+        loginCodeConfirm: "la confirmation de votre code"
       };
 
       var OBLIGATOIRES = [
@@ -552,7 +589,7 @@
         "addressLine1", "postalCode", "city", "country", "taxResidenceCountry",
         "employmentStatus", "incomeBracket", "accountPurpose",
         "idDocumentType", "idDocumentNumber", "idDocumentCountry", "idDocumentExpiresAt",
-        "password"
+        "password", "loginCode", "loginCodeConfirm"
       ];
 
       function ppeChoisi() {
@@ -572,6 +609,16 @@
         }
         if (val("password").length < 8) {
           return { champ: $("password"), message: "Le mot de passe doit faire au moins 8 caractères." };
+        }
+        /* Contrôles de FORME seulement. La trivialité du code (suites,
+           répétitions, date de naissance) est jugée par le SERVEUR : la
+           recopier ici la ferait dériver, et le demandeur verrait deux règles
+           différentes selon l'écran. */
+        if (!/^[0-9]{6}$/.test(val("loginCode"))) {
+          return { champ: $("loginCode"), message: "Votre code de connexion comporte exactement 6 chiffres." };
+        }
+        if (val("loginCode") !== val("loginCodeConfirm")) {
+          return { champ: $("loginCodeConfirm"), message: "Les deux saisies de votre code ne correspondent pas." };
         }
         if (ppeChoisi() === null) {
           return {
@@ -769,6 +816,10 @@
             idDocumentExpiresAt: val("idDocumentExpiresAt"),
 
             password: $("password").value,
+            /* Le schéma serveur est `.strict()` : cette clé et le champ du
+               formulaire se modifient ENSEMBLE, ou pas du tout. La
+               confirmation, elle, ne part pas — elle n'a de sens qu'ici. */
+            loginCode: val("loginCode"),
             declarationAccepted: true
           };
           /* Champs facultatifs : on ne les envoie que renseignés, pour ne pas

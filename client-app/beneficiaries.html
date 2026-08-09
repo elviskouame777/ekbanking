@@ -226,17 +226,84 @@
         </div>
 
         <div id="external-fields" style="display:none;">
-          <div class="row">
-            <div>
-              <label for="beneficiaryIban">IBAN</label>
-              <input type="text" id="beneficiaryIban" maxlength="40" autocomplete="off" placeholder="FR76 3000 1007 9412 3456 7890 185" />
+          <!-- Le PAYS commande tout : c'est lui qui décide du canal (SEPA,
+               SWIFT international, ou norme locale) et donc des champs
+               demandés. La liste vient du serveur : la page n'en garde
+               aucune copie, deux listes finiraient par diverger. -->
+          <label for="beneficiaryCountry">Pays du bénéficiaire</label>
+          <select id="beneficiaryCountry">
+            <option value="">Chargement des pays…</option>
+          </select>
+          <p class="hint" id="canal-hint" data-aide="non">
+            Choisissez le pays : le type de virement et les coordonnées à fournir en découlent.
+          </p>
+
+          <!-- Blocs de coordonnées : un seul est visible à la fois, l'affichage
+               est piloté EN LIGNE par le script (comme #internal-fields). -->
+          <div id="fields-iban" style="display:none;">
+            <div class="row">
+              <div>
+                <label for="beneficiaryIban">IBAN</label>
+                <input type="text" id="beneficiaryIban" maxlength="40" autocomplete="off" placeholder="FR76 3000 1007 9412 3456 7890 185" />
+              </div>
+              <div>
+                <label for="beneficiaryBic">BIC / code SWIFT <span id="bic-optionnel">(facultatif)</span></label>
+                <input type="text" id="beneficiaryBic" maxlength="14" autocomplete="off" placeholder="BNPAFRPPXXX" />
+              </div>
             </div>
-            <div>
-              <label for="bankName">Nom de la banque</label>
-              <input type="text" id="bankName" maxlength="120" autocomplete="off" />
-            </div>
+            <p class="hint" id="iban-hint" data-aide="non">
+              La clé de contrôle de l'IBAN est vérifiée avant l'enregistrement : une faute de frappe est refusée.
+            </p>
           </div>
-          <p class="hint">Renseignez l'IBAN ; à défaut, indiquez au moins le nom de la banque.</p>
+
+          <div id="fields-swift-compte" style="display:none;">
+            <label for="swiftAccountNumber">Numéro de compte du bénéficiaire</label>
+            <input type="text" id="swiftAccountNumber" maxlength="40" autocomplete="off" />
+            <p class="hint" data-aide="non">
+              À remplir seulement si le pays du bénéficiaire n'utilise pas l'IBAN. Sinon, laissez ce champ vide et renseignez l'IBAN ci-dessus.
+            </p>
+          </div>
+
+          <div id="fields-ca" style="display:none;">
+            <div class="row">
+              <div>
+                <label for="transitNumber">Numéro de transit (5 chiffres)</label>
+                <input type="text" id="transitNumber" maxlength="7" inputmode="numeric" autocomplete="off" placeholder="12345" />
+              </div>
+              <div>
+                <label for="institutionNumber">Numéro d'institution (3 chiffres)</label>
+                <input type="text" id="institutionNumber" maxlength="5" inputmode="numeric" autocomplete="off" placeholder="003" />
+              </div>
+            </div>
+            <label for="caAccountNumber">Numéro de compte</label>
+            <input type="text" id="caAccountNumber" maxlength="40" autocomplete="off" />
+            <p class="form-note" data-aide="non">
+              <strong>Le numéro de transit ne peut pas être vérifié.</strong>
+              Contrairement à l'IBAN et au routing number américain, il ne porte
+              aucune clé de contrôle : nous vérifions qu'il compte bien cinq
+              chiffres, rien de plus. Une faute de frappe qui reste à cinq
+              chiffres passera inaperçue — relisez-le sur le document de la banque.
+            </p>
+          </div>
+
+          <div id="fields-us" style="display:none;">
+            <div class="row">
+              <div>
+                <label for="routingNumber">Routing number ABA (9 chiffres)</label>
+                <input type="text" id="routingNumber" maxlength="11" inputmode="numeric" autocomplete="off" placeholder="021000021" />
+              </div>
+              <div>
+                <label for="usAccountNumber">Numéro de compte</label>
+                <input type="text" id="usAccountNumber" maxlength="40" autocomplete="off" />
+              </div>
+            </div>
+            <p class="hint" data-aide="non">
+              Le routing number porte une clé de contrôle : une faute de frappe est refusée avant l'envoi.
+            </p>
+          </div>
+
+          <label for="bankName">Nom de la banque <span class="hint" style="display:inline;">(facultatif)</span></label>
+          <input type="text" id="bankName" maxlength="120" autocomplete="off" />
         </div>
 
         <p class="form-note">
@@ -314,6 +381,147 @@
       document.getElementById("internal-fields").style.display = isInternal ? "block" : "none";
       document.getElementById("external-fields").style.display = isInternal ? "none" : "block";
     });
+
+    /* ==================================================================
+       VIREMENT PAR PAYS
+       ------------------------------------------------------------------
+       Le pays choisi détermine le CANAL (SEPA, SWIFT international, norme
+       locale canadienne ou américaine), et le canal détermine les champs
+       affichés. La table des pays vient du serveur : la page n'en garde
+       aucune copie en dur, sinon les deux listes divergeraient et le
+       navigateur finirait par proposer un pays que le serveur refuse.
+       Le serveur revalide TOUT de toute façon : ce qui suit ne fait
+       qu'éviter un aller-retour au client.
+       ================================================================== */
+
+    var countrySelect = document.getElementById("beneficiaryCountry");
+    var canalHint = document.getElementById("canal-hint");
+    var blocIban = document.getElementById("fields-iban");
+    var blocSwiftCompte = document.getElementById("fields-swift-compte");
+    var blocCanada = document.getElementById("fields-ca");
+    var blocUsa = document.getElementById("fields-us");
+    var bicOptionnel = document.getElementById("bic-optionnel");
+
+    /* Canal de chaque pays, tel que le serveur l'a annoncé. Vide tant que la
+       table n'est pas chargée : appliquerCanal() ne montre alors aucun bloc. */
+    var canalParPays = {};
+    var descriptionCanal = {};
+    /* Vrai si la table des pays n'a pas pu être chargée. On retombe alors sur
+       la saisie d'héritage (IBAN ou nom de banque), que le serveur accepte
+       toujours : une panne de cette table ne doit pas empêcher d'enregistrer
+       un bénéficiaire. */
+    var paysIndisponibles = false;
+
+    /* Libellés de repli : le serveur envoie les siens avec la table des pays et
+       ils écrasent ceux-ci. Ils ne servent que si la réponse est incomplète. */
+    var LIBELLE_CANAL = {
+      SEPA: "Virement SEPA",
+      SWIFT: "Virement SWIFT international",
+      LOCAL_CA: "Virement Canada (norme locale)",
+      LOCAL_US: "Virement États-Unis (norme locale)"
+    };
+
+    function canalCourant() {
+      if (paysIndisponibles) return "HERITAGE";
+      return canalParPays[countrySelect.value] || "";
+    }
+
+    /** Montre les seuls champs du canal retenu. Aucun display en CSS : tout est
+        piloté ici, comme #internal-fields / #external-fields. */
+    function appliquerCanal() {
+      var canal = canalCourant();
+      blocIban.style.display = (canal === "SEPA" || canal === "SWIFT" || canal === "HERITAGE") ? "block" : "none";
+      blocSwiftCompte.style.display = canal === "SWIFT" ? "block" : "none";
+      blocCanada.style.display = canal === "LOCAL_CA" ? "block" : "none";
+      blocUsa.style.display = canal === "LOCAL_US" ? "block" : "none";
+      bicOptionnel.textContent = canal === "SWIFT" ? "(obligatoire)" : "(facultatif)";
+
+      canalHint.textContent = "";
+      if (paysIndisponibles) {
+        canalHint.textContent =
+          "La liste des pays n'a pas pu être chargée. Vous pouvez tout de même enregistrer un bénéficiaire par son IBAN ou, à défaut, le nom de sa banque.";
+        return;
+      }
+      if (!canal) {
+        canalHint.textContent =
+          "Choisissez le pays : le type de virement et les coordonnées à fournir en découlent.";
+        return;
+      }
+      var option = countrySelect.options[countrySelect.selectedIndex];
+      var nomPays = option ? option.textContent : countrySelect.value;
+      canalHint.appendChild(el("strong", null, (LIBELLE_CANAL[canal] || canal) + " — " + nomPays + ". "));
+      canalHint.appendChild(document.createTextNode(descriptionCanal[canal] || ""));
+    }
+
+    countrySelect.addEventListener("change", appliquerCanal);
+
+    /** Groupe les pays par canal : SEPA, normes locales, puis international. */
+    function remplirPays(pays) {
+      countrySelect.textContent = "";
+      var vide = el("option", null, "— Choisissez un pays —");
+      vide.value = "";
+      countrySelect.appendChild(vide);
+
+      var groupes = [
+        { titre: "Zone SEPA", canaux: ["SEPA"] },
+        { titre: "Amérique du Nord (norme locale)", canaux: ["LOCAL_CA", "LOCAL_US"] },
+        { titre: "International (SWIFT)", canaux: ["SWIFT"] }
+      ];
+      for (var g = 0; g < groupes.length; g++) {
+        var groupe = document.createElement("optgroup");
+        groupe.label = groupes[g].titre;
+        var compte = 0;
+        for (var i = 0; i < pays.length; i++) {
+          if (groupes[g].canaux.indexOf(pays[i].canal) === -1) continue;
+          var opt = el("option", null, pays[i].nom); // textContent, jamais innerHTML
+          opt.value = pays[i].code;
+          groupe.appendChild(opt);
+          compte++;
+        }
+        if (compte) countrySelect.appendChild(groupe);
+      }
+    }
+
+    async function loadPays() {
+      var data;
+      try {
+        data = await api("/api/client/transfer-countries");
+      } catch (err) {
+        paysIndisponibles = true;
+        countrySelect.textContent = "";
+        var seul = el("option", null, "Liste des pays indisponible");
+        seul.value = "";
+        countrySelect.appendChild(seul);
+        countrySelect.disabled = true;
+        appliquerCanal();
+        return;
+      }
+      var pays = (data && Array.isArray(data.pays)) ? data.pays : [];
+      var canaux = (data && Array.isArray(data.canaux)) ? data.canaux : [];
+      canalParPays = {};
+      for (var i = 0; i < pays.length; i++) canalParPays[pays[i].code] = pays[i].canal;
+      descriptionCanal = {};
+      for (var j = 0; j < canaux.length; j++) {
+        descriptionCanal[canaux[j].code] = canaux[j].description;
+        if (canaux[j].libelle) LIBELLE_CANAL[canaux[j].code] = canaux[j].libelle;
+      }
+      remplirPays(pays);
+      appliquerCanal();
+    }
+
+    /* Clé de contrôle du routing number ABA : somme pondérée 3-7-1, modulo 10.
+       C'est la MÊME règle que côté serveur (lib/coordonneesBancaires.ts), qui
+       reste seul juge — ce contrôle-ci ne sert qu'à répondre tout de suite,
+       sans aller-retour, à une faute de frappe. */
+    function routingAbaValide(valeur) {
+      var n = String(valeur || "").replace(/[^0-9]/g, "");
+      if (!/^[0-9]{9}$/.test(n)) return false;
+      var somme =
+        3 * (+n[0] + +n[3] + +n[6]) +
+        7 * (+n[1] + +n[4] + +n[7]) +
+        1 * (+n[2] + +n[5] + +n[8]);
+      return somme % 10 === 0;
+    }
 
     /* ------------------------------------------------------------------
        Utilitaires de rendu — tout passe par textContent, jamais innerHTML.
@@ -456,7 +664,17 @@
       if (item.kind === "INTERNAL") {
         lines.appendChild(renderLine("Compte", item.accountNumber || "—"));
       } else {
+        /* Le pays et le canal viennent du serveur. Pour un bénéficiaire
+           enregistré AVANT le virement par pays, `paysNom` est vide et `canal`
+           est déduit de l'IBAN : la fiche reste lisible, rien n'est réécrit. */
+        if (item.paysNom) lines.appendChild(renderLine("Pays", item.paysNom, true));
+        if (item.canalLibelle) lines.appendChild(renderLine("Virement", item.canalLibelle, true));
         if (item.iban) lines.appendChild(renderLine("IBAN", item.iban));
+        if (item.bic) lines.appendChild(renderLine("BIC", item.bic));
+        if (item.transitNumber) lines.appendChild(renderLine("Transit", item.transitNumber));
+        if (item.institutionNumber) lines.appendChild(renderLine("Institution", item.institutionNumber));
+        if (item.routingNumber) lines.appendChild(renderLine("Routing", item.routingNumber));
+        if (item.foreignAccountNumber) lines.appendChild(renderLine("Compte", item.foreignAccountNumber));
         if (item.bankName) lines.appendChild(renderLine("Banque", item.bankName, true));
       }
       card.appendChild(lines);
@@ -539,6 +757,8 @@
       var accountNumber = document.getElementById("toAccountNumber").value.trim();
       var iban = document.getElementById("beneficiaryIban").value.trim();
       var bankName = document.getElementById("bankName").value.trim();
+      var bic = document.getElementById("beneficiaryBic").value.trim();
+      var canal = canalCourant();
 
       if (!label) {
         showMsg(msgEl, "Indiquez le nom du bénéficiaire.", "error");
@@ -550,7 +770,12 @@
         document.getElementById("toAccountNumber").focus();
         return;
       }
-      if (kind === "EXTERNAL" && !iban && !bankName) {
+      if (kind === "EXTERNAL" && !canal) {
+        showMsg(msgEl, "Choisissez d'abord le pays du bénéficiaire.", "error");
+        countrySelect.focus();
+        return;
+      }
+      if (kind === "EXTERNAL" && canal === "HERITAGE" && !iban && !bankName) {
         showMsg(msgEl, "Indiquez l'IBAN du bénéficiaire ou, à défaut, le nom de sa banque.", "error");
         document.getElementById("beneficiaryIban").focus();
         return;
@@ -559,9 +784,83 @@
       var body = { label: label, kind: kind };
       if (kind === "INTERNAL") {
         body.accountNumber = accountNumber;
-      } else {
+      } else if (canal === "HERITAGE") {
+        /* Table des pays indisponible : on envoie la saisie d'héritage, que le
+           serveur accepte toujours (aucun client ne se retrouve bloqué). */
         if (iban) body.iban = iban;
         if (bankName) body.bankName = bankName;
+      } else {
+        body.country = countrySelect.value;
+        if (bankName) body.bankName = bankName;
+
+        if (canal === "LOCAL_US") {
+          var routing = document.getElementById("routingNumber").value.trim();
+          var compteUs = document.getElementById("usAccountNumber").value.trim();
+          if (!routingAbaValide(routing)) {
+            showMsg(
+              msgEl,
+              /^[0-9\s-]*$/.test(routing) && routing.replace(/[^0-9]/g, "").length === 9
+                ? "Routing number refusé : sa clé de contrôle est fausse. Il y a une faute de frappe — relisez les neuf chiffres."
+                : "Le routing number ABA compte exactement 9 chiffres.",
+              "error"
+            );
+            document.getElementById("routingNumber").focus();
+            return;
+          }
+          if (!compteUs) {
+            showMsg(msgEl, "Indiquez le numéro de compte du bénéficiaire.", "error");
+            document.getElementById("usAccountNumber").focus();
+            return;
+          }
+          body.routingNumber = routing;
+          body.foreignAccountNumber = compteUs;
+        } else if (canal === "LOCAL_CA") {
+          var transit = document.getElementById("transitNumber").value.trim();
+          var institution = document.getElementById("institutionNumber").value.trim();
+          var compteCa = document.getElementById("caAccountNumber").value.trim();
+          if (!/^[0-9]{5}$/.test(transit.replace(/[^0-9]/g, ""))) {
+            showMsg(msgEl, "Le numéro de transit canadien compte exactement 5 chiffres.", "error");
+            document.getElementById("transitNumber").focus();
+            return;
+          }
+          if (!/^[0-9]{3}$/.test(institution.replace(/[^0-9]/g, ""))) {
+            showMsg(msgEl, "Le numéro d'institution canadien compte exactement 3 chiffres.", "error");
+            document.getElementById("institutionNumber").focus();
+            return;
+          }
+          if (!compteCa) {
+            showMsg(msgEl, "Indiquez le numéro de compte du bénéficiaire.", "error");
+            document.getElementById("caAccountNumber").focus();
+            return;
+          }
+          body.transitNumber = transit;
+          body.institutionNumber = institution;
+          body.foreignAccountNumber = compteCa;
+        } else if (canal === "SEPA") {
+          if (!iban) {
+            showMsg(msgEl, "L'IBAN est obligatoire pour un virement SEPA.", "error");
+            document.getElementById("beneficiaryIban").focus();
+            return;
+          }
+          body.iban = iban;
+          if (bic) body.bic = bic;
+        } else {
+          // SWIFT international : le BIC achemine l'ordre, il est indispensable.
+          if (!bic) {
+            showMsg(msgEl, "Le BIC (code SWIFT) de la banque du bénéficiaire est obligatoire pour un virement international.", "error");
+            document.getElementById("beneficiaryBic").focus();
+            return;
+          }
+          var compteSwift = document.getElementById("swiftAccountNumber").value.trim();
+          if (!iban && !compteSwift) {
+            showMsg(msgEl, "Indiquez l'IBAN du bénéficiaire ou, si son pays n'utilise pas l'IBAN, son numéro de compte.", "error");
+            document.getElementById("beneficiaryIban").focus();
+            return;
+          }
+          body.bic = bic;
+          if (iban) body.iban = iban;
+          else body.foreignAccountNumber = compteSwift;
+        }
       }
 
       var button = formEl.querySelector('button[type="submit"]');
@@ -576,6 +875,9 @@
         );
         formEl.reset();
         kindSelect.dispatchEvent(new Event("change"));
+        /* reset() remet le sélecteur de pays sur « — Choisissez un pays — » :
+           les blocs de coordonnées doivent se replier avec lui. */
+        appliquerCanal();
         await loadBeneficiaries();
       } catch (err) {
         showMsg(msgEl, cleanError(err), "error");
@@ -595,6 +897,7 @@
     });
     window.addEventListener("pagehide", stopCountdown);
 
+    loadPays().catch(function () {});
     loadBeneficiaries().catch(function () {});
   </script>
   <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en

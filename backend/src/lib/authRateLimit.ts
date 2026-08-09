@@ -99,7 +99,69 @@ interface Regle {
    * ne pas punir plusieurs personnes légitimes partageant une sortie internet.
    */
   facteurIp: number;
+  /**
+   * PLAFOND PAR COMPTE, INDÉPENDANT DE L'ADRESSE IP.
+   *
+   * Le manque structurel de ce plugin, tant qu'il n'existait pas : TOUTES ses
+   * clés anonymes préfixent par `ip:`. Un attaquant qui change de sortie
+   * internet à chaque essai — un carnet de proxys coûte quelques euros —
+   * retrouvait donc un seau vierge à chaque coup et pouvait marteler UN compte
+   * précis indéfiniment. C'est précisément pour cela que routes/auth.ts avait dû
+   * se fabriquer son propre compteur `echecsMotDePasse` hors du plugin.
+   *
+   * Avec ce drapeau, une règle anonyme gagne une TROISIÈME clé,
+   * `${nom}|id:${identifiant}` — sans IP, au plafond nominal. Le plafond par
+   * compte devient une propriété du plugin plutôt qu'une Map ad hoc dupliquée
+   * dans chaque route.
+   *
+   * ⚠️ Il ne remplace PAS le compteur de routes/auth.ts, et ne doit pas le faire
+   * disparaître : celui-là porte l'effet de bord utile (notification SECURITY au
+   * titulaire, trace d'audit, alerte Telegram) que ce plugin ne sait pas
+   * produire. Le plugin PLAFONNE, routes/auth.ts PRÉVIENT.
+   *
+   * Sans effet sur les règles de portée « utilisateur » : leur clé est déjà le
+   * porteur du jeton, donc déjà indépendante de l'IP.
+   */
+  cleParCompte?: boolean;
+  /**
+   * Plafond de la SEULE clé `id:` (le compte, sans l'adresse), quand il doit
+   * différer du plafond nominal. Sans effet si `cleParCompte` est absent.
+   *
+   * POURQUOI CE RÉGLAGE EXISTE. Un plafond par compte est, par construction, un
+   * levier de déni de service : quiconque connaît l'identifiant peut le remplir
+   * avec des secrets faux. Le produit a déjà accepté ce marché pour les clients
+   * (« connexion-client »), où le dégât se borne à un titulaire gêné un quart
+   * d'heure. Pour le BACK-OFFICE, le dégât n'est pas de même nature : c'est
+   * l'unique compte qui valide les virements de toute la banque. On garde donc
+   * le plafond — sans lui, un carnet de proxys donne un forçage sans limite —
+   * mais on l'écarte du seuil serré des clients, pour qu'il faille un trafic
+   * soutenu et visible, et non cinq requêtes, pour fermer le back-office.
+   */
+  maxParCompte?: number;
+  /**
+   * STATUTS RENDUS AU SEAU sur une règle « tout ».
+   *
+   * Une règle « tout » compte chaque requête, parce que chaque requête ABOUTIE
+   * consomme quelque chose (un compte créé, un courriel expédié, une disposition
+   * à retenir). Mais certaines réponses ne consomment RIEN et ne présentent AUCUN
+   * secret : les compter revient à laisser un tiers remplir le plafond d'un
+   * compte qu'il ne cherche même pas à ouvrir.
+   *
+   * Par défaut : `[400]` — un formulaire mal rempli ne coûte rien.
+   *
+   * ⚠️ CE N'EST PAS UNE PROPRIÉTÉ DU CODE 409, MAIS DE CHAQUE ROUTE. Le 409 dit
+   * « clavier à redemander » sur la connexion par code — donc rien de consommé,
+   * rien de présenté — mais il dit « cet email est déjà utilisé » sur
+   * l'inscription. Rembourser le 409 là-bas transformerait la règle
+   * « inscription » en oracle d'existence d'adresse à volume illimité : trois
+   * essais par heure ne s'appliqueraient plus qu'aux emails LIBRES. D'où une
+   * liste déclarée règle par règle, et non un « if (409) » global.
+   */
+  statutsRendus?: number[];
 }
+
+/** Statuts rendus au seau quand la règle n'en déclare pas : voir `statutsRendus`. */
+const STATUTS_RENDUS_PAR_DEFAUT = [400];
 
 const REGLES: Regle[] = [
   {
@@ -111,6 +173,93 @@ const REGLES: Regle[] = [
     portee: "anonyme",
     comptage: "echecs",
     facteurIp: 4,
+    // Cinq mots de passe erronés par quart d'heure sur UN numéro, toutes
+    // adresses confondues. Changer de proxy à chaque essai n'y change rien.
+    cleParCompte: true,
+  },
+  {
+    /**
+     * PRÉPARATION DU CLAVIER MÉLANGÉ (étape entre le numéro et le code).
+     *
+     * Sans règle, cet écran serait un générateur gratuit de dispositions : une
+     * requête, une entrée en mémoire, indéfiniment. La route ne touche PAS la
+     * base — elle rend une disposition pour tout numéro bien formé, existant ou
+     * non, en temps constant — elle n'est donc pas un oracle d'existence ; mais
+     * elle reste un levier d'épuisement mémoire, et c'est ce que ce plafond
+     * borne.
+     *
+     * `comptage: "tout"` : chaque appel ABOUTI consomme une ressource (une
+     * disposition à retenir deux minutes). Un succès ne doit donc pas rouvrir le
+     * quota. Un 400 (numéro mal formé) est rendu au seau — il ne coûte rien.
+     *
+     * PAS de `cleParCompte`, et c'est délibéré : quiconque connaît le numéro
+     * d'un client pourrait sinon lui fermer l'écran de saisie pendant quinze
+     * minutes en demandant dix claviers. Le vrai plafond par compte est sur la
+     * SOUMISSION du code, là où un secret est éprouvé.
+     */
+    nom: "clavier-connexion",
+    methode: "POST",
+    chemin: /^\/api\/auth\/client\/login\/keypad\/?$/,
+    max: 15,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "anonyme",
+    comptage: "tout",
+    facteurIp: 3,
+  },
+  {
+    /**
+     * SOUMISSION DU CODE À SIX CHIFFRES — la porte de connexion des clients.
+     *
+     * `comptage: "tout"` et NON « echecs », pour la raison exacte écrite plus
+     * bas à propos de « code-2fa » : un premier facteur RÉUSSI répond 200
+     * (twoFactorRequired), et une règle « echecs » remet le seau à zéro sur
+     * toute réponse < 400. La boucle « 1 code juste + N codes faux » repartirait
+     * intacte à chaque tour.
+     *
+     * `cleParCompte` : c'est ICI que se joue le garde-fou exigé. Six chiffres,
+     * c'est 10^6 possibilités — un espace qui se parcourt entièrement.
+     *
+     * CE QUE CE PLAFOND ACHÈTE, EN ORDRES DE GRANDEUR RÉELS — et il faut les
+     * lire avant de vouloir l'assouplir. Dix essais par quart d'heure et par
+     * NUMÉRO, toutes adresses confondues, font 40 essais par heure, 960 par
+     * jour. Sur 10^6 combinaisons : environ 2,9 ans pour un parcours complet,
+     * environ 1,4 an pour atteindre 50 % de chances. C'est long, ce n'est PAS
+     * « plusieurs siècles » — l'ancienne rédaction de ce commentaire se trompait
+     * de deux ordres de grandeur, et c'est exactement le genre de phrase sur
+     * laquelle on s'appuie pour relever un seuil.
+     *
+     * CE QUI REND L'ATTAQUE IMPRATICABLE N'EST DONC PAS LA DURÉE, C'EST LE
+     * BRUIT. Chaque fenêtre saturée fait partir une notification SECURITY au
+     * titulaire et une ligne CLIENT_LOGIN_CODE_BLOQUE au journal d'audit
+     * (routes/auth.ts) : 96 alertes par jour chez la victime. La détection est
+     * le second pilier, à égalité avec le plafond — qui abaisse l'un des deux
+     * doit savoir qu'il s'appuie sur l'autre.
+     *
+     * Pour viser réellement l'ordre du siècle il faudrait descendre à 3 essais
+     * par fenêtre, ou allonger la fenêtre après un premier blocage (fenêtre
+     * croissante). Ni l'un ni l'autre n'est fait ici : 3 essais gênerait le
+     * client légitime qui se trompe, et la fenêtre croissante demande un état
+     * qui survive au redémarrage.
+     *
+     * `statutsRendus` : le 409 de cette route signifie « clavier périmé, en
+     * voici un neuf ». Aucun secret n'y est présenté, aucune lecture en base
+     * n'a lieu, aucun bcrypt n'est payé — il sort AVANT tout cela. Le compter
+     * revenait à laisser quiconque connaît un numéro client fermer l'écran de
+     * son titulaire pendant quinze minutes avec dix requêtes creuses, depuis dix
+     * adresses : exactement la menace qui a fait écarter `cleParCompte` sur la
+     * règle « clavier-connexion » voisine, et exactement le contraire de ce que
+     * routes/auth.ts déclare pour son propre seau au même endroit.
+     */
+    nom: "code-connexion",
+    methode: "POST",
+    chemin: /^\/api\/auth\/client\/login\/code\/?$/,
+    max: 10,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "anonyme",
+    comptage: "tout",
+    facteurIp: 3,
+    cleParCompte: true,
+    statutsRendus: [400, 409],
   },
   {
     /**
@@ -232,6 +381,47 @@ const REGLES: Regle[] = [
     facteurIp: 1,
   },
   {
+    /**
+     * REMISE À ZÉRO ADMINISTRATIVE DU CODE DE CONNEXION. Même raisonnement que
+     * la règle ci-dessus : rien à deviner (l'appelant est administrateur), mais
+     * l'action retire une protection et rouvre la porte du mot de passe. Un
+     * jeton d'administrateur volé ne doit pas pouvoir la rejouer sur la
+     * clientèle entière en quelques secondes.
+     */
+    nom: "reinitialisation-code-admin",
+    methode: "POST",
+    chemin: /^\/api\/admin\/users\/[^/]+\/security\/login-code\/reset\/?$/,
+    max: 10,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
+  },
+  {
+    /**
+     * CONNEXION AU BACK-OFFICE — le compte qui valide les virements et lit les
+     * pièces d'identité.
+     *
+     * Il n'avait, lui, aucune clé par compte : ses seaux étaient tous préfixés
+     * par `ip:`, si bien que quarante mots de passe erronés depuis quarante
+     * adresses passaient sans rencontrer un seul 429 (mesuré). Le seul frein
+     * réel était le débit du hachage. La porte du client, elle, portait déjà un
+     * plafond par numéro DOUBLÉ d'un second facteur obligatoire : la porte la
+     * plus sensible du produit était devenue la moins gardée.
+     *
+     * `identifiantDuCorps` lit l'email de ce corps (il n'y a pas de numéro
+     * client ici), la clé `id:` se forme donc sans rien changer d'autre.
+     *
+     * `maxParCompte: 15` et non 5 : voir le commentaire de ce champ. Quinze
+     * essais par quart d'heure, c'est 1 440 par jour — négligeable devant un mot
+     * de passe alphanumérique, et sans commune mesure avec le forçage illimité
+     * d'avant — tout en demandant à qui voudrait fermer le back-office un
+     * trafic trois fois plus soutenu, donc trois fois plus visible.
+     *
+     * Comme partout, le plugin PLAFONNE et routes/auth.ts PRÉVIENT : le
+     * compteur par titulaire posé là-bas porte la trace d'audit et l'alerte
+     * Telegram, que ce plugin ne sait pas produire.
+     */
     nom: "connexion-admin",
     methode: "POST",
     chemin: /^\/api\/auth\/admin\/login\/?$/,
@@ -240,6 +430,8 @@ const REGLES: Regle[] = [
     portee: "anonyme",
     comptage: "echecs",
     facteurIp: 4,
+    cleParCompte: true,
+    maxParCompte: 15,
   },
   {
     // Inscription : rien à « deviner », mais chaque appel crée un compte et,
@@ -443,7 +635,19 @@ function clesDeLaRequete(regle: Regle, request: FastifyRequest): CleComptee[] {
 
   const cles: CleComptee[] = [{ cle: `${regle.nom}|ip:${ip}`, max: regle.max * regle.facteurIp }];
   const identifiant = identifiantDuCorps(request);
-  if (identifiant) cles.push({ cle: `${regle.nom}|ip+id:${ip}|${identifiant}`, max: regle.max });
+  if (identifiant) {
+    cles.push({ cle: `${regle.nom}|ip+id:${ip}|${identifiant}`, max: regle.max });
+    /**
+     * TROISIÈME CLÉ : le compte SEUL, sans l'adresse. C'est la seule des trois
+     * qui tienne face à un attaquant qui change de sortie internet à chaque
+     * essai — les deux autres lui rendent un seau vierge à chaque coup.
+     * Au plafond NOMINAL : c'est le nombre d'essais qu'un compte tolère, quel
+     * que soit le nombre de machines qui les présentent.
+     */
+    if (regle.cleParCompte) {
+      cles.push({ cle: `${regle.nom}|id:${identifiant}`, max: regle.maxParCompte ?? regle.max });
+    }
+  }
   return cles;
 }
 
@@ -580,13 +784,22 @@ export async function authRateLimitPlugin(app: FastifyInstance) {
 
     if (regle.comptage !== "echecs") {
       /**
-       * Même sur une règle « tout », un formulaire MAL REMPLI ne coûte rien : ni
-       * compte créé, ni courriel expédié. Le compter revenait à punir la faute de
-       * frappe — deux mots de passe trop courts, et le candidat ne pouvait plus
-       * ouvrir de compte pendant une heure entière, sans aucun recours.
-       * Un 400 est donc rendu au seau.
+       * Même sur une règle « tout », une réponse qui ne consomme RIEN et ne
+       * juge AUCUN secret est rendue au seau.
+       *
+       * Le 400 en fait toujours partie : un formulaire mal rempli ne crée pas de
+       * compte et n'expédie pas de courriel. Le compter revenait à punir la
+       * faute de frappe — deux mots de passe trop courts, et le candidat ne
+       * pouvait plus ouvrir de compte pendant une heure entière.
+       *
+       * Le reste est déclaré PAR RÈGLE (`statutsRendus`), parce qu'un même code
+       * HTTP ne dit pas la même chose d'une route à l'autre : le 409 de la
+       * connexion par code veut dire « clavier à redemander », celui de
+       * l'inscription veut dire « cet email existe » — le premier doit être
+       * rendu, le second surtout pas.
        */
-      if (reply.statusCode === 400) {
+      const rendus = regle.statutsRendus ?? STATUTS_RENDUS_PAR_DEFAUT;
+      if (rendus.includes(reply.statusCode)) {
         for (const cle of cles) {
           const seau = seaux.get(cle);
           if (seau) seau.compte = Math.max(0, seau.compte - 1);

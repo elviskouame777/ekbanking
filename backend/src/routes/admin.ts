@@ -16,7 +16,7 @@ import { logAdminAction } from "../lib/audit.js";
 import { encryptSecret, decryptSecret, groupPan } from "../lib/crypto.js";
 import { generateUniqueIban, isValidIban, normalizeIban, formatIban } from "../lib/iban.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
-import { notify } from "../lib/notifications.js";
+import { notify, notifyAccountOwner } from "../lib/notifications.js";
 import {
   notifierTelegram,
   nomAdmin,
@@ -121,11 +121,35 @@ const ledgerEditSchema = z
  */
 export const CARD_TIERS = ["STANDARD", "GOLD", "PREMIUM", "BLACK"] as const;
 
+/**
+ * FORMAT DE LA CARTE. Liste FERMÉE, exactement pour les mêmes raisons que
+ * CARD_TIERS ci-dessus : la valeur voyage jusqu'au navigateur du client où elle
+ * sert à composer un nom de classe CSS (`bank-card--physical`), et une chaîne
+ * libre y ouvrirait une injection de classe.
+ *
+ * MAIS, contrairement à la gamme, le format n'est PAS décoratif : il dit au
+ * titulaire ce qu'il tient — ou ne tient pas — en main. C'est pour cela qu'il
+ * est écrit EN TOUTES LETTRES dans l'espace client, et pas seulement suggéré
+ * par un visuel.
+ *
+ * Il ne change en revanche ni plafond, ni privilège, ni tarif, et ne touche
+ * aucun montant : basculer une carte de virtuelle à physique n'écrit rien au
+ * grand livre.
+ */
+export const CARD_FORMATS = ["VIRTUAL", "PHYSICAL"] as const;
+
+/** Intitulé du format tel qu'il est écrit au client dans un courrier. */
+export function libelleFormatCarte(format: string | null | undefined): string {
+  return format === "PHYSICAL" ? "physique" : "virtuelle";
+}
+
 const cardEditSchema = z
   .object({
     holderName: z.string().trim().min(2).max(60).optional(),
     /// Gamme (couleur) de la carte.
     tier: z.enum(CARD_TIERS).optional(),
+    /// Format : carte virtuelle (défaut) ou carte physique.
+    format: z.enum(CARD_FORMATS).optional(),
     /**
      * Date de la DEMANDE, réécrite à la main par l'administrateur pour
      * corriger un dossier saisi en retard. Bornée au passé : une carte
@@ -801,7 +825,9 @@ export async function adminRoutes(app: FastifyInstance) {
     // le modèle renvoie vers l'espace client pour les consulter. Non attendu.
     notifierParEmail("carte_activee", card.account.user.email, {
       prenom: card.account.user.firstName,
-      typeCarte: "virtuelle",
+      // Lu sur la carte, JAMAIS écrit en dur : ce texte disait « virtuelle » à
+      // tout le monde, y compris au titulaire d'une carte physique.
+      typeCarte: libelleFormatCarte(card.format),
       derniersChiffres: cardNumber.slice(-4),
       lienEspace: lienEspaceClient(),
     });
@@ -932,12 +958,14 @@ export async function adminRoutes(app: FastifyInstance) {
     const card = await prisma.card.findUnique({ where: { id } });
     if (!card) return reply.code(404).send({ error: "Carte introuvable" });
 
-    const { holderName, expiryMonth, expiryYear, cardNumber, cvv, tier, requestedAt } = parsed.data;
+    const { holderName, expiryMonth, expiryYear, cardNumber, cvv, tier, format, requestedAt } =
+      parsed.data;
     const data: Prisma.CardUpdateInput = {};
     if (holderName !== undefined) data.holderName = holderName.toUpperCase();
     if (expiryMonth !== undefined) data.expiryMonth = expiryMonth;
     if (expiryYear !== undefined) data.expiryYear = expiryYear;
     if (tier !== undefined) data.tier = tier;
+    if (format !== undefined) data.format = format;
     if (requestedAt !== undefined) data.requestedAt = requestedAt;
     if (cardNumber !== undefined) {
       data.panEncrypted = encryptSecret(cardNumber);
@@ -963,6 +991,10 @@ export async function adminRoutes(app: FastifyInstance) {
       ancienLast4: card.last4,
       nouveauLast4: updated.last4,
       ...(tier !== undefined ? { ancienneGamme: card.tier, nouvelleGamme: updated.tier } : {}),
+      // Le FORMAT part lui aussi avec son ancienne et sa nouvelle valeur : ce
+      // n'est pas un secret, et c'est la seule trace qui dira, plus tard, quand
+      // et par qui une carte a été déclarée physique.
+      ...(format !== undefined ? { ancienFormat: card.format, nouveauFormat: updated.format } : {}),
       ...(requestedAt !== undefined
         ? {
             ancienneDateDemande: card.requestedAt.toISOString(),
@@ -970,6 +1002,25 @@ export async function adminRoutes(app: FastifyInstance) {
           }
         : {}),
     });
+
+    /* CHANGEMENT DE FORMAT : le titulaire est prévenu dans son espace.
+       La gamme, elle, ne déclenche rien — repeindre un visuel ne concerne pas
+       le client. Le format, si : « votre carte est désormais physique » veut
+       dire qu'un objet existe (ou n'existe plus), et le client ne doit pas
+       l'apprendre en ouvrant par hasard la page de ses cartes.
+       Jamais attendue (voir lib/notifications.ts) : une notification perdue
+       n'annule pas la mise à jour. */
+    if (format !== undefined && format !== card.format) {
+      void notifyAccountOwner(
+        card.accountId,
+        "CARD_STATUS",
+        format === "PHYSICAL" ? "Votre carte passe en format physique" : "Votre carte redevient virtuelle",
+        card.last4
+          ? `Votre carte se terminant par ${card.last4} est désormais une carte ${libelleFormatCarte(format)}.`
+          : `Votre carte est désormais une carte ${libelleFormatCarte(format)}.`,
+        "/app/cards.html"
+      );
+    }
 
     return reply.send({ message: "Carte mise à jour", card: updated });
   });

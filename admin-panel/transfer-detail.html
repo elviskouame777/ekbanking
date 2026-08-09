@@ -716,8 +716,38 @@
         destFacts.appendChild(fact("Titulaire du compte crédité", to && to.user ? to.user.firstName + " " + to.user.lastName : null));
         destFacts.appendChild(fact("Compte à créditer", to ? to.accountNumber : null, true));
       } else {
-        destFacts.appendChild(fact("IBAN du bénéficiaire", t.beneficiaryIban || (ben ? ben.iban : null), true));
-        destFacts.appendChild(fact("Banque du bénéficiaire", ben ? ben.bankName : null));
+        /* Virement externe : on lit d'abord l'INSTANTANÉ porté par le virement
+           (figé à la demande), et seulement à défaut la fiche du carnet — qui a
+           pu être modifiée, ou supprimée, depuis que l'ordre a été donné.
+           Les champs vides ne s'affichent pas : `fact` les écarte. */
+        /* `fact` écrit « — » pour une valeur vide : on n'appelle donc que pour
+           les coordonnées qui existent, sinon un virement SEPA afficherait six
+           lignes vides de coordonnées canadiennes et américaines. */
+        const coord = (champTransfer, champCarnet) =>
+          t[champTransfer] || (ben ? ben[champCarnet] : null) || null;
+        const poser = (libelle, valeur, mono) => {
+          if (valeur) destFacts.appendChild(fact(libelle, valeur, mono));
+        };
+
+        poser("Pays du bénéficiaire", coord("beneficiaryPaysNom", "paysNom"));
+        poser("Type de virement", coord("beneficiaryCanalLibelle", "canalLibelle"));
+        destFacts.appendChild(fact("IBAN du bénéficiaire", coord("beneficiaryIban", "iban"), true));
+        poser("BIC / SWIFT", coord("beneficiaryBic", "bic"), true);
+        poser("Numéro de transit (Canada)", coord("beneficiaryTransitNumber", "transitNumber"), true);
+        poser("Numéro d'institution (Canada)", coord("beneficiaryInstitutionNumber", "institutionNumber"), true);
+        poser("Routing number ABA (États-Unis)", coord("beneficiaryRoutingNumber", "routingNumber"), true);
+        poser("Numéro de compte du bénéficiaire", coord("beneficiaryForeignAccountNumber", "foreignAccountNumber"), true);
+        destFacts.appendChild(fact("Banque du bénéficiaire", coord("beneficiaryBankName", "bankName")));
+
+        /* Le transit canadien n'a pas de clé de contrôle : il n'a donc PAS pu
+           être vérifié, contrairement à l'IBAN et au routing ABA. Le conseiller
+           qui exécute l'ordre doit le savoir. */
+        if ((t.beneficiaryChannel || (ben && ben.channel)) === "LOCAL_CA") {
+          destFacts.appendChild(fact(
+            "Contrôle",
+            "Le numéro de transit canadien ne porte aucune clé de contrôle : seule sa forme (5 chiffres) a été vérifiée."
+          ));
+        }
       }
       if (ben) {
         destFacts.appendChild(fact("Carnet : statut du bénéficiaire", ben.status === "ACTIVE" ? "Actif" : ben.status === "COOLDOWN" ? "Gel de 24 h" : "Bloqué"));

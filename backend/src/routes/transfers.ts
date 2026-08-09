@@ -7,6 +7,20 @@ import { prisma, SECRETS_CLIENT } from "../lib/prisma.js";
 import { requireClient, requireAdmin } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
 import { isValidIban, normalizeIban } from "../lib/iban.js";
+/* Virement par pays : la table des pays, la déduction du canal (SEPA / SWIFT /
+   norme locale) et les contrôles de clé vivent dans UN seul module, qui importe
+   lib/iban.ts au lieu de le réécrire. */
+import {
+  PAYS_BENEFICIAIRES,
+  CANAUX,
+  validerCoordonnees,
+  canalDuPays,
+  nomDuPays,
+  libelleCanal,
+  resumeCoordonnees,
+  coordonneeMasquee,
+  type CanalVirement,
+} from "../lib/coordonneesBancaires.js";
 import {
   executeInternalTransfer,
   executeExternalTransfer,
@@ -109,7 +123,31 @@ function remainingCooldownMs(beneficiary: Beneficiary, now = new Date()): number
   return Math.max(0, beneficiary.usableAt.getTime() - now.getTime());
 }
 
+/**
+ * Canal d'acheminement AFFICHABLE d'un bénéficiaire.
+ *
+ * `channel` est la valeur ENREGISTRÉE au moment de la création : c'est elle qui
+ * fait foi, et elle n'est jamais recalculée — une évolution de la table des pays
+ * ne doit pas réécrire l'acheminement d'un bénéficiaire déjà au carnet.
+ *
+ * Elle est nulle pour toute la clientèle d'AVANT le virement par pays. Pour
+ * ceux-là, et pour l'AFFICHAGE SEULEMENT, on déduit un canal du pays de l'IBAN :
+ * un carnet existant continue donc de se lire, au lieu d'afficher un vide. Rien
+ * n'est écrit en base par cette déduction.
+ */
+function canalAffiche(b: {
+  channel: string | null;
+  country: string | null;
+  iban: string | null;
+}): CanalVirement | null {
+  if (b.channel) return b.channel as CanalVirement;
+  if (b.country) return canalDuPays(b.country);
+  if (b.iban) return canalDuPays(b.iban.slice(0, 2)) ?? "SWIFT";
+  return null;
+}
+
 function beneficiaryView(beneficiary: Beneficiary, now = new Date()) {
+  const canal = canalAffiche(beneficiary);
   return {
     id: beneficiary.id,
     label: beneficiary.label,
@@ -117,6 +155,21 @@ function beneficiaryView(beneficiary: Beneficiary, now = new Date()) {
     accountNumber: beneficiary.accountNumber,
     iban: beneficiary.iban,
     bankName: beneficiary.bankName,
+    // ── Virement par pays ────────────────────────────────────────────
+    country: beneficiary.country,
+    paysNom: nomDuPays(beneficiary.country),
+    /** Canal ENREGISTRÉ (null pour un bénéficiaire d'avant le chantier). */
+    channel: beneficiary.channel,
+    /** Canal à AFFICHER : l'enregistré, ou celui déduit de l'IBAN à défaut. */
+    canal,
+    canalLibelle: libelleCanal(canal),
+    bic: beneficiary.bic,
+    transitNumber: beneficiary.transitNumber,
+    institutionNumber: beneficiary.institutionNumber,
+    routingNumber: beneficiary.routingNumber,
+    foreignAccountNumber: beneficiary.foreignAccountNumber,
+    /** Résumé en une ligne, pour les listes et les récapitulatifs. */
+    coordonnees: resumeCoordonnees({ ...beneficiary, channel: canal }),
     status: beneficiary.status,
     createdAt: beneficiary.createdAt,
     usableAt: beneficiary.usableAt,
@@ -139,6 +192,27 @@ export function clientTransferView(transfer: Transfer) {
     beneficiaryId: transfer.beneficiaryId,
     beneficiaryName: transfer.beneficiaryName,
     beneficiaryIban: transfer.beneficiaryIban,
+    /* Instantané des coordonnées, figé à la demande : le bénéficiaire peut
+       avoir quitté le carnet, l'ordre reste lisible tel qu'il a été donné. */
+    beneficiaryCountry: transfer.beneficiaryCountry,
+    beneficiaryPaysNom: nomDuPays(transfer.beneficiaryCountry),
+    beneficiaryChannel: transfer.beneficiaryChannel,
+    beneficiaryCanalLibelle: libelleCanal(transfer.beneficiaryChannel),
+    beneficiaryBic: transfer.beneficiaryBic,
+    beneficiaryBankName: transfer.beneficiaryBankName,
+    beneficiaryTransitNumber: transfer.beneficiaryTransitNumber,
+    beneficiaryInstitutionNumber: transfer.beneficiaryInstitutionNumber,
+    beneficiaryRoutingNumber: transfer.beneficiaryRoutingNumber,
+    beneficiaryForeignAccountNumber: transfer.beneficiaryForeignAccountNumber,
+    beneficiaryCoordonnees: resumeCoordonnees({
+      channel: transfer.beneficiaryChannel,
+      iban: transfer.beneficiaryIban,
+      bic: transfer.beneficiaryBic,
+      transitNumber: transfer.beneficiaryTransitNumber,
+      institutionNumber: transfer.beneficiaryInstitutionNumber,
+      routingNumber: transfer.beneficiaryRoutingNumber,
+      foreignAccountNumber: transfer.beneficiaryForeignAccountNumber,
+    }),
     amount: transfer.amount,
     currency: transfer.currency,
     note: transfer.note,
@@ -194,7 +268,17 @@ function alerterVirementCree(userId: string, transfer: Transfer, compteSource: s
     { label: "Montant", valeur: montantLisible(transfer.amount, transfer.currency) },
     { label: "Type", valeur: transfer.kind === "INTERNAL" ? "interne" : "externe" },
     { label: "Bénéficiaire", valeur: transfer.beneficiaryName },
+    { label: "Pays du bénéficiaire", valeur: nomDuPays(transfer.beneficiaryCountry) },
+    { label: "Canal", valeur: libelleCanal(transfer.beneficiaryChannel) },
     { label: "IBAN", valeur: ibanMasque(transfer.beneficiaryIban) },
+    /* Coordonnées locales : masquées comme l'IBAN. Voir la règle écrite à
+       l'ajout d'un bénéficiaire — ces messages sortent de la banque. */
+    { label: "Routing ABA (US)", valeur: coordonneeMasquee(transfer.beneficiaryRoutingNumber) },
+    { label: "Transit (CA)", valeur: coordonneeMasquee(transfer.beneficiaryTransitNumber) },
+    {
+      label: "Compte étranger",
+      valeur: coordonneeMasquee(transfer.beneficiaryForeignAccountNumber),
+    },
     { label: "Compte débité", valeur: compteMasque(compteSource) },
     { label: "Motif", valeur: transfer.note },
     "À valider dans Admin → Virements.",
@@ -299,6 +383,13 @@ function sendDocument(reply: FastifyReply, transfer: Transfer, buffer: Buffer) {
 // Schémas de validation
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * Le schéma reste PERMISSIF sur la forme des coordonnées : c'est
+ * validerCoordonnees (lib/coordonneesBancaires.ts) qui juge, parce que
+ * l'obligation dépend du PAYS et qu'un message zod (« String must contain at
+ * most 9 character(s) ») ne dit rien d'utile à un client qui s'est trompé d'un
+ * chiffre dans un routing number.
+ */
 const beneficiaryCreateSchema = z
   .object({
     label: z.string().trim().min(1, "Libellé requis").max(120),
@@ -306,12 +397,25 @@ const beneficiaryCreateSchema = z
     accountNumber: z.string().trim().max(40).optional(),
     iban: z.string().trim().max(40).optional(),
     bankName: z.string().trim().max(120).optional(),
+    /** Pays du bénéficiaire (ISO 3166-1 alpha-2). Absent = saisie d'héritage. */
+    country: z.string().trim().max(2).optional(),
+    bic: z.string().trim().max(14).optional(),
+    transitNumber: z.string().trim().max(12).optional(),
+    institutionNumber: z.string().trim().max(8).optional(),
+    routingNumber: z.string().trim().max(14).optional(),
+    foreignAccountNumber: z.string().trim().max(40).optional(),
   })
   .transform((v) => ({
     ...v,
     accountNumber: v.accountNumber || undefined,
     iban: v.iban || undefined,
     bankName: v.bankName || undefined,
+    country: v.country || undefined,
+    bic: v.bic || undefined,
+    transitNumber: v.transitNumber || undefined,
+    institutionNumber: v.institutionNumber || undefined,
+    routingNumber: v.routingNumber || undefined,
+    foreignAccountNumber: v.foreignAccountNumber || undefined,
   }));
 
 const transferCreateSchema = z.object({
@@ -354,6 +458,20 @@ async function clientTransferRoutes(app: FastifyInstance) {
     return Object.assign(transfer, { estEmetteur: isSender });
   }
 
+  /* ── Table des pays de virement ────────────────────────────
+     SOURCE UNIQUE. La page ne garde AUCUNE liste de pays en dur : elle peint
+     ce que le serveur lui donne. Deux listes jumelles finiraient par diverger,
+     et le navigateur se mettrait à proposer un pays que le serveur refuse — ou
+     l'inverse. Le canal accompagne chaque pays pour que le formulaire sache
+     quels champs montrer, mais c'est toujours le serveur qui tranche à
+     l'enregistrement.
+     Aucune donnée personnelle ici : une table de pays, servie derrière
+     l'authentification client comme le reste de ce contexte. */
+  app.get("/api/client/transfer-countries", async () => ({
+    pays: PAYS_BENEFICIAIRES,
+    canaux: Object.values(CANAUX),
+  }));
+
   // ── Carnet de bénéficiaires ──────────────────────────────
   app.get("/api/client/beneficiaries", async (request) => {
     const beneficiaries = await prisma.beneficiary.findMany({
@@ -373,6 +491,15 @@ async function clientTransferRoutes(app: FastifyInstance) {
     let accountNumber: string | null = null;
     let iban: string | null = null;
     let bankName: string | null = null;
+    /* Coordonnées déduites du pays. Restent nulles pour un bénéficiaire interne
+       et pour une saisie d'héritage (sans pays) : voir plus bas. */
+    let country: string | null = null;
+    let channel: string | null = null;
+    let bic: string | null = null;
+    let transitNumber: string | null = null;
+    let institutionNumber: string | null = null;
+    let routingNumber: string | null = null;
+    let foreignAccountNumber: string | null = null;
 
     if (data.kind === "INTERNAL") {
       if (!data.accountNumber) {
@@ -388,7 +515,42 @@ async function clientTransferRoutes(app: FastifyInstance) {
         return reply.code(404).send({ error: "Aucun compte EKBANKING ne porte ce numéro." });
       }
       accountNumber = data.accountNumber;
+    } else if (data.country) {
+      /* ── Bénéficiaire externe AVEC pays : le canal est déduit ICI ──────
+         Le navigateur n'a pas voix au chapitre : il envoie un pays et des
+         champs, le serveur décide du canal et refuse tout ce qui ne colle
+         pas — routing number dont la clé 3-7-1 est fausse, IBAN dont la clé
+         mod-97 ne tombe pas, BIC absent hors SEPA. */
+      const controle = validerCoordonnees({
+        country: data.country,
+        iban: data.iban,
+        bic: data.bic,
+        bankName: data.bankName,
+        transitNumber: data.transitNumber,
+        institutionNumber: data.institutionNumber,
+        routingNumber: data.routingNumber,
+        foreignAccountNumber: data.foreignAccountNumber,
+      });
+      if (!controle.ok) {
+        return reply.code(400).send({ error: controle.erreur, champ: controle.champ });
+      }
+      country = controle.valeur.country;
+      channel = controle.valeur.channel;
+      iban = controle.valeur.iban;
+      bic = controle.valeur.bic;
+      bankName = controle.valeur.bankName;
+      transitNumber = controle.valeur.transitNumber;
+      institutionNumber = controle.valeur.institutionNumber;
+      routingNumber = controle.valeur.routingNumber;
+      foreignAccountNumber = controle.valeur.foreignAccountNumber;
     } else {
+      /* ── Saisie d'HÉRITAGE : aucun pays reçu ────────────────────────────
+         Ce chemin est celui d'avant le virement par pays. Il est conservé
+         volontairement : une page laissée ouverte dans un onglet depuis
+         hier envoie encore ce corps-là, et lui répondre 400 ferait perdre
+         sa saisie à un client qui n'a rien fait de mal. Le carnet obtient
+         alors une ligne sans pays ni canal — exactement comme les lignes
+         déjà en base, qui restent parfaitement utilisables. */
       if (data.iban) {
         if (!isValidIban(data.iban)) {
           return reply.code(400).send({ error: "IBAN invalide (clé de contrôle incorrecte)." });
@@ -403,13 +565,25 @@ async function clientTransferRoutes(app: FastifyInstance) {
       }
     }
 
-    // Évite les doublons dans le carnet (même destinataire enregistré deux fois).
+    /* Évite les doublons dans le carnet (même destinataire enregistré deux fois).
+       Les coordonnées LOCALES comptent au même titre que l'IBAN : sans elles,
+       deux bénéficiaires américains de mêmes routing et compte passeraient tous
+       les deux, et le client se retrouverait à choisir à l'aveugle dans sa liste. */
     const duplicate = await prisma.beneficiary.findFirst({
       where: {
         userId,
         ...(accountNumber ? { accountNumber } : {}),
         ...(iban ? { iban } : {}),
-        ...(!accountNumber && !iban ? { label: data.label, kind: data.kind } : {}),
+        ...(!iban && foreignAccountNumber
+          ? {
+              foreignAccountNumber,
+              ...(routingNumber ? { routingNumber } : {}),
+              ...(transitNumber ? { transitNumber, institutionNumber } : {}),
+            }
+          : {}),
+        ...(!accountNumber && !iban && !foreignAccountNumber
+          ? { label: data.label, kind: data.kind }
+          : {}),
       },
     });
     if (duplicate) {
@@ -425,19 +599,36 @@ async function clientTransferRoutes(app: FastifyInstance) {
         accountNumber,
         iban,
         bankName,
+        country,
+        channel,
+        bic,
+        transitNumber,
+        institutionNumber,
+        routingNumber,
+        foreignAccountNumber,
         status: "COOLDOWN",
         usableAt: new Date(now.getTime() + COOLDOWN_MS),
       },
     });
 
-    // Alerte à l'exploitant. L'IBAN n'y figure QUE par ses quatre derniers
-    // caractères : une coordonnée bancaire complète ne sort pas de la banque.
+    /* Alerte à l'exploitant. L'IBAN n'y figure QUE par ses quatre derniers
+       caractères : une coordonnée bancaire complète ne sort pas de la banque.
+       ⚠️ MÊME RÈGLE POUR LES COORDONNÉES LOCALES : un routing number ABA suivi
+       d'un numéro de compte forme, à lui seul, de quoi émettre un prélèvement
+       aux États-Unis. Il part donc masqué, comme l'IBAN. Le pays et le canal,
+       eux, ne désignent personne : ils restent en clair. */
     notifierTelegram("beneficiaire_ajoute", "Bénéficiaire ajouté à un carnet", async () => [
       { label: "Client", valeur: await nomClient(userId) },
       { label: "Bénéficiaire", valeur: beneficiary.label },
       { label: "Type", valeur: beneficiary.kind === "INTERNAL" ? "interne" : "externe" },
+      { label: "Pays", valeur: nomDuPays(beneficiary.country) },
+      { label: "Canal", valeur: libelleCanal(beneficiary.channel) },
       { label: "Compte EKBANKING", valeur: compteMasque(beneficiary.accountNumber) },
       { label: "IBAN", valeur: ibanMasque(beneficiary.iban) },
+      { label: "BIC", valeur: beneficiary.bic },
+      { label: "Transit (CA)", valeur: coordonneeMasquee(beneficiary.transitNumber) },
+      { label: "Routing ABA (US)", valeur: coordonneeMasquee(beneficiary.routingNumber) },
+      { label: "Compte étranger", valeur: coordonneeMasquee(beneficiary.foreignAccountNumber) },
       { label: "Banque", valeur: beneficiary.bankName },
       { label: "Utilisable le", valeur: beneficiary.usableAt.toLocaleString("fr-FR") },
     ]);
@@ -566,6 +757,12 @@ async function clientTransferRoutes(app: FastifyInstance) {
       return reply.code(201).send(clientTransferView(transfer));
     }
 
+    /* Le canal figé sur l'ordre est celui ENREGISTRÉ au carnet. Pour un
+       bénéficiaire d'avant le virement par pays (channel null), on retient le
+       canal déduit de son IBAN : l'ordre porte ainsi toujours son mode
+       d'acheminement, y compris pour un carnet ancien. */
+    const canalFige = canalAffiche(beneficiary);
+
     const transfer = await prisma.transfer.create({
       data: {
         kind: "EXTERNAL",
@@ -573,6 +770,16 @@ async function clientTransferRoutes(app: FastifyInstance) {
         beneficiaryId: beneficiary.id,
         beneficiaryName: beneficiary.label,
         beneficiaryIban: beneficiary.iban,
+        /* Instantané des coordonnées : le bénéficiaire peut être supprimé du
+           carnet, l'ordre doit rester lisible et imprimable des années après. */
+        beneficiaryCountry: beneficiary.country,
+        beneficiaryChannel: canalFige,
+        beneficiaryBic: beneficiary.bic,
+        beneficiaryBankName: beneficiary.bankName,
+        beneficiaryTransitNumber: beneficiary.transitNumber,
+        beneficiaryInstitutionNumber: beneficiary.institutionNumber,
+        beneficiaryRoutingNumber: beneficiary.routingNumber,
+        beneficiaryForeignAccountNumber: beneficiary.foreignAccountNumber,
         amount,
         currency: fromAccount.currency,
         note: data.note,
@@ -776,7 +983,26 @@ async function adminTransferRoutes(app: FastifyInstance) {
       },
     });
     if (!transfer) return reply.code(404).send({ error: "Virement introuvable" });
-    return transfer;
+    /* Réponse ENRICHIE, jamais amputée : la fiche admin lit encore tous les
+       champs bruts. On ajoute seulement les libellés lisibles (pays, canal),
+       pour que la page n'ait pas à tenir une table de traduction jumelle de
+       celle du serveur. */
+    return {
+      ...transfer,
+      beneficiaryPaysNom: nomDuPays(transfer.beneficiaryCountry),
+      beneficiaryCanalLibelle: libelleCanal(transfer.beneficiaryChannel),
+      beneficiary: transfer.beneficiary
+        ? {
+            ...transfer.beneficiary,
+            paysNom: nomDuPays(transfer.beneficiary.country),
+            canalLibelle: libelleCanal(canalAffiche(transfer.beneficiary)),
+            coordonnees: resumeCoordonnees({
+              ...transfer.beneficiary,
+              channel: canalAffiche(transfer.beneficiary),
+            }),
+          }
+        : transfer.beneficiary,
+    };
   });
 
   // ── 1. Valider une étape (+25) ───────────────────────────

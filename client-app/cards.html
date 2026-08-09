@@ -83,6 +83,34 @@
     justify-content: space-between;
     gap: var(--ek-sp-3);
   }
+  /* Étiquettes du coin haut droit : format (virtuelle / physique) puis état.
+     Un conteneur plutôt que deux enfants directs de .bank-card-head, sinon le
+     `justify-content: space-between` répartirait TROIS blocs et décollerait la
+     marque du bord gauche. */
+  .bank-card-flags {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  /* Le format est écrit EN TOUTES LETTRES sur la carte. Le liseré et le
+     symbole sans contact ci-dessous ne sont qu'un renfort : la couleur et la
+     forme seules ne disent rien à qui ne les distingue pas (WCAG 1.4.1). */
+  .bank-card-format {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.34);
+    background: rgba(255, 255, 255, 0.14);
+    color: var(--ek-white);
+    font-size: var(--ek-fs-xs);
+    font-weight: 600;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
   /* Marque de la carte : soit le logo téléversé par l'admin
      (brand.cardLogoUrl via data-ek="card-logo"), soit — par défaut — le
      logotype texte. Les deux vivent dans la même bande ; un seul est visible. */
@@ -137,6 +165,58 @@
     right: 3px;
     top: 50%;
     border-top: 1px solid rgba(12, 20, 20, 0.28);
+  }
+
+  /* --- Format : virtuelle ou physique ----------------------------------
+     Deux renforts VISUELS de la mention écrite, jamais un remplacement :
+       · virtuelle → un liseré pointillé, la carte n'a pas de bord réel ;
+       · physique  → le symbole « sans contact » à côté de la puce.
+     Purement décoratifs, tous deux aria-hidden ou en pseudo-élément : une
+     technologie d'assistance lit l'étiquette de format, pas le dessin. */
+  .bank-card--virtual::before {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border: 1px dashed rgba(255, 255, 255, 0.24);
+    border-radius: 10px;
+    pointer-events: none;
+  }
+
+  /* Puce et symbole sans contact sur une même ligne, comme sur une vraie carte. */
+  .bank-card-chipline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .bank-card-contactless {
+    position: relative;
+    display: none;      /* affiché par .bank-card--physical, ci-dessous */
+    width: 20px;
+    height: 26px;
+    flex: none;
+  }
+  .bank-card--physical .bank-card-contactless { display: block; }
+  .bank-card-contactless::before,
+  .bank-card-contactless::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0;
+    border: 2px solid transparent;
+    border-top-color: rgba(255, 255, 255, 0.78);
+    border-right-color: rgba(255, 255, 255, 0.78);
+    border-radius: 50%;
+    transform: translateY(-50%) rotate(-45deg);
+  }
+  .bank-card-contactless::before { width: 10px; height: 10px; }
+  .bank-card-contactless::after { width: 20px; height: 20px; left: -4px; }
+  /* Une carte bloquée ou rejetée s'éteint : son symbole aussi. */
+  .bank-card.is-blocked .bank-card-contactless::before,
+  .bank-card.is-blocked .bank-card-contactless::after,
+  .bank-card.is-rejected .bank-card-contactless::before,
+  .bank-card.is-rejected .bank-card-contactless::after {
+    border-top-color: rgba(255, 255, 255, 0.42);
+    border-right-color: rgba(255, 255, 255, 0.42);
   }
 
   .bank-card-number {
@@ -268,7 +348,8 @@
   <div class="container">
     <div class="page-head">
       <h1>Mes cartes</h1>
-      <p>Vos cartes virtuelles <span data-ek="brand-full">EKBANKING</span>, émises et activées après vérification.</p>
+      <p>Vos cartes <span data-ek="brand-full">EKBANKING</span>, émises et activées après vérification.
+         Chaque carte porte sa mention : <strong>virtuelle</strong> ou <strong>physique</strong>.</p>
     </div>
 
     <div class="card">
@@ -294,12 +375,15 @@
           vous pouvez consulter à tout moment son numéro complet, son CVV et sa date
           d'expiration depuis cette page. Pour votre sécurité, ces informations sont
           masquées automatiquement au bout de 60 secondes.
+          Toute carte est délivrée en <strong>format virtuel</strong> ; si votre conseiller
+          la fait établir en <strong>format physique</strong>, la mention change ici et vous
+          en êtes averti dans vos notifications.
         </p>
       </form>
     </div>
 
     <div class="section-title">
-      <h2>Mes cartes virtuelles</h2>
+      <h2>Mes cartes</h2>
     </div>
     <div id="cards"></div>
   </div>
@@ -314,9 +398,15 @@
             <img class="bank-card-logo" data-ek="card-logo" alt="" style="display:none" />
             <span class="bank-card-brand" data-ek="brand">EK<span>BANKING</span></span>
           </span>
-          <span class="badge" data-slot="status"></span>
+          <span class="bank-card-flags">
+            <span class="bank-card-format" data-slot="format"></span>
+            <span class="badge" data-slot="status"></span>
+          </span>
         </div>
-        <span class="bank-card-chip" aria-hidden="true"></span>
+        <span class="bank-card-chipline">
+          <span class="bank-card-chip" aria-hidden="true"></span>
+          <span class="bank-card-contactless" aria-hidden="true"></span>
+        </span>
         <div class="bank-card-number" data-slot="number"></div>
         <div class="bank-card-foot">
           <div class="bank-card-field">
@@ -407,6 +497,29 @@
     }
     function libelleGamme(tier) {
       return { STANDARD: "Standard", GOLD: "Gold", PREMIUM: "Premium", BLACK: "Black" }[tier] || "Standard";
+    }
+
+    /* FORMAT → classe CSS, par LISTE BLANCHE, exactement comme la gamme.
+       Une valeur inconnue (ancienne carte, format ajouté côté serveur sans
+       mise à jour de cette page) retombe sur « virtuelle » : c'est ce que sont
+       toutes les cartes déjà émises, et c'est aussi la valeur par défaut de la
+       colonne — on ne fait donc jamais croire à un objet qui n'existe pas. */
+    const CLASSE_FORMAT = {
+      VIRTUAL: "bank-card--virtual",
+      PHYSICAL: "bank-card--physical",
+    };
+    function classeFormat(format) {
+      return Object.prototype.hasOwnProperty.call(CLASSE_FORMAT, format)
+        ? CLASSE_FORMAT[format]
+        : CLASSE_FORMAT.VIRTUAL;
+    }
+    function libelleFormat(format) {
+      return format === "PHYSICAL" ? "Physique" : "Virtuelle";
+    }
+    /* Phrase complète pour la ligne de notes, sous la carte. L'étiquette posée
+       SUR la carte est courte par nécessité de place ; celle-ci se lit seule. */
+    function phraseFormat(format) {
+      return format === "PHYSICAL" ? "Carte physique" : "Carte virtuelle";
     }
 
     function cardHolder() {
@@ -639,11 +752,19 @@
       const gamme = classeGamme(c.tier);
       // La gamme se pose AVANT l'état : une carte bloquée doit rester éteinte.
       if (gamme) cardEl.classList.add(gamme);
+      // Le format ne touche NI le fond NI la teinte : il n'ajoute qu'un liseré
+      // ou un symbole. Il peut donc se poser après la gamme sans l'écraser.
+      cardEl.classList.add(classeFormat(c.format));
       if (state) cardEl.classList.add(`is-${state}`);
 
       const badge = slot(item, "status");
       if (state) badge.classList.add(state);
       badge.textContent = statusLabel(c.status);
+
+      // Mention du format, en toutes lettres et lisible par une synthèse vocale.
+      const formatEl = slot(item, "format");
+      formatEl.textContent = libelleFormat(c.format);
+      formatEl.setAttribute("aria-label", phraseFormat(c.format));
 
       slot(item, "number").textContent = maskedNumber(c.last4);
       slot(item, "holder").textContent = c.holderName || holder;
@@ -653,6 +774,9 @@
 
       const notes = [];
       if (!c.last4) notes.push("Numéro communiqué à l'activation");
+      // Le format d'abord : c'est la seule note qui dise au titulaire s'il
+      // détient un objet ou un numéro. Écrit en toutes lettres, comme la gamme.
+      notes.push(phraseFormat(c.format));
       // La gamme est écrite en toutes lettres : sur une carte, la couleur
       // seule ne dit rien à qui ne la distingue pas (WCAG 1.4.1).
       notes.push("Gamme " + libelleGamme(c.tier));

@@ -11,6 +11,7 @@ import { notify } from "../lib/notifications.js";
 import { notifierTelegram } from "../lib/telegram.js";
 import { alerterSecuriteParEmail } from "../lib/mailer.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
+import { pinTropDevinable } from "../lib/codeSecret.js";
 import {
   NOMBRE_CODES_SECOURS,
   compterCodesSecoursRestants,
@@ -334,46 +335,14 @@ const pinSchema = z.object({
  * publiés, « 123456 » et « 111111 » à eux seuls couvrent plusieurs pour cent des
  * codes. Comme ce PIN confirme des connexions depuis un AUTRE appareil, en
  * laisser choisir un devinable reviendrait à n'avoir aucune confirmation.
+ *
+ * ⚠️ LA LISTE ET LES QUATRE CONTRÔLES ONT DÉMÉNAGÉ dans lib/codeSecret.ts, et
+ * ils n'ont pas été copiés : le CODE DE CONNEXION à six chiffres
+ * (routes/auth.ts) applique exactement les mêmes. Deux copies auraient divergé à
+ * la première mise à jour, et le PIN serait devenu plus exigeant que le code de
+ * connexion — ou l'inverse — sans que personne ne le remarque. Ne pas les
+ * réintroduire ici.
  */
-const PIN_INTERDITS = new Set([
-  "000000", "111111", "222222", "333333", "444444", "555555", "666666", "777777",
-  "888888", "999999", "012345", "123456", "234567", "345678", "456789", "567890",
-  "654321", "543210", "987654", "876543", "765432", "098765", "121212", "123123",
-  "112233", "123321", "101010", "010101", "111222", "222111", "696969", "159753",
-  "147258", "258369", "135790", "142536", "159357", "666999", "123654", "112358",
-]);
-
-/** Suite strictement croissante ou décroissante (123456, 3456789, 9876543…). */
-function estUneSuite(pin: string): boolean {
-  let croissante = true;
-  let decroissante = true;
-  for (let i = 1; i < pin.length; i += 1) {
-    const precedent = Number(pin[i - 1]);
-    const actuel = Number(pin[i]);
-    if (actuel !== precedent + 1) croissante = false;
-    if (actuel !== precedent - 1) decroissante = false;
-  }
-  return croissante || decroissante;
-}
-
-/** Un seul chiffre répété (000000, 4444444…). */
-function estRepetitif(pin: string): boolean {
-  return /^(\d)\1*$/.test(pin);
-}
-
-/** Motif de 2 ou 3 chiffres répété en boucle (121212, 123123, 112211…). */
-function estUnMotifRepete(pin: string): boolean {
-  for (const taille of [1, 2, 3]) {
-    if (pin.length % taille !== 0 || pin.length / taille < 2) continue;
-    const motif = pin.slice(0, taille);
-    if (pin === motif.repeat(pin.length / taille)) return true;
-  }
-  return false;
-}
-
-function pinTropDevinable(pin: string): boolean {
-  return PIN_INTERDITS.has(pin) || estRepetitif(pin) || estUneSuite(pin) || estUnMotifRepete(pin);
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Routes

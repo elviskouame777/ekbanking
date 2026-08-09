@@ -84,6 +84,9 @@ const CHAMPS = {
   totpSecretEncrypted: true,
   totpBackupCodesHashed: true,
   pinHash: true,
+  /** Booléen déduit côté serveur ; l'empreinte elle-même ne sort jamais d'ici. */
+  loginCodeHash: true,
+  loginCodeUpdatedAt: true,
 } as const;
 
 export async function adminSecurityRoutes(app: FastifyInstance) {
@@ -115,6 +118,102 @@ export async function adminSecurityRoutes(app: FastifyInstance) {
         total: NOMBRE_CODES_SECOURS,
       },
       pinDefini: user.pinHash !== null,
+      /**
+       * Code de connexion à six chiffres. Un booléen et une date, jamais
+       * l'empreinte : le conseiller a besoin de savoir si le client peut encore
+       * entrer, pas de quoi éprouver son code hors ligne.
+       */
+      codeDeConnexion: {
+        defini: user.loginCodeHash !== null,
+        misAJourLe: user.loginCodeUpdatedAt,
+      },
+    });
+  });
+
+  /* ═════════════════════════════════════════════════════════════════════════
+     REMISE À ZÉRO DU CODE DE CONNEXION — le filet du client qui l'a oublié
+
+     Dès qu'un client a posé son code, le mot de passe cesse d'être une porte de
+     connexion (routes/auth.ts). Un code oublié laisserait donc le titulaire
+     entièrement dehors : il ne peut pas se connecter pour en changer, et aucun
+     SMTP n'est branché sur cette banque pour le lui réinitialiser. Sans cette
+     route, la seule issue serait un UPDATE SQL en production — sans trace, sans
+     motif, sans notification.
+
+     CE QU'ELLE FAIT : elle efface le code et INCRÉMENTE tokenVersion. Le client
+     repasse alors par son MOT DE PASSE (redevenu la porte, puisque
+     `loginCodeHash` est de nouveau null), puis rechoisit un code à l'écran
+     prévu. Elle ne touche NI au mot de passe, NI au second facteur, NI au PIN,
+     NI aux comptes — et elle ne rend le compte joignable qu'au mot de passe ET
+     au second facteur, qui reste obligatoire.
+
+     LE MOTIF EST OBLIGATOIRE, pour la même raison que la réinitialisation du
+     second facteur : retirer un moyen d'authentification à quelqu'un est
+     littéralement la marche à suivre d'une prise de contrôle réussie. La trace
+     doit être relisible des mois plus tard.
+     ═════════════════════════════════════════════════════════════════════════ */
+  app.post("/api/admin/users/:id/security/login-code/reset", async (request, reply) => {
+    const parsed = resetSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const { reason } = parsed.data;
+
+    const { id } = request.params as { id: string };
+    const user = await prisma.user.findUnique({ where: { id }, select: CHAMPS });
+    if (!user) return reply.code(404).send({ error: "Client introuvable" });
+
+    if (user.loginCodeHash === null) {
+      // Rien à effacer : ce client se connecte déjà avec son mot de passe. On
+      // refuse plutôt que d'incrémenter tokenVersion pour rien — cela
+      // déconnecterait le titulaire sans lui rendre le moindre service.
+      return reply.code(409).send({
+        error:
+          "Ce client n'a pas de code de connexion : il se connecte déjà avec son mot de passe. " +
+          "Il n'y a rien à réinitialiser.",
+      });
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        loginCodeHash: null,
+        loginCodeUpdatedAt: null,
+        // Chasse toutes les sessions ouvertes, y compris celle d'un éventuel
+        // intrus : c'est souvent l'hypothèse même qui motive l'appel du client.
+        tokenVersion: { increment: 1 },
+      },
+    });
+
+    await logAdminAction(request.auth!.sub, "CLIENT_LOGIN_CODE_RESET", "User", user.id, {
+      motif: reason,
+      sessionsInvalidees: true,
+    });
+
+    await notify(
+      user.id,
+      "SECURITY",
+      "Code de connexion réinitialisé",
+      "Un conseiller vient de réinitialiser votre code de connexion à 6 chiffres. Toutes vos " +
+        "sessions ouvertes ont été fermées. Reconnectez-vous avec votre MOT DE PASSE : il " +
+        "redevient votre moyen d'entrée, et l'application vous proposera aussitôt de choisir un " +
+        "nouveau code. Si vous n'êtes pas à l'origine de cette demande, contactez immédiatement " +
+        "votre conseiller.",
+      "/app/profile.html"
+    );
+
+    notifierTelegram("securite", "Code de connexion réinitialisé", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: `${user.firstName} ${user.lastName} (${user.email})` },
+      { label: "Motif", valeur: reason },
+      { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+      "Le client se reconnecte avec son mot de passe, puis choisit un nouveau code à 6 chiffres. " +
+        "Le second facteur, lui, n'a pas été touché.",
+    ]);
+
+    return reply.send({
+      ok: true,
+      message:
+        "Code de connexion réinitialisé et sessions fermées. Le client se reconnecte avec son " +
+        "mot de passe, puis choisit un nouveau code à 6 chiffres.",
     });
   });
 

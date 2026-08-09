@@ -145,6 +145,22 @@
       return code || "Standard (vert)";
     }
 
+    /* ---------------- format de carte ----------------
+       Liste FERMÉE, identique à celle du serveur (CARD_FORMATS dans
+       routes/admin.ts). Contrairement à la gamme, le format n'est PAS
+       décoratif : il dit au titulaire s'il détient un objet ou un numéro, et
+       la mention change immédiatement dans son espace client. */
+    var FORMATS = [
+      { code: "VIRTUAL", libelle: "Virtuelle" },
+      { code: "PHYSICAL", libelle: "Physique" }
+    ];
+    function formatLabel(code) {
+      for (var i = 0; i < FORMATS.length; i++) if (FORMATS[i].code === code) return FORMATS[i].libelle;
+      /* Valeur inconnue : on affiche « Virtuelle », qui est la valeur par
+         défaut de la colonne — jamais une mention d'objet non émis. */
+      return "Virtuelle";
+    }
+
     /* ---------------- date de demande ----------------
        <input type="datetime-local"> parle en HEURE LOCALE, sans fuseau ;
        l'API, elle, stocke de l'UTC. On convertit dans les deux sens plutôt
@@ -291,6 +307,14 @@
       });
       tier.value = card.tier || "STANDARD";
 
+      /* Format : liste fermée, revalidée par le serveur. Le basculer prévient
+         le titulaire et change la mention affichée sur sa carte. */
+      var format = el("select", { "aria-label": "Format de la carte" });
+      FORMATS.forEach(function (f) {
+        format.appendChild(el("option", { value: f.code, text: f.libelle }));
+      });
+      format.value = card.format === "PHYSICAL" ? "PHYSICAL" : "VIRTUAL";
+
       /* Date de demande : le client la voit sur son espace (« Demandée le… »).
          La réécrire est une retouche d'historique — d'où la mention sous le
          champ, et la trace ancienne/nouvelle valeur au journal d'audit. */
@@ -330,6 +354,13 @@
             el("p", {
               class: "hint", style: "margin-bottom:0;",
               text: "Change uniquement la couleur du visuel dans l'espace du client. Aucun plafond, aucun privilège et aucun tarif n'y est attaché."
+            })
+          ]),
+          el("div", {}, [
+            el("label", {}, [txt("Format de la carte"), format]),
+            el("p", {
+              class: "hint", style: "margin-bottom:0;",
+              text: "Ce que le titulaire détient : un numéro (virtuelle) ou un objet (physique). La mention change immédiatement dans son espace client, et il en est averti par une notification. Aucun plafond ni tarif n'y est attaché."
             })
           ]),
           el("div", {}, [
@@ -375,6 +406,13 @@
         }
 
         if (tier.value !== (card.tier || "STANDARD")) body.tier = tier.value;
+
+        /* Le format n'est envoyé QUE s'il a changé : réenvoyer la valeur
+           courante écrirait une ligne d'audit et une notification au client
+           pour un enregistrement qui ne change rien. */
+        if (format.value !== (card.format === "PHYSICAL" ? "PHYSICAL" : "VIRTUAL")) {
+          body.format = format.value;
+        }
 
         if (demande.value !== demandeInitiale) {
           var iso = champLocalVersIso(demande.value);
@@ -436,7 +474,13 @@
       ]));
       tr.appendChild(el("td", { text: c.last4 ? "•••• " + c.last4 : "—" }));
       tr.appendChild(el("td", { text: expiryText(c) }));
-      tr.appendChild(el("td", { text: tierLabel(c.tier) }));
+      /* Gamme et format dans la même cellule : la gamme est une couleur, le
+         format est ce que le client détient. Deux lignes plutôt qu'une colonne
+         de plus, pour ne pas élargir encore un tableau déjà à défilement. */
+      tr.appendChild(el("td", {}, [
+        el("span", { text: tierLabel(c.tier) }),
+        el("div", { class: "hint", style: "margin:0;", text: formatLabel(c.format) })
+      ]));
 
       var statusCell = el("td", {}, [
         el("span", { class: "badge " + String(c.status).toLowerCase(), text: statusLabel(c.status) })
@@ -566,7 +610,7 @@
             el("th", { text: "Compte" }),
             el("th", { text: "Numéro" }),
             el("th", { text: "Expiration" }),
-            el("th", { text: "Gamme" }),
+            el("th", { text: "Gamme / format" }),
             el("th", { text: "Statut" }),
             el("th", { class: "col-actions" }, [el("span", { class: "visually-hidden", text: "Actions" })])
           ])]),

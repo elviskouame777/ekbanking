@@ -774,6 +774,81 @@
         "Sert uniquement à confirmer une connexion par QR code depuis le téléphone du client."
       ));
 
+      /* ══════════════════════════════════════════════════════════════════
+         CODE DE CONNEXION À SIX CHIFFRES — le filet du client qui l'a oublié
+
+         Posé ICI, AVANT le retour anticipé ci-dessous. Ce n'est pas un détail
+         de mise en page : le retour coupe le bloc entier sur un compte sans
+         second facteur, et ce sont justement ces comptes-là qu'un conseiller
+         doit pouvoir dépanner.
+
+         Pourquoi ce bouton est indispensable : dès qu'un client a posé son
+         code, le mot de passe cesse d'être une porte (routes/auth.ts). Un code
+         oublié laisse donc le titulaire ENTIÈREMENT dehors, avec son argent
+         dedans. La route existe et fonctionne ; sans écran pour l'appeler, la
+         seule issue serait un UPDATE en base — sans trace et sans motif.
+         ══════════════════════════════════════════════════════════════════ */
+      var codeCo = (etat && etat.codeDeConnexion) || { defini: false, misAJourLe: null };
+      var nomClient = user ? (user.firstName + " " + user.lastName) : "Ce client";
+
+      host.appendChild(el("div", { class: "section-title", style: "margin-top:var(--ek-sp-6);" }, [
+        el("h3", { style: "margin:0;border:0;padding:0;", text: "Code de connexion" })
+      ]));
+      host.appendChild(secRow(
+        "État",
+        el("span", {
+          class: "badge " + (codeCo.defini ? "active" : "pending"),
+          text: codeCo.defini ? "Défini" : "Non défini"
+        }),
+        codeCo.defini
+          ? "Le client se connecte avec ses six chiffres. Son mot de passe ne l'ouvre plus."
+          : "Le client se connecte encore avec son mot de passe, et posera son code à sa prochaine connexion."
+      ));
+      if (codeCo.defini && codeCo.misAJourLe) {
+        host.appendChild(secRow("Défini le", formatDate(codeCo.misAJourLe)));
+      }
+
+      if (codeCo.defini) {
+        var razCode = el("button", { class: "danger", text: "Réinitialiser le code de connexion" });
+        razCode.addEventListener("click", function () {
+          confirmDialog("Réinitialiser le code de connexion ?", [
+            {
+              text: nomClient + " pourra de nouveau se connecter avec son MOT DE PASSE, et " +
+                    "reposera un code à six chiffres à sa prochaine connexion.",
+              strong: true
+            },
+            "Toutes ses sessions ouvertes seront fermées immédiatement.",
+            "Son second facteur n'est PAS touché : il restera exigé à la connexion.",
+            "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : c'est exactement la manœuvre que tenterait quelqu'un qui connaîtrait son mot de passe sans connaître son code.",
+            "L'action est journalisée avec le motif que vous allez saisir."
+          ], { confirmLabel: "Continuer" }).then(function (yes) {
+            if (!yes) return;
+            return promptReason(
+              "Motif de la réinitialisation",
+              "Comment le titulaire a-t-il été identifié, et pourquoi cette demande ?"
+            ).then(function (raison) {
+              if (!raison) return;
+              clearFlash();
+              return withBusy(razCode, "Réinitialisation…", function () {
+                return api("/api/admin/users/" + encodeURIComponent(userId) + "/security/login-code/reset", {
+                  method: "POST",
+                  body: { reason: raison }
+                });
+              }).then(function (r) {
+                flash((r && r.message) ||
+                  "Code de connexion réinitialisé. Le client se reconnecte avec son mot de passe.", "success");
+                loadSecurity();
+              }).catch(function (e) { flash(errText(e), "error"); });
+            });
+          });
+        });
+        host.appendChild(el("div", { class: "actions", style: "margin-top:var(--ek-sp-4);" }, [razCode]));
+      }
+
+      host.appendChild(el("div", { class: "section-title", style: "margin-top:var(--ek-sp-6);" }, [
+        el("h3", { style: "margin:0;border:0;padding:0;", text: "Réarmement" })
+      ]));
+
       /* Rien à réarmer sur un compte qui n'a ni application enrôlée ni
          enrôlement en cours : on n'affiche pas un bouton qui répondrait 409. */
       if (!active && !enCours) {

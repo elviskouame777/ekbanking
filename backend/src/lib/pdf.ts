@@ -17,15 +17,102 @@ import { formatIban } from "./iban.js";
  * s'affichent correctement sans embarquer de fichier de police.
  */
 
-const VERT = "#213A38";
-const MENTHE = "#5CA785";
-const CREME = "#F0EDDE";
+/* ═══════════════════════════════════════════════════════════════════════════
+   PALETTE — ROUGE ET BLANC, AVEC DEUX ROUGES QUI NE SE CONFONDENT PAS
+
+   Les documents de la banque passent en rouge et blanc (demande du client). Le
+   piège est connu et il est sérieux : le rouge est DÉJÀ, dans ce fichier, la
+   couleur du REFUS — c'est lui qui barre la page d'un avis de non-exécution.
+   Repeindre l'identité en rouge sans rien faire d'autre ferait qu'un relevé de
+   compte ordinaire aurait l'air d'un avertissement.
+
+   Deux rouges, donc, séparés sur DEUX axes à la fois :
+
+     1. LA LUMINANCE. L'ancien rouge de refus (#8E2C2C) ne pouvait pas rester :
+        opposé à un rouge de marque franc il ne donne que 1,32:1 de contraste —
+        l'œil ne sépare pas deux rouges aussi proches hors comparaison directe.
+        Le rouge d'alerte est donc descendu à un bordeaux profond, qui donne
+        2,06:1 face au rouge de marque. C'est cette valeur-là qui rend les deux
+        rôles lisibles comme deux rôles.
+
+     2. LE RÔLE, écrit noir sur blanc ci-dessous et respecté sans exception :
+        le rouge de MARQUE ne peint que de l'IDENTITÉ (en-tête, filets, pavés de
+        titre, cadres, filigrane) ; le rouge d'ALERTE ne peint que la mention
+        diagonale et le filet du bandeau d'un ordre non exécuté.
+
+   Et surtout : LA COULEUR NE PORTE JAMAIS SEULE L'INFORMATION. Le dispositif
+   qui distingue les trois documents est textuel (titre du document, bandeauTitre,
+   mention en toutes lettres — voir identiteAvis plus bas) ; la couleur ne fait
+   que le doubler. Rien ici ne doit devenir le seul indice d'un statut.
+
+   Contrastes mesurés (WCAG 2.1, sRGB) des couples réellement imprimés :
+     blanc sur rouge de marque ......... 6,22:1  (AA texte normal : 4,5)
+     rouge de marque sur blanc ......... 6,22:1
+     encre sur bandeau rose ........... 15,69:1
+     gris 8 pt sur bandeau rose ........ 4,83:1  (l'ancien crème donnait 4,89)
+     filet d'alerte sur bandeau rose .. 10,79:1  (composant graphique : 3,0)
+     filet d'attente (or) sur rose ..... 4,25:1
+     filet neutre (exécuté) sur rose ... 6,56:1
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * ROUGE DE MARQUE — l'identité de l'établissement, et RIEN D'AUTRE.
+ * S'applique : filigrane texte, nom de la banque en en-tête, filet sous
+ * l'en-tête, filet d'en-tête du tableau des écritures, pavés de titre
+ * (« COORDONNÉES BANCAIRES », « DÉTAIL DE L'OPÉRATION »), cadres des encadrés,
+ * intitulés « DONNEUR D'ORDRE » / « BÉNÉFICIAIRE ».
+ * NE S'APPLIQUE JAMAIS à un montant, à un statut, ni à un avertissement.
+ */
+const ROUGE_MARQUE = "#C1121F";
+
+/**
+ * Teinte très pâle du rouge de marque : fond des bandeaux (période et solde,
+ * portée du document, message de l'établissement). Remplace l'ancien crème
+ * #F0EDDE, dont la chaleur jaune jurait sur du rouge et du blanc.
+ * Choisi pour rendre le bandeau visible sur le papier (1,19:1, l'ancien crème
+ * donnait 1,17) SANS coûter de lisibilité au texte de 8 pt qui s'y pose.
+ */
+const ROSE_PALE = "#FAE7E8";
+
+/** Le papier, et le texte posé sur un aplat de marque. */
+const BLANC = "#FFFFFF";
+
 const GRIS = "#666666";
 const ENCRE = "#0C1414";
-/** Avertissement (ordre enregistré mais pas encore exécuté). */
+
+/** Filet de séparation du pied de page. */
+const FILET_PIED = "#DED7D7";
+/** Filet entre deux écritures du relevé. */
+const FILET_LIGNE = "#E7DFDF";
+
+/**
+ * INFORMATION NEUTRE — filet du bandeau de portée d'un virement EXÉCUTÉ.
+ * Un gris chaud, désaturé : il ne peut être confondu ni avec le rouge de
+ * marque ni avec le rouge d'alerte, qui sont l'un et l'autre saturés.
+ * Pourquoi pas le rouge de marque ici : sur le seul document qui atteste un
+ * paiement réellement effectué, un filet rouge se lirait comme un avertissement.
+ * Pourquoi pas un vert de validation : les documents sont en rouge et blanc, et
+ * l'état de l'ordre est déjà écrit en toutes lettres (« ÉTAT DE L'ORDRE :
+ * Exécuté ») — la couleur n'a rien à ajouter, elle a seulement à ne pas mentir.
+ */
+const NEUTRE_INFO = "#57514E";
+
+/**
+ * ATTENTION — ordre enregistré mais pas encore exécuté. Inchangé.
+ * L'or est un jaune-brun saturé : sa TEINTE le sépare des deux rouges même là
+ * où sa luminance s'en approche.
+ */
 const OR = "#8A6A1C";
-/** Refus définitif (virement rejeté ou annulé). */
-const ROUGE = "#8E2C2C";
+
+/**
+ * ROUGE D'ALERTE — refus définitif (virement rejeté ou annulé), et RIEN D'AUTRE.
+ * S'applique : la mention diagonale « VIREMENT NON EXECUTE » et le filet du
+ * bandeau d'avertissement. Nulle part ailleurs.
+ * Assombri par rapport à l'ancien #8E2C2C, qui ne se distinguait plus du rouge
+ * de marque une fois celui-ci posé sur la même page (1,32:1). À 2,06:1 il se
+ * distingue, et il reste à 10,79:1 sur le fond de bandeau où il est tracé.
+ */
+const ROUGE_ALERTE = "#6A040F";
 
 export interface MarqueBanque {
   nom: string;
@@ -141,7 +228,7 @@ function poserFiligrane(doc: PDFKit.PDFDocument, logo: string | null, nomBanque:
   } else {
     doc
       .fontSize(72)
-      .fillColor(VERT)
+      .fillColor(ROUGE_MARQUE)
       .font("Helvetica-Bold")
       .rotate(-30, { origin: [width / 2, height / 2] })
       .text(nomBanque, 0, height / 2 - 40, { width, align: "center" })
@@ -212,7 +299,7 @@ function poserEntete(
   }
 
   if (!logoPose) {
-    doc.fontSize(20).fillColor(VERT).font("Helvetica-Bold").text(marque.nom, 48, y);
+    doc.fontSize(20).fillColor(ROUGE_MARQUE).font("Helvetica-Bold").text(marque.nom, 48, y);
   } else if (nomAvecLogo(marque)) {
     const dispo = doc.page.width - 48 - largeurTitre - 12 - x;
     // Sous ~40 pt il ne resterait qu'un moignon de nom collé au titre : on
@@ -238,7 +325,7 @@ function poserEntete(
         // Recentré verticalement dans la hauteur qu'occupait le nom à 20 pt,
         // pour qu'un nom rétréci ne remonte pas au-dessus du logo.
         doc
-          .fillColor(VERT)
+          .fillColor(ROUGE_MARQUE)
           .text(marque.nom, x, y + 6 + (20 - taille) * 0.5, { width: dispo, lineBreak: false });
       }
       /* Toujours trop long à 12 pt : on n'imprime rien ici. Le logo, lui, est
@@ -257,7 +344,7 @@ function poserEntete(
     .moveTo(48, y + 52)
     .lineTo(doc.page.width - 48, y + 52)
     .lineWidth(1)
-    .strokeColor(MENTHE)
+    .strokeColor(ROUGE_MARQUE)
     .stroke();
 
   doc.y = y + 72;
@@ -270,7 +357,7 @@ function poserPied(doc: PDFKit.PDFDocument, marque: MarqueBanque) {
     .moveTo(48, y)
     .lineTo(doc.page.width - 48, y)
     .lineWidth(0.5)
-    .strokeColor("#DDDDD8")
+    .strokeColor(FILET_PIED)
     .stroke();
 
   const contacts = [marque.contactAddress, marque.contactEmail, marque.contactPhone]
@@ -362,7 +449,7 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
   // ── Bandeau période + solde ──────────────────────────
   // + 68 et non + 54 : le bloc identité porte une 4e ligne (le numéro client).
   const yBandeau = hautBloc + 68;
-  doc.roundedRect(48, yBandeau, doc.page.width - 96, 46, 6).fill(CREME);
+  doc.roundedRect(48, yBandeau, doc.page.width - 96, 46, 6).fill(ROSE_PALE);
   doc
     .fontSize(9)
     .fillColor(GRIS)
@@ -373,9 +460,16 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
       yBandeau + 11
     );
   doc.fontSize(9).fillColor(GRIS).text("SOLDE AU TERME DE LA PÉRIODE", 60, yBandeau + 26);
+  /* ⚠️ LE SOLDE RESTE EN ENCRE, IL NE PASSE PAS AU ROUGE DE MARQUE.
+     C'est le seul endroit du lot où la consigne « rouge et blanc » devait être
+     refusée, et pour une raison bancaire, pas graphique : dans un relevé, un
+     montant écrit en rouge se lit « compte débiteur ». Un client au solde
+     créditeur ouvrirait son relevé sur un chiffre rouge. L'emphase est déjà
+     portée par la taille (15 pt) et la graisse ; la teinte n'a rien à ajouter
+     et pouvait, elle, faire dire au document le contraire de la vérité. */
   doc
     .fontSize(15)
-    .fillColor(VERT)
+    .fillColor(ENCRE)
     .font("Helvetica-Bold")
     .text(euros(d.compte.balance, d.compte.currency), 48, yBandeau + 15, {
       width: doc.page.width - 108,
@@ -400,7 +494,7 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
       .moveTo(48, y + 12)
       .lineTo(doc.page.width - 48, y + 12)
       .lineWidth(0.5)
-      .strokeColor(VERT)
+      .strokeColor(ROUGE_MARQUE)
       .stroke();
     doc.y = y + 18;
   };
@@ -454,7 +548,7 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
       .moveTo(48, doc.y - 3)
       .lineTo(doc.page.width - 48, doc.y - 3)
       .lineWidth(0.25)
-      .strokeColor("#E4E1DA")
+      .strokeColor(FILET_LIGNE)
       .stroke();
   }
 
@@ -514,11 +608,11 @@ export async function genererAttestationIban(d: DonneesIban): Promise<Buffer> {
   const y0 = doc.y;
   const largeur = doc.page.width - 96;
   const hauteur = 190;
-  doc.roundedRect(48, y0, largeur, hauteur, 8).lineWidth(1).strokeColor(VERT).stroke();
-  doc.roundedRect(48, y0, largeur, 30, 8).fill(VERT);
+  doc.roundedRect(48, y0, largeur, hauteur, 8).lineWidth(1).strokeColor(ROUGE_MARQUE).stroke();
+  doc.roundedRect(48, y0, largeur, 30, 8).fill(ROUGE_MARQUE);
   doc
     .fontSize(10)
-    .fillColor("#FFFFFF")
+    .fillColor(BLANC)
     .font("Helvetica-Bold")
     .text("COORDONNÉES BANCAIRES", 60, y0 + 10);
 
@@ -552,7 +646,7 @@ export async function genererAttestationIban(d: DonneesIban): Promise<Buffer> {
 
   // ── Avertissement de portée ──────────────────────────
   const yAvert = doc.y;
-  doc.roundedRect(48, yAvert, largeur, 62, 6).fill(CREME);
+  doc.roundedRect(48, yAvert, largeur, 62, 6).fill(ROSE_PALE);
   doc
     .fontSize(8.5)
     .fillColor(ENCRE)
@@ -636,7 +730,19 @@ export interface IdentiteAvis {
   bandeauTitre: string;
   /** Texte du bandeau de portée. */
   bandeauTexte: string;
-  /** Couleur de la mention et du filet du bandeau. */
+  /**
+   * Couleur de la mention diagonale et du filet du bandeau.
+   *
+   * ⚠️ TROIS VALEURS ADMISES, ET AUCUNE AUTRE — surtout pas le rouge de MARQUE.
+   * Depuis le passage des documents en rouge et blanc, le rouge peint l'identité
+   * de l'établissement sur CHAQUE page ; s'il peignait aussi un statut, plus rien
+   * ne distinguerait un en-tête d'un avertissement.
+   *   · NEUTRE_INFO  → virement exécuté (information, pas alerte) ;
+   *   · OR           → ordre enregistré, pas encore exécuté (attention) ;
+   *   · ROUGE_ALERTE → refus ou annulation (arrêt).
+   * La couleur ne fait que DOUBLER ce que disent déjà `titre`, `bandeauTitre` et
+   * `mention` : elle n'est jamais le seul indice du statut.
+   */
   couleur: string;
 }
 
@@ -658,7 +764,7 @@ export function identiteAvis(status: string): IdentiteAvis {
         "Ce document atteste que l'ordre de virement décrit ci-dessous a été exécuté et que le compte " +
         "du donneur d'ordre a été débité du montant indiqué. Il est délivré à la demande du titulaire. " +
         "Le crédit effectif du compte du bénéficiaire relève de son propre établissement.",
-      couleur: MENTHE,
+      couleur: NEUTRE_INFO,
     };
   }
   if (status === "REJECTED" || status === "CANCELLED") {
@@ -674,7 +780,7 @@ export function identiteAvis(status: string): IdentiteAvis {
           : "L'ordre décrit ci-dessous a été annulé avant son exécution. Aucun montant n'a été débité du " +
             "compte du donneur d'ordre et aucune somme n'a été transmise au bénéficiaire. Ce document " +
             "ne vaut en aucun cas justificatif de paiement.",
-      couleur: ROUGE,
+      couleur: ROUGE_ALERTE,
     };
   }
   // PENDING, BLOCKED, et tout statut inconnu : la formulation la plus prudente.
@@ -800,7 +906,7 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
   doc.fontSize(8).font("Helvetica");
   const hBandeau = doc.heightOfString(identite.bandeauTexte, { width: largeur - 28 }) + 34;
   const yBandeau = doc.y;
-  doc.roundedRect(48, yBandeau, largeur, hBandeau, 6).fill(CREME);
+  doc.roundedRect(48, yBandeau, largeur, hBandeau, 6).fill(ROSE_PALE);
   doc
     .moveTo(49.5, yBandeau + 3)
     .lineTo(49.5, yBandeau + hBandeau - 3)
@@ -821,10 +927,10 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
 
   // ── Encadré « détail de l'opération » ───────────────────────────────
   const y0 = doc.y;
-  doc.roundedRect(48, y0, largeur, 28, 8).fill(VERT);
+  doc.roundedRect(48, y0, largeur, 28, 8).fill(ROUGE_MARQUE);
   doc
     .fontSize(10)
-    .fillColor("#FFFFFF")
+    .fillColor(BLANC)
     .font("Helvetica-Bold")
     .text("DÉTAIL DE L'OPÉRATION", gauche, y0 + 9);
 
@@ -876,20 +982,20 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
   }
 
   const yFin = Math.max(yG, yD) + 4;
-  doc.roundedRect(48, y0, largeur, yFin - y0, 8).lineWidth(1).strokeColor(VERT).stroke();
+  doc.roundedRect(48, y0, largeur, yFin - y0, 8).lineWidth(1).strokeColor(ROUGE_MARQUE).stroke();
   doc.y = yFin + 20;
 
   // ── Les deux parties ────────────────────────────────────────────────
   assurerPlace(150);
   const yP = doc.y;
-  doc.fontSize(9).fillColor(VERT).font("Helvetica-Bold");
+  doc.fontSize(9).fillColor(ROUGE_MARQUE).font("Helvetica-Bold");
   doc.text("DONNEUR D'ORDRE", gauche, yP, { width: largeurCol });
   doc.text("BÉNÉFICIAIRE", colonneD, yP, { width: largeurCol });
   doc
     .moveTo(48, yP + 14)
     .lineTo(doc.page.width - 48, yP + 14)
     .lineWidth(0.5)
-    .strokeColor(MENTHE)
+    .strokeColor(ROUGE_MARQUE)
     .stroke();
 
   let yPG = yP + 24;
@@ -927,7 +1033,7 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
     const hNote = doc.heightOfString(d.virement.decisionNote, { width: largeur - 28 }) + 34;
     assurerPlace(hNote + 12);
     const yNote = doc.y;
-    doc.roundedRect(48, yNote, largeur, hNote, 6).fill(CREME);
+    doc.roundedRect(48, yNote, largeur, hNote, 6).fill(ROSE_PALE);
     doc
       .moveTo(49.5, yNote + 3)
       .lineTo(49.5, yNote + hNote - 3)

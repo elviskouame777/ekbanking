@@ -5,6 +5,7 @@ import { requireClient, requireAdmin } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
 import { notify } from "../lib/notifications.js";
 import { notifierTelegram, nomClient } from "../lib/telegram.js";
+import { notifierParEmail, baseUrlPublique } from "../lib/mailer.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -138,6 +139,28 @@ const MAX_CORBEILLE = 200;
  *  le conseiller, et il compte aussi les consultations de solde du client. */
 const FLOOD_FENETRE_MS = 5 * 60_000;
 const FLOOD_MAX_MESSAGES = 20;
+
+/* ─── COURRIEL « votre conseiller vous a écrit » : REGROUPEMENT ────────────
+   Un conseiller qui écrit cinq messages d'affilée ne doit pas produire cinq
+   courriels. Deux bornes, et elles ne disent pas la même chose :
+
+   · PLANCHER (15 min) — délai minimal ENTRE DEUX COURRIELS, quoi qu'il arrive.
+     C'est lui qui tient une conversation en direct : le client lit, répond,
+     le conseiller relance ; sans plancher, chaque aller-retour ferait un
+     courriel alors que le client est déjà devant son écran.
+
+   · RELANCE (24 h) — au bout de ce délai, un nouveau message vaut un nouveau
+     courriel MÊME SI le précédent n'a jamais été relevé. Sans cette borne, un
+     client qui laisse traîner une réponse ne serait plus jamais prévenu de
+     rien : la règle « on n'écrit que sur le premier non-lu » se retournerait
+     contre lui, et une demande de pièce urgente dormirait en silence.
+
+   La règle nominale reste « un courriel par SALVE » : on écrit quand le
+   compteur de non-lus du client vient de passer de 0 à 1, c'est-à-dire quand
+   il avait tout relevé. Les messages suivants s'ajoutent au fil sans rien
+   réémettre — le courriel déjà parti les annonce tous. */
+const EMAIL_CONSEILLER_PLANCHER_MS = 15 * 60_000;
+const EMAIL_CONSEILLER_RELANCE_MS = 24 * 60 * 60_000;
 
 const EXPEDITEUR_CLIENT = "CLIENT";
 const EXPEDITEUR_ADMIN = "ADMIN";
@@ -449,6 +472,12 @@ async function ajouterMessage(params: {
         unreadForAdmin: true,
         clientLastReadAt: true,
         adminLastReadAt: true,
+        /* Lu ICI, dans la transaction qui écrit déjà la ligne, pour que la
+           décision d'envoyer un courriel au titulaire ne coûte pas une requête
+           de plus sur le chemin de la réponse du conseiller. Ne sort dans
+           AUCUNE projection : vueConversationClient et vueConversationAdmin
+           composent toutes deux un objet explicite, champ par champ. */
+        lastClientEmailAt: true,
       },
     });
 
@@ -925,7 +954,14 @@ async function adminMessageRoutes(app: FastifyInstance) {
         .send({ error: `Le message dépasse ${MAX_CARACTERES} caractères.` });
     }
 
-    const client = await prisma.user.findUnique({ where: { id }, select: { id: true } });
+    /* L'adresse et le prénom sont lus ICI plutôt que par une seconde requête
+       plus bas : le courriel de notification en a besoin, et une lecture de
+       plus sur le chemin de la réponse du conseiller ne se justifierait pas
+       pour deux colonnes de la ligne qu'on interroge déjà. */
+    const client = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, email: true, firstName: true },
+    });
     if (!client) return reply.code(404).send({ error: "Client introuvable" });
 
     const auteur = await prisma.adminUser.findUnique({
@@ -934,12 +970,13 @@ async function adminMessageRoutes(app: FastifyInstance) {
     });
 
     const conversationId = await assurerFil(id);
+    const nomConseiller = auteur?.name?.trim() || auteur?.email || "Votre conseiller";
     const { fil, message } = await ajouterMessage({
       conversationId,
       expediteur: EXPEDITEUR_ADMIN,
       corps,
       adminId: request.auth!.sub,
-      adminNom: auteur?.name?.trim() || auteur?.email || "Votre conseiller",
+      adminNom: nomConseiller,
       rouvrir: true,
     });
 
@@ -959,6 +996,77 @@ async function adminMessageRoutes(app: FastifyInstance) {
       "Réponse de votre conseiller",
       "Vous avez reçu un message dans votre messagerie sécurisée.",
       "/app/messages.html"
+    );
+
+    /* ── COURRIEL AU TITULAIRE ────────────────────────────────────────────
+       La notification interne ne se voit qu'une fois connecté ; le courriel
+       est ce qui RAMÈNE le client. Il ne dit rien de plus que la notification,
+       et surtout PAS le texte du message : un courriel s'affiche en aperçu de
+       boîte de réception et sur un écran verrouillé, la correspondance
+       bancaire ne se lit qu'après authentification (même règle que
+       lib/notifications.ts).
+
+       JAMAIS ATTENDU : notifierParEmail() rend la main immédiatement et avale
+       tout. Un serveur d'envoi injoignable ne ralentit ni ne fait échouer la
+       réponse du conseiller — au pire le client n'est prévenu que dans son
+       espace, exactement comme aujourd'hui.
+
+       REGROUPEMENT — la décision, expliquée :
+         · `fil.unreadForClient` vaut 1 quand le client avait TOUT relevé : ce
+           message ouvre une salve, il mérite un courriel. À 2, 3, 4… un
+           courriel est déjà parti et n'a pas encore été suivi d'effet ; en
+           renvoyer un n'apprend rien au destinataire.
+         · au-delà de RELANCE, on réécrit quand même : sans cela, un client qui
+           laisse traîner ne serait plus jamais prévenu.
+         · PLANCHER : jamais deux courriels à moins de 15 minutes, même si le
+           client relève son fil entre-temps — c'est ce qui empêche une
+           conversation en direct de se doubler d'une rafale de courriels. */
+    const premierNonLu = fil.unreadForClient <= 1;
+    const depuisDernierCourriel = fil.lastClientEmailAt
+      ? Date.now() - fil.lastClientEmailAt.getTime()
+      : Number.POSITIVE_INFINITY;
+    const courrielDu =
+      depuisDernierCourriel >= EMAIL_CONSEILLER_PLANCHER_MS &&
+      (premierNonLu || depuisDernierCourriel >= EMAIL_CONSEILLER_RELANCE_MS);
+
+    notifierParEmail(
+      "message_conseiller",
+      /* Le destinataire est une FONCTION, et c'est ce qui met la pose de la
+         date hors du chemin critique : elle s'exécute après le départ de la
+         réponse HTTP. Rendre `null` = « on se tait », déjà prévu par le
+         mailer.
+
+         L'écriture est un updateMany CONDITIONNEL plutôt qu'un update sec :
+         deux réponses simultanées (deux onglets, deux conseillers) verraient
+         chacune le même `lastClientEmailAt` et enverraient chacune un
+         courriel. Ici, la seconde ne trouve plus de ligne à mettre à jour —
+         `count` vaut 0 — et se tait. */
+      async () => {
+        if (!courrielDu) return null;
+        const marque = await prisma.conversation.updateMany({
+          where: {
+            id: fil.id,
+            OR: [
+              { lastClientEmailAt: null },
+              {
+                lastClientEmailAt: {
+                  lt: new Date(Date.now() - EMAIL_CONSEILLER_PLANCHER_MS),
+                },
+              },
+            ],
+          },
+          data: { lastClientEmailAt: new Date() },
+        });
+        return marque.count === 1 ? client.email : null;
+      },
+      {
+        prenom: client.firstName,
+        conseiller: nomConseiller,
+        /* Le fil lui-même, pas la page d'accueil : un client connecté arrive
+           directement sur sa messagerie. Non connecté, le garde de la page le
+           renvoie vers la connexion — aucun contenu n'est exposé au passage. */
+        lienEspace: `${baseUrlPublique()}/app/messages.html`,
+      }
     );
 
     reply.header("Cache-Control", "no-store");
