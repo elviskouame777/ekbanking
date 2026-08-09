@@ -379,6 +379,75 @@ const REGLES: Regle[] = [
     facteurIp: 1,
   },
   {
+    /* ═══════════════════════════════════════════════════════════════════════
+       RÉARMEMENT PAR UN TITULAIRE DISPENSÉ — étape 1 (mot de passe).
+       ET LA RÈGLE QUE CES DEUX ENTRÉES APPLIQUENT : LE PLAFOND DU PLUGIN NE
+       DOIT JAMAIS ÊTRE PLUS SERRÉ QUE CELUI DE LA ROUTE.
+
+       Ces deux chemins ont longtemps été MORTS — tant que le second facteur
+       était exigé de tous, aucune session ne pouvait exister sans lui. Depuis
+       qu'un conseiller peut dispenser un dossier, ils sont LE chemin par
+       lequel le titulaire se rend lui-même sa double authentification. Le
+       fichier exige une règle nommée par route sensible : ils n'en avaient
+       aucune, et c'est ce qui est réparé ici.
+
+       CE N'EST PAS UN TROU DE FORCE BRUTE QUI EST BOUCHÉ, et il faut le dire
+       honnêtement : les deux routes exigent déjà une session (requireClient)
+       et sont plafonnées PAR TITULAIRE dans routes/security.ts
+       (`consommerEssai`). Ce que la règle ajoute est réel mais modeste : le
+       comptage a lieu en `preHandler`, donc AVANT la lecture en base et le
+       bcrypt du handler, et le refus part avec un en-tête `Retry-After` que
+       la route ne pose pas.
+
+       ⚠️ LES PLAFONDS SONT RECOPIÉS DE routes/security.ts, PAS CHOISIS ICI :
+       5 pour setup, 10 pour enable. Un plafond plus bas — 5 sur enable, par
+       exemple — serait atteint AVANT celui de la route et retirerait au
+       titulaire une marge que le produit lui a délibérément accordée : dix
+       codes, parce qu'un téléphone dont l'horloge dérive en fait rater
+       plusieurs d'affilée à quelqu'un de parfaitement légitime. Resserrer
+       ici, ce serait décider ailleurs, en silence, une chose déjà décidée là-bas.
+       À plafonds égaux les deux barrières se ferment sur le même essai :
+       cette règle ne peut donc créer AUCUN état de blocage nouveau — et un
+       titulaire dispensé n'est de toute façon jamais enfermé, il continue
+       d'entrer par son mot de passe ou son code pendant les 15 minutes.
+
+       `comptage: "echecs"` : la route remet elle-même son compteur à zéro
+       (`effacerEssais`) dès que le mot de passe est bon. Compter « tout »
+       ferait diverger les deux barrières et bloquerait un titulaire qui
+       reprend son enrôlement plusieurs fois de suite avec le BON mot de
+       passe — un refus pour un geste juste. Le 409 « déjà active » est rendu
+       au seau par le traitement commun : ce n'est pas un secret jugé.
+       ═══════════════════════════════════════════════════════════════════════ */
+    nom: "reactivation-2fa-mot-de-passe",
+    methode: "POST",
+    chemin: /^\/api\/client\/security\/totp\/setup\/?$/,
+    max: 5,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "utilisateur",
+    comptage: "echecs",
+    facteurIp: 1,
+  },
+  {
+    /* Étape 2 : le code à 6 chiffres de l'application. Plafond recopié de
+       routes/security.ts (`consommerEssai(user.id, "totp-enable", 10)`) —
+       voir l'encadré de la règle précédente pour le pourquoi de la recopie.
+
+       « echecs » ici, alors que les autres routes à six chiffres du fichier
+       (code-2fa, enrolement-2fa-confirmation) comptent « tout » : la
+       différence est que là-bas un succès rend une SESSION et laisse la route
+       ouverte au coup suivant, donc le seau ne doit pas se rouvrir. Ici un
+       succès ACTIVE le second facteur, et la route ne répond plus alors que
+       409 — après un succès il n'y a tout simplement plus rien à deviner. */
+    nom: "reactivation-2fa-code",
+    methode: "POST",
+    chemin: /^\/api\/client\/security\/totp\/enable\/?$/,
+    max: 10,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "utilisateur",
+    comptage: "echecs",
+    facteurIp: 1,
+  },
+  {
     /**
      * RÉINITIALISATION ADMINISTRATIVE du second facteur d'un client.
      *
@@ -392,6 +461,32 @@ const REGLES: Regle[] = [
     nom: "reinitialisation-2fa-admin",
     methode: "POST",
     chemin: /^\/api\/admin\/users\/[^/]+\/security\/2fa\/reset\/?$/,
+    max: 10,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
+  },
+  {
+    /**
+     * DISPENSE DE SECOND FACTEUR, et son retrait. Même raisonnement que la règle
+     * ci-dessus, en plus lourd : `exempt` ne réarme pas une protection, il la
+     * RETIRE — un jeton d'administrateur volé qui rejouerait ce geste sur toute
+     * la clientèle laisserait derrière lui des comptes joignables avec un seul
+     * secret. Les règles de ce tableau sont nommées une par une : sans cette
+     * ligne, les deux routes ne seraient comptées par RIEN d'autre que le débit
+     * global de server.ts.
+     *
+     * Les deux chemins partagent une règle, donc un seau : c'est voulu. Ce sont
+     * les deux faces d'une même décision, et personne n'a de raison légitime de
+     * les alterner à un rythme soutenu.
+     *
+     * `comptage: "tout"` : le succès compte comme l'échec — un appel qui
+     * réussit est justement celui qui fait le dégât.
+     */
+    nom: "dispense-2fa-admin",
+    methode: "POST",
+    chemin: /^\/api\/admin\/users\/[^/]+\/security\/2fa\/(exempt|require)\/?$/,
     max: 10,
     fenetreMs: QUINZE_MINUTES,
     portee: "utilisateur",

@@ -1397,6 +1397,98 @@ export async function authRoutes(app: FastifyInstance) {
     });
   });
 
+  /* ═════════════════════════════════════════════════════════════════════════
+     TITULAIRE DISPENSÉ DE SECOND FACTEUR — LA SESSION EST DÉLIVRÉE ICI
+
+     Une SEULE fonction, appelée par les DEUX portes (mot de passe et code à six
+     chiffres), et jamais recopiée : c'est le seul endroit du produit où une
+     session de client naît sans second facteur. Un lecteur qui cherche « où
+     peut-on entrer sans application d'authentification ? » doit tomber sur ce
+     bloc, et sur lui seul.
+
+     ─────────────────────────────────────────────────────────────────────────
+     OÙ ELLE EST APPELÉE, ET POURQUOI PAS AILLEURS
+
+     STRICTEMENT à l'endroit où l'enrôlement forcé était renvoyé — donc APRÈS le
+     test `totpEnabledAt !== null`, jamais avant. L'ordre n'est pas un détail de
+     style, il porte la réversibilité :
+
+       · lue APRÈS : un titulaire qui a RÉARMÉ son application repasse par le
+         défi, sa dispense dort et ne sert à rien tant qu'il a un second
+         facteur. Son geste a donc un effet réel ;
+       · lue AVANT : on court-circuiterait en silence l'application d'un
+         titulaire qui vient de la poser. Sa « réversibilité » serait un
+         mensonge — il aurait beau enrôler, la connexion l'ignorerait.
+
+     (Le cas « dispensé ET second facteur actif » n'existe d'ailleurs pas
+     durablement : routes/security.ts ÉTEINT la dispense dans la même écriture
+     que l'activation. Ce paragraphe décrit l'invariant, pas une acrobatie.)
+
+     ─────────────────────────────────────────────────────────────────────────
+     CE QUI N'EST PAS ALLÉGÉ AU PASSAGE, ET QUI DEVIENT LE SEUL REMPART
+
+     Tout ce qui précède l'appel est intact : plafond par NUMÉRO indépendant de
+     l'adresse IP (5 essais mot de passe puis 429, quelle que soit la sortie
+     internet), bcrypt toujours payé contre HACHE_LEURRE, porte du mot de passe
+     fermée dès qu'un code existe, `status !== "ACTIVE"` refusé, refus 401
+     uniforme. Cette fonction n'efface AUCUNE ardoise de tentatives : elle ne
+     remplace aucun secret de premier facteur, il n'y a donc rien à remettre à
+     zéro. C'est désormais ce plafond, et lui seul, qui borne le parcours du
+     million de combinaisons d'un code à six chiffres.
+
+     ─────────────────────────────────────────────────────────────────────────
+     POURQUOI L'ALLÈGEMENT EST DÉFENDABLE ICI — à lire avant de crier à l'oubli
+
+     Ce n'est pas une facilité laissée en place : c'est un choix, borné par
+     trois propriétés que cette banque a et qu'une banque ordinaire n'a pas.
+       1. AUCUN EURO NE BOUGE SANS VALIDATION MANUELLE d'un administrateur. Le
+          client DEMANDE un virement, la banque le DÉCIDE. Une session volée ne
+          déplace pas d'argent toute seule.
+       2. UN BÉNÉFICIAIRE NOUVELLEMENT AJOUTÉ EST GELÉ 24 H — le temps qu'un
+          humain voie passer la demande, et que le titulaire lise sa notification.
+       3. LE PLAFOND DE TENTATIVES EST POSÉ PAR COMPTE, pas par adresse IP
+          (lib/authRateLimit.ts). Une rotation de proxys ne l'élargit pas, et
+          chaque fenêtre saturée NOTIFIE le titulaire.
+     Le jour où l'un de ces trois piliers tombe, cette fonction doit tomber avec
+     lui. Ce qui reste ouvert, et qu'il faut savoir : le PIN de qrLogin.ts
+     approuve un second appareil depuis une session déjà ouverte — pour un
+     titulaire dispensé, la chaîne complète devient « six chiffres → session →
+     PIN ». Le PIN garde ses propres plafonds ; il n'ouvre pas de session à lui
+     seul.
+     ═════════════════════════════════════════════════════════════════════════ */
+  async function sessionDeTitulaireDispense(
+    user: { id: string; email: string; firstName: string; lastName: string; customerNumber: string | null; tokenVersion: number },
+    request: { ip: string },
+    porte: "mot de passe" | "code à 6 chiffres"
+  ) {
+    // Tracé comme l'est l'enrôlement forcé qu'il remplace : une connexion sans
+    // second facteur doit être RELISIBLE dans le journal, jamais silencieuse.
+    await journaliser(app, user.id, "CLIENT_LOGIN_SANS_2FA_DISPENSE", { ip: request.ip, porte });
+
+    notifierTelegram("connexion_client", "Connexion d'un client (dispensé de second facteur)", [
+      { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
+      { label: "Email", valeur: user.email },
+      { label: "Adresse IP", valeur: request.ip },
+      { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+      { label: "Premier facteur", valeur: porte },
+      "Ce compte est DISPENSÉ de double authentification par décision de la banque : la connexion " +
+        "n'a demandé qu'un seul secret.",
+    ]);
+
+    return {
+      token: signToken({ sub: user.id, role: "CLIENT", tv: user.tokenVersion }),
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        customerNumber: user.customerNumber,
+      },
+      /** Lu par la page de profil pour proposer l'activation, jamais par la connexion. */
+      dispenseDeDeuxiemeFacteur: true,
+    };
+  }
+
   app.post("/api/auth/client/login", async (request, reply) => {
     const parsed = clientLoginSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
@@ -1513,6 +1605,21 @@ export async function authRoutes(app: FastifyInstance) {
         // pas présenté, celui qui a le mot de passe n'obtient aucune donnée.
         message: "Saisissez le code à 6 chiffres de votre application d'authentification.",
       });
+    }
+
+    /* ─────────────────────────────────────────────────────────────────────────
+       DISPENSÉ PAR LA BANQUE → SESSION IMMÉDIATE
+
+       Posé ICI, entre le second facteur actif (au-dessus) et l'enrôlement forcé
+       (en dessous) : c'est la seule position qui distingue « pas ENCORE enrôlé »
+       de « DISPENSÉ ». Les deux ont `totpEnabledAt` à null ; sans cette ligne,
+       la banque n'aurait aucun moyen d'exprimer la différence, et un titulaire
+       dispensé se verrait renvoyer indéfiniment vers l'enrôlement qu'on vient
+       précisément de lui épargner. Voir sessionDeTitulaireDispense ci-dessus
+       pour ce que cet allègement coûte, et pourquoi il tient debout ici.
+       ───────────────────────────────────────────────────────────────────────── */
+    if (user.totpExemptedAt !== null) {
+      return reply.send(await sessionDeTitulaireDispense(user, request, "mot de passe"));
     }
 
     /* ═════════════════════════════════════════════════════════════════════════
@@ -1849,6 +1956,16 @@ export async function authRoutes(app: FastifyInstance) {
         challenge: signerDefi(user.id, user.tokenVersion),
         message: "Saisissez le code à 6 chiffres de votre application d'authentification.",
       });
+    }
+
+    /* Dispensé par la banque → session immédiate. MÊME position que sur la porte
+       du mot de passe, et pour la même raison : après le test du second facteur
+       actif, à la place exacte de l'enrôlement forcé. Les deux portes doivent
+       lire la dispense au même endroit de leur parcours, sinon l'une des deux
+       enfermerait le titulaire dans une boucle d'enrôlement que l'autre lui
+       épargne — et il ne saurait jamais laquelle utiliser. */
+    if (user.totpExemptedAt !== null) {
+      return reply.send(await sessionDeTitulaireDispense(user, request, "code à 6 chiffres"));
     }
 
     // Second facteur absent → enrôlement forcé, pas de session. Même contrat que

@@ -129,5 +129,21 @@ export const env = {
   documentEncryptionKey: documentEncryptionKey(jwtSecretValue),
   seedAdminEmail: process.env.SEED_ADMIN_EMAIL ?? "admin@ekbanking.dev",
   seedAdminPassword: seedPassword(),
-  seedAdminName: process.env.SEED_ADMIN_NAME ?? "Administrateur EKBANKING",
+  /**
+   * Nom d'affichage de l'administrateur initial — CHAÎNE VIDE PAR DÉFAUT, et
+   * c'est volontaire.
+   *
+   * Ce nom n'est pas décoratif : c'est lui que le titulaire lit au-dessus de
+   * chaque réponse dans sa messagerie (Message.senderName, figé à l'envoi) et
+   * dans l'e-mail qui l'en avertit. Y écrire « Administrateur EKBANKING »
+   * faisait deux dégâts : le client se voyait répondre par un « administrateur »
+   * (le vocabulaire interne de la banque, pas le sien), et surtout le nom de la
+   * marque était FIGÉ ICI — une banque installée sous un autre nom continuait
+   * d'écrire « EKBANKING » à ses clients.
+   *
+   * Vide ⇒ seed.ts compose « Conseiller <marque> » à partir de SiteSetting, la
+   * seule source de vérité de la marque. Renseignée, la variable gagne : un
+   * exploitant qui veut un autre libellé n'a rien à contourner.
+   */
+  seedAdminName: (process.env.SEED_ADMIN_NAME ?? "").trim(),
 };

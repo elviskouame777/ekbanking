@@ -23,7 +23,7 @@ import {
   SUPPORTED_IBAN_COUNTRIES,
 } from "../lib/iban.js";
 import { nomDuPays } from "../lib/coordonneesBancaires.js";
-import { getSiteSetting } from "../lib/siteConfig.js";
+import { getSiteSetting, nomConseillerParDefaut } from "../lib/siteConfig.js";
 import { notify, notifyAccountOwner } from "../lib/notifications.js";
 import {
   notifierTelegram,
@@ -104,6 +104,54 @@ const reasonSchema = z.object({ reason: z.string().min(1).max(280) });
 const adminPasswordSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(10, "Le mot de passe administrateur doit faire au moins 10 caractères"),
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   NOM D'AFFICHAGE D'UN ADMINISTRATEUR — CE QUE LE CLIENT LIT DE SA BANQUE
+
+   AdminUser.name n'est pas une étiquette interne : routes/messages.ts le recopie
+   dans Message.senderName à chaque réponse, et Message.senderName est FIGÉ à
+   l'envoi (schema.prisma). C'est donc ce nom, tel qu'il est au moment du clic
+   sur « Envoyer », que le titulaire lit au-dessus de la bulle — pour toujours.
+
+   Ce que la validation doit garantir, dans l'ordre :
+     · un nom NON VIDE. `name` est NOT NULL en base ; une chaîne blanche
+       passerait le typage et ferait retomber la messagerie sur son repli
+       (`auteur?.name?.trim() || auteur?.email`), c'est-à-dire l'ADRESSE E-MAIL
+       INTERNE de l'employé, affichée au client. Le min(2) ferme ça.
+     · une seule LIGNE. Ce nom voyage aussi dans un e-mail (variable
+       {{conseiller}}) : un retour chariot ou une tabulation n'y a rien à faire,
+       et les espaces multiples ne sont qu'une coquille. On normalise plutôt que
+       de refuser — un conseiller n'a pas à décoder un message d'erreur sur un
+       double espace.
+     · les caractères de contrôle retirés. Ils ne s'affichent pas, ne se
+       corrigent pas à l'œil, et polluent une trace qu'on relira des mois plus
+       tard.
+   Pas d'échappement HTML ici : les trois frontends posent ce nom en textContent
+   (règle F du projet). Échapper en base rendrait « Dupont &amp; Fils » visible
+   tel quel dans la messagerie.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const NOM_ADMIN_MAX = 60;
+const adminNameSchema = z.object({
+  name: z
+    .string({
+      required_error: "Le nom affiché est obligatoire.",
+      invalid_type_error: "Le nom affiché doit être du texte.",
+    })
+    .transform((valeur) =>
+      valeur
+        // Caractères de contrôle (retour chariot, tabulation, DEL) → espace,
+        // puis les espaces répétés ramenés à un seul.
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\u0000-\u001F\u007F]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+    )
+    .refine((valeur) => valeur.length >= 2, "Le nom affiché doit faire au moins 2 caractères")
+    .refine(
+      (valeur) => valeur.length <= NOM_ADMIN_MAX,
+      `Le nom affiché ne peut pas dépasser ${NOM_ADMIN_MAX} caractères`
+    ),
 });
 const adjustmentSchema = z.object({
   amount: z.number().refine((n) => n !== 0, "Le montant ne peut pas être nul"),
@@ -289,6 +337,102 @@ export async function adminRoutes(app: FastifyInstance) {
     return reply.send({
       message:
         "Mot de passe modifié. Les sessions administrateur déjà ouvertes restent valides jusqu'à leur expiration.",
+    });
+  });
+
+  /**
+   * Identité de l'administrateur connecté, telle qu'elle est EN BASE.
+   *
+   * Pourquoi cette lecture existe alors que le back-office affiche déjà un nom :
+   * ce nom vient de localStorage (`ek_admin_user`), figé à la connexion. Il
+   * survit des heures à un renommage fait ailleurs — autre poste, autre
+   * navigateur — et l'écran mentirait sur ce que les clients lisent réellement.
+   * La fiche de session interroge donc la base à son ouverture.
+   *
+   * `suggestion` : « Conseiller <marque> », recomposé depuis SiteSetting à
+   * chaque appel. Il n'est pas appliqué d'office (voir lib/siteConfig.ts) —
+   * l'écran s'en sert pour proposer le libellé et pour SIGNALER l'écart quand la
+   * banque a changé de marque sans que personne ne se soit renommé. C'est ce qui
+   * évite de recopier le nom de la banque dans le JavaScript du back-office.
+   */
+  app.get("/api/admin/profile", async (request, reply) => {
+    const admin = await prisma.adminUser.findUnique({
+      where: { id: request.auth!.sub },
+      select: { id: true, email: true, name: true, role: true },
+    });
+    if (!admin) return reply.code(401).send({ error: "Session invalide, reconnectez-vous." });
+
+    return reply.send({ admin, suggestion: await nomConseillerParDefaut() });
+  });
+
+  /**
+   * Renommage de l'administrateur connecté — le nom que les CLIENTS lisent.
+   *
+   * POURQUOI CETTE ROUTE EXISTE. Le nom du compte initial était posé par le seed
+   * (SEED_ADMIN_NAME) et le seed est idempotent : il sort en amont dès que
+   * l'e-mail existe, donc changer la variable d'environnement ne renomme JAMAIS
+   * un compte déjà créé. Sur toute installation déjà en service — c'est-à-dire
+   * toutes celles qui ont des clients — le nom était gravé, sans aucun écran
+   * pour le corriger. Les clients continuaient de se voir répondre par
+   * « Administrateur EKBANKING » : le vocabulaire interne de la banque, et le
+   * nom d'une marque parfois abandonnée depuis.
+   *
+   * PÉRIMÈTRE : SOI-MÊME, jamais un collègue. Même raison que
+   * /profile/password : un administrateur qui renomme un autre administrateur
+   * modifie la signature sous laquelle ce dernier a déjà écrit à des clients, et
+   * sous laquelle il écrira demain. Tant qu'il n'existe pas d'écran de gestion
+   * des comptes administrateurs (avec ses propres garde-fous), on ne l'ouvre pas
+   * par la petite porte du profil.
+   *
+   * CE QUE CE RENOMMAGE NE FAIT PAS, et c'est volontaire : il ne réécrit AUCUN
+   * message déjà parti. Message.senderName est figé à l'envoi (schema.prisma) —
+   * une conversation bancaire est une trace, et repeindre a posteriori le nom de
+   * l'expéditeur sur des messages déjà lus reviendrait à retoucher cette trace.
+   * Le client verra donc l'ancien nom au-dessus des anciennes bulles et le
+   * nouveau au-dessus des suivantes. L'écran le dit au conseiller avant qu'il ne
+   * valide, plutôt que de le lui faire découvrir.
+   *
+   * Pas de mot de passe demandé : contrairement au changement de mot de passe,
+   * ce geste ne prend pas le contrôle du compte et ne verrouille personne
+   * dehors. La trace (AuditLog, avant → après) est le contrôle proportionné.
+   */
+  app.put("/api/admin/profile/name", async (request, reply) => {
+    const parsed = adminNameSchema.safeParse(request.body);
+    /* Erreur rendue en CHAÎNE, pas en `flatten()`. Le flatten range le message
+       sous `fieldErrors.name`, là où le back-office ne lit que `formErrors[0]`
+       puis `error` : le conseiller récoltait « [object Object] » au lieu de la
+       phrase qui lui dit quoi corriger. */
+    if (!parsed.success) {
+      return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "Nom affiché invalide." });
+    }
+    const { name } = parsed.data;
+
+    const admin = await prisma.adminUser.findUnique({
+      where: { id: request.auth!.sub },
+      select: { id: true, email: true, name: true, role: true },
+    });
+    if (!admin) return reply.code(401).send({ error: "Session invalide, reconnectez-vous." });
+
+    // Aucun changement : on ne pose pas une ligne d'audit pour un clic à vide.
+    if (admin.name === name) {
+      return reply.send({ admin, message: "Ce nom est déjà celui de votre compte." });
+    }
+
+    const misAJour = await prisma.adminUser.update({
+      where: { id: admin.id },
+      data: { name },
+      select: { id: true, email: true, name: true, role: true },
+    });
+    await logAdminAction(admin.id, "ADMIN_NAME_CHANGED", "AdminUser", admin.id, {
+      avant: admin.name,
+      apres: misAJour.name,
+    });
+
+    return reply.send({
+      admin: misAJour,
+      message:
+        "Nom modifié. Vos prochaines réponses dans la messagerie partiront sous ce nom ; " +
+        "les messages déjà envoyés gardent celui sous lequel ils sont partis.",
     });
   });
 
@@ -940,10 +1084,48 @@ export async function adminRoutes(app: FastifyInstance) {
   });
 
   // ── Cartes ─────────────────────────────────────────────
-  app.get("/api/admin/cards", async (request) => {
+
+  /**
+   * LES SEULS FILTRES DE STATUT ACCEPTÉS PAR GET /api/admin/cards.
+   *
+   * Le filtre partait auparavant en base tel quel (`status as never`). Une
+   * valeur qui n'appartient pas à l'énumération faisait remonter l'exception
+   * Prisma jusqu'au gestionnaire d'erreurs par défaut, et le corps du 500
+   * rendu au navigateur contenait le CHEMIN ABSOLU du fichier source sur le
+   * serveur ainsi qu'un extrait du code. Mesuré : `?status=PAS_UN_STATUT`
+   * → 500 dont le message citait le chemin absolu du fichier et les lignes
+   * de cette route. Une simple casse différente suffisait (`?status=active`).
+   *
+   * Ce tableau est désormais l'UNIQUE endroit à compléter quand une valeur
+   * s'ajoute à CardStatus — c'est le rôle qu'occupait le cast `as never`, qui
+   * n'alertait sur rien. Et il ne se contente pas de le dire : le contrôle
+   * d'exhaustivité juste en dessous fait ÉCHOUER `tsc` tant qu'une valeur de
+   * l'énumération manque à l'appel.
+   */
+  const STATUTS_CARTE = ["PENDING", "ACTIVE", "BLOCKED", "REJECTED", "NOT_ACTIVATED"] as const;
+
+  /** CardStatus, sans dépendre de la forme sous laquelle Prisma exporte ses enums. */
+  type StatutCarte = NonNullable<Prisma.CardCreateInput["status"]>;
+  /** Vide tant que le tableau couvre l'énumération ; sinon la ligne suivante ne compile plus. */
+  type StatutCarteOublie = Exclude<StatutCarte, (typeof STATUTS_CARTE)[number]>;
+  const _STATUTS_CARTE_EXHAUSTIFS: [StatutCarteOublie] extends [never]
+    ? true
+    : "Complétez STATUTS_CARTE : une valeur de CardStatus n'y figure pas." = true;
+  void _STATUTS_CARTE_EXHAUSTIFS;
+
+  app.get("/api/admin/cards", async (request, reply) => {
     const { status } = request.query as { status?: string };
+    /* Une valeur inconnue est REFUSÉE (400), pas silencieusement ignorée :
+       rendre la liste complète sous un filtre que l'écran croit appliqué
+       ferait lire « Non activées » au-dessus de cartes actives. Le paramètre
+       absent ou vide reste, lui, la demande légitime de « toutes les cartes ». */
+    if (status && !(STATUTS_CARTE as readonly string[]).includes(status)) {
+      return reply.code(400).send({
+        error: `Filtre de statut inconnu : « ${status} ». Valeurs acceptées : ${STATUTS_CARTE.join(", ")}.`,
+      });
+    }
     return prisma.card.findMany({
-      where: status ? { status: status as never } : undefined,
+      where: status ? { status: status as StatutCarte } : undefined,
       omit: { panEncrypted: true, cvvEncrypted: true },
       include: { account: { include: { user: { omit: SECRETS_CLIENT } } } },
       orderBy: { requestedAt: "desc" },
@@ -958,7 +1140,17 @@ export async function adminRoutes(app: FastifyInstance) {
     });
     if (!card) return reply.code(404).send({ error: "Carte introuvable" });
     if (card.status !== "PENDING") {
-      return reply.code(409).send({ error: "Cette carte n'est pas en attente de validation" });
+      /* NOT_ACTIVATED N'EST PAS UNE DEMANDE : la carte est déjà émise, elle
+         porte déjà un numéro et un CVV. La réapprouver en générerait de
+         nouveaux et invaliderait ceux que le titulaire a peut-être déjà en
+         main. On l'oriente vers la remise en service, qui ne touche que le
+         statut : POST /api/admin/cards/:id/activate. */
+      return reply.code(409).send({
+        error:
+          card.status === "NOT_ACTIVATED"
+            ? "Cette carte est déjà émise et marquée « non activée ». Utilisez « Activer » pour la mettre en service : approuver de nouveau lui donnerait un numéro tout neuf."
+            : "Cette carte n'est pas en attente de validation",
+      });
     }
 
     /* AUCUNE CARTE N'EST ÉMISE SUR UN DOSSIER CLÔTURÉ.
@@ -1043,7 +1235,15 @@ export async function adminRoutes(app: FastifyInstance) {
     const card = await prisma.card.findUnique({ where: { id } });
     if (!card) return reply.code(404).send({ error: "Carte introuvable" });
     if (card.status !== "PENDING") {
-      return reply.code(409).send({ error: "Cette carte n'est pas en attente de validation" });
+      /* Même raison qu'à l'approbation : REJECTED clôt une DEMANDE. Une carte
+         déjà émise — active, bloquée ou non activée — ne se « rejette » pas ;
+         elle se bloque, ou se supprime si elle a été attribuée par erreur. */
+      return reply.code(409).send({
+        error:
+          card.status === "NOT_ACTIVATED"
+            ? "Cette carte est déjà émise et marquée « non activée » : une demande n'est plus en jeu. Supprimez-la si elle a été attribuée par erreur."
+            : "Cette carte n'est pas en attente de validation",
+      });
     }
 
     await prisma.card.update({
@@ -1064,32 +1264,130 @@ export async function adminRoutes(app: FastifyInstance) {
     return reply.send({ message: "Demande de carte rejetée" });
   });
 
+  /* ═══════════════════════════════════════════════════════════════════════
+     LES TROIS ROUTES QUI CHANGENT LE STATUT D'UNE CARTE PRENNENT LA CARTE
+     EN UN SEUL ORDRE SQL
+
+     LE DÉFAUT QUE CE BLOC FERME. /toggle-block, /deactivate et /activate
+     LISAIENT le statut (findUnique), décidaient, puis ÉCRIVAIENT dans un
+     SECOND ordre (update) qui ne redisait pas la condition. Entre les deux, un
+     autre conseiller pouvait écrire à son tour — et les mêmes boutons vivent
+     sur DEUX écrans, la liste des cartes et la fiche client. Les deux appels
+     répondaient alors 200, et le dernier à écrire gagnait. Mesuré : 25 tours,
+     /toggle-block et /deactivate lancés ensemble sur la même carte active,
+     24 tours où le blocage est confirmé à l'écran mais où la carte relue est
+     « non activée ». Un blocage disparaissait donc de l'écran du conseiller
+     ET de celui du titulaire, remplacé par un état qui dit « pas encore mise
+     en service » — exactement ce que le graphe des transitions ci-dessous dit
+     vouloir empêcher (« relabelliser une carte SANCTIONNÉE en non activée
+     effacerait la sanction »).
+
+     LE REMÈDE, DÉJÀ ÉCRIT PLUS HAUT POUR LES VIREMENTS (POST
+     /api/admin/transfers/:id/block) : condition et écriture dans le MÊME ordre,
+     par `updateMany`. Prisma le traduit en un `UPDATE "Card" … WHERE id = $1
+     AND status = $2 AND EXISTS(… dossier ouvert …)` — le statut reste un
+     prédicat de colonne, pas une sous-requête d'identifiants. Postgres
+     verrouille la ligne puis RÉÉVALUE ce prédicat sur la version validée : des
+     deux appels concurrents, un seul peut compter 1. L'autre compte 0, relit
+     la carte et rend le refus qui correspond à l'état RÉEL.
+
+     La lecture d'entrée demeure : elle sert à choisir le message et, pour la
+     bascule, à calculer l'état d'après. Elle ne garde plus rien à elle seule.
+     Audit, notification au titulaire et Telegram ne partent qu'après une prise
+     réussie : une action qui n'a rien écrit ne doit rien annoncer.
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  /** Ce qu'il faut lire d'une carte pour décider, refuser, tracer et notifier. */
+  const CARTE_POUR_STATUT = {
+    accountId: true,
+    status: true,
+    last4: true,
+    format: true,
+    account: { select: { status: true, user: { select: { status: true } } } },
+  } as const;
+  type CartePourStatut = Prisma.CardGetPayload<{ select: typeof CARTE_POUR_STATUT }>;
+
+  const lireCartePourStatut = (id: string) =>
+    prisma.card.findUnique({ where: { id }, select: CARTE_POUR_STATUT });
+
+  /**
+   * Compte ou titulaire clos : on ne retouche plus l'état des cartes. La
+   * clôture les a POSÉES à BLOCKED (routes/closure.ts) ; les rouvrir depuis
+   * ces routes contredirait la fermeture du dossier.
+   */
+  function motifDossierClos(carte: CartePourStatut): string | null {
+    if (carte.account.status === "CLOSED") {
+      return "Le compte de cette carte est clôturé : son état n'est plus modifiable.";
+    }
+    if (carte.account.user.status === "CLOSED") {
+      return "La relation de ce titulaire est clôturée : l'état de ses cartes n'est plus modifiable.";
+    }
+    return null;
+  }
+
+  /** La même condition, écrite pour le `where` d'un updateMany. */
+  const DOSSIER_OUVERT: Prisma.CardWhereInput = {
+    account: { status: { not: "CLOSED" }, user: { status: { not: "CLOSED" } } },
+  };
+
+  /**
+   * Refus quand la carte existe, qu'aucun motif connu ne s'applique, et que la
+   * prise a pourtant échoué : quelqu'un d'autre a écrit entre-temps. On ne
+   * rejoue RIEN — rejouer une bascule, c'est écrire l'inverse de ce que le
+   * conseiller a vu à l'écran.
+   */
+  const ETAT_CARTE_CHANGE =
+    "L'état de cette carte vient de changer (autre écran, ou clôture en cours). " +
+    "Rien n'a été modifié par cette demande : rechargez la page pour voir l'état réel.";
+
   app.post("/api/admin/cards/:id/toggle-block", async (request, reply) => {
     const { id } = request.params as { id: string };
-    const card = await prisma.card.findUnique({
-      where: { id },
-      include: { account: { select: { status: true, user: { select: { status: true } } } } },
-    });
-    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
-    if (card.status !== "ACTIVE" && card.status !== "BLOCKED") {
-      return reply.code(409).send({ error: "Seule une carte active ou bloquée peut changer d'état" });
-    }
 
-    /* La clôture DÉSACTIVE les cartes en POSANT l'état BLOCKED (routes/
-       closure.ts). Ce bouton, lui, BASCULE : un second clic les aurait toutes
-       réactivées sur un compte — ou un titulaire — clos. Le refus est dans la
-       route, pas seulement dans l'écran. */
-    if (card.account.status === "CLOSED" || card.account.user.status === "CLOSED") {
-      return reply.code(409).send({
-        error:
-          card.account.status === "CLOSED"
-            ? "Le compte de cette carte est clôturé : la carte reste désactivée."
-            : "La relation de ce titulaire est clôturée : ses cartes restent désactivées.",
-      });
-    }
+    /* CE GARDE N'EST PAS ÉLARGI À NOT_ACTIVATED, ET C'EST UNE DÉCISION.
+       1) Bloquer n'aurait aucun objet : une carte non activée n'ouvre déjà
+          rien — POST /api/client/cards/:id/reveal exige ACTIVE, et une carte
+          ne porte aucune écriture du grand livre. Il n'y a rien à fermer.
+       2) L'état d'après est calculé par BASCULE binaire. Si on laissait entrer
+          NOT_ACTIVATED sans la réécrire, « Débloquer » la ferait passer à
+          ACTIVE — c'est-à-dire mettre une carte en service par le bouton de
+          déblocage, hors de POST .../activate et de sa trace.
+       Une carte non activée perdue ou compromise se SUPPRIME (DELETE
+       /api/admin/cards/:id) : cela efface aussi son numéro chiffré, ce qu'un
+       blocage ne ferait pas.
+       Écrit UNE fois et appelé DEUX fois : à la lecture d'entrée, puis sur
+       l'état relu si la prise a échoué. Les deux refus disent donc la même
+       chose, ce qui est le point — le second n'est pas un refus au rabais. */
+    const motifRefus = (c: CartePourStatut): string | null => {
+      if (c.status !== "ACTIVE" && c.status !== "BLOCKED") {
+        return c.status === "NOT_ACTIVATED"
+          ? "Cette carte n'est pas activée : elle n'ouvre rien, il n'y a donc rien à bloquer. Activez-la d'abord, ou supprimez-la si elle a été attribuée par erreur."
+          : "Seule une carte active ou bloquée peut changer d'état";
+      }
+      /* La clôture DÉSACTIVE les cartes en POSANT l'état BLOCKED. Ce bouton,
+         lui, BASCULE : un second clic les aurait toutes réactivées sur un
+         compte — ou un titulaire — clos. */
+      return motifDossierClos(c);
+    };
+
+    const card = await lireCartePourStatut(id);
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    const refus = motifRefus(card);
+    if (refus) return reply.code(409).send({ error: refus });
 
     const nextStatus = card.status === "ACTIVE" ? "BLOCKED" : "ACTIVE";
-    await prisma.card.update({ where: { id }, data: { status: nextStatus } });
+    /* `status: card.status` : la bascule ne s'applique qu'à l'état EXACT qui a
+       été lu et affiché. Si la carte a changé entre-temps, la prise compte 0
+       plutôt que d'écrire l'inverse de ce que le conseiller croyait faire. */
+    const prise = await prisma.card.updateMany({
+      where: { id, status: card.status, ...DOSSIER_OUVERT },
+      data: { status: nextStatus },
+    });
+    if (prise.count === 0) {
+      const relue = await lireCartePourStatut(id);
+      if (!relue) return reply.code(404).send({ error: "Carte introuvable" });
+      return reply.code(409).send({ error: motifRefus(relue) ?? ETAT_CARTE_CHANGE });
+    }
+
     await logAdminAction(request.auth!.sub, "TOGGLE_CARD_BLOCK", "Card", id, { nextStatus });
     notifierTelegram(
       "carte_decision",
@@ -1101,6 +1399,163 @@ export async function adminRoutes(app: FastifyInstance) {
       ]
     );
     return reply.send({ status: nextStatus });
+  });
+
+  /* ====================================================================
+     MISE EN SERVICE D'UNE CARTE ÉMISE — les deux sens
+     ====================================================================
+     DEUX ROUTES EXPLICITES, PAS UNE BASCULE. La bascule de blocage juste
+     au-dessus porte déjà son propre avertissement : un second clic rejoue
+     l'état inverse, ce qui est précisément le piège quand deux écrans (la
+     liste des cartes et la fiche client) proposent le même bouton. Ici,
+     « /deactivate » POSE NOT_ACTIVATED et « /activate » POSE ACTIVE : deux
+     clics de suite sur le même bouton ne font rien de plus qu'un seul.
+
+     LE GRAPHE COMPLET DES TRANSITIONS DE CardStatus, après ces deux routes :
+       PENDING       → ACTIVE | REJECTED      (approve / reject)
+       ACTIVE        ⇄ BLOCKED                (toggle-block)
+       ACTIVE        ⇄ NOT_ACTIVATED          (deactivate / activate)
+     NOT_ACTIVATED n'a donc d'arête qu'avec ACTIVE. Depuis BLOCKED, il faut
+     d'abord débloquer : relabelliser une carte SANCTIONNÉE en « non activée »
+     effacerait la sanction de l'écran, alors que les deux états n'ouvrent
+     rien de la même manière.
+
+     AUCUN MONTANT, AUCUNE ÉCRITURE : une carte ne porte aucune relation vers
+     LedgerEntry ni vers Transfer. Ces deux routes ne touchent qu'une colonne
+     de statut. Ni le numéro chiffré ni le CVV ne sont lus, écrits ni
+     régénérés — c'est toute la différence avec « Approuver ».
+  */
+
+  /** Marque une carte ACTIVE comme « non activée » : émise, pas encore en service. */
+  app.post("/api/admin/cards/:id/deactivate", async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    const motifRefus = (c: CartePourStatut): string | null => {
+      if (c.status === "NOT_ACTIVATED") return "Cette carte est déjà marquée « non activée »";
+      if (c.status !== "ACTIVE") {
+        return c.status === "BLOCKED"
+          ? "Cette carte est bloquée. Débloquez-la d'abord si vous voulez la remettre à l'état « non activée » : les deux états ne disent pas la même chose au titulaire."
+          : "Seule une carte active peut être marquée « non activée » : les autres ne sont pas encore émises.";
+      }
+      return motifDossierClos(c);
+    };
+
+    const card = await lireCartePourStatut(id);
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    const refus = motifRefus(card);
+    if (refus) return reply.code(409).send({ error: refus });
+
+    /* LA GARDE EST DANS L'ORDRE D'ÉCRITURE. Sans `status: "ACTIVE"` ici, un
+       blocage confirmé à la même seconde depuis l'autre écran était écrasé et
+       la carte s'affichait « non activée » : la sanction disparaissait. */
+    const prise = await prisma.card.updateMany({
+      where: { id, status: "ACTIVE", ...DOSSIER_OUVERT },
+      data: { status: "NOT_ACTIVATED" },
+    });
+    if (prise.count === 0) {
+      const relue = await lireCartePourStatut(id);
+      if (!relue) return reply.code(404).send({ error: "Carte introuvable" });
+      return reply.code(409).send({ error: motifRefus(relue) ?? ETAT_CARTE_CHANGE });
+    }
+
+    await logAdminAction(request.auth!.sub, "DEACTIVATE_CARD", "Card", id, {
+      statutAvant: "ACTIVE",
+      nouveauStatut: "NOT_ACTIVATED",
+      last4: card.last4,
+      format: card.format,
+    });
+
+    /* Le titulaire l'apprend dans son espace, il ne le découvre pas en
+       ouvrant par hasard la page de ses cartes : la mention « non activée »
+       lui retire l'accès au numéro complet. Jamais attendue (voir
+       lib/notifications.ts) : une notification perdue n'annule pas l'acte. */
+    void notifyAccountOwner(
+      card.accountId,
+      "CARD_STATUS",
+      "Votre carte n'est pas encore activée",
+      card.format === "PHYSICAL"
+        ? `Votre carte ${card.last4 ? `se terminant par ${card.last4} ` : ""}est établie mais pas encore activée. Elle vous parvient par courrier ; son numéro complet sera consultable ici dès que votre conseiller aura confirmé l'activation.`
+        : `Votre carte ${card.last4 ? `se terminant par ${card.last4} ` : ""}est établie mais pas encore activée. Son numéro complet sera consultable ici dès que votre conseiller aura confirmé l'activation.`,
+      "/app/cards.html"
+    );
+
+    notifierTelegram("carte_decision", "Carte marquée NON ACTIVÉE", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: (await titulaireDuCompte(card.accountId)).nom },
+      { label: "Carte", valeur: card.last4 ? `•••• ${card.last4}` : "sans numéro enregistré" },
+      { label: "Format", valeur: libelleFormatCarte(card.format) },
+    ]);
+
+    return reply.send({
+      status: "NOT_ACTIVATED",
+      message:
+        "Carte marquée « non activée ». Le titulaire la voit désormais ainsi et ne peut plus consulter son numéro complet ; son numéro chiffré, lui, est conservé.",
+    });
+  });
+
+  /** Remet en service une carte « non activée ». C'est le chemin de retour. */
+  app.post("/api/admin/cards/:id/activate", async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    /* GARDE ESSENTIELLE : cette route ne prend QUE des cartes non activées.
+       Elle pose ACTIVE sans générer de numéro, sans CVV, sans courrier et
+       sans la trace « APPROVE_CARD ». L'ouvrir à PENDING mettrait en service
+       une carte qui n'a jamais été émise — une carte active sans numéro. */
+    const motifRefus = (c: CartePourStatut): string | null => {
+      if (c.status !== "NOT_ACTIVATED") {
+        return c.status === "ACTIVE"
+          ? "Cette carte est déjà active"
+          : c.status === "PENDING"
+            ? "Cette carte n'est pas encore émise : passez par « Approuver », qui lui attribue son numéro et son CVV."
+            : "Seule une carte marquée « non activée » peut être remise en service ici.";
+      }
+      return motifDossierClos(c);
+    };
+
+    const card = await lireCartePourStatut(id);
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    const refus = motifRefus(card);
+    if (refus) return reply.code(409).send({ error: refus });
+
+    /* La même garde que ci-dessus, mais dans l'ordre qui écrit : une clôture
+       qui bloque les cartes à la même seconde ne doit pas voir la sienne
+       remise en service par cet appel. */
+    const prise = await prisma.card.updateMany({
+      where: { id, status: "NOT_ACTIVATED", ...DOSSIER_OUVERT },
+      data: { status: "ACTIVE" },
+    });
+    if (prise.count === 0) {
+      const relue = await lireCartePourStatut(id);
+      if (!relue) return reply.code(404).send({ error: "Carte introuvable" });
+      return reply.code(409).send({ error: motifRefus(relue) ?? ETAT_CARTE_CHANGE });
+    }
+
+    await logAdminAction(request.auth!.sub, "ACTIVATE_CARD", "Card", id, {
+      statutAvant: "NOT_ACTIVATED",
+      nouveauStatut: "ACTIVE",
+      last4: card.last4,
+      format: card.format,
+    });
+
+    void notifyAccountOwner(
+      card.accountId,
+      "CARD_STATUS",
+      "Votre carte est activée",
+      `Votre carte ${card.last4 ? `se terminant par ${card.last4} ` : ""}est désormais active. Vous pouvez consulter son numéro complet et son cryptogramme depuis votre espace, rubrique « Mes cartes ».`,
+      "/app/cards.html"
+    );
+
+    notifierTelegram("carte_decision", "Carte remise en service", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: (await titulaireDuCompte(card.accountId)).nom },
+      { label: "Carte", valeur: card.last4 ? `•••• ${card.last4}` : "sans numéro enregistré" },
+    ]);
+
+    return reply.send({
+      status: "ACTIVE",
+      message:
+        "Carte activée. Le titulaire peut de nouveau consulter son numéro et son CVV depuis son espace client.",
+    });
   });
 
   /**
@@ -1115,6 +1570,24 @@ export async function adminRoutes(app: FastifyInstance) {
       include: { account: { include: { user: { omit: SECRETS_CLIENT } } } },
     });
     if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    /* CE TEST PORTE SUR LE PAN, PAS SUR LE STATUT — et c'est volontaire.
+       Une carte NOT_ACTIVATED garde le numéro chiffré qu'elle avait quand elle
+       était active : l'administrateur peut donc encore le lire, chaque lecture
+       étant nominative et journalisée juste en dessous. C'est ce qu'il faut
+       pour établir une carte physique avant de la mettre en service. Le
+       TITULAIRE, lui, ne l'obtient pas : POST /api/client/cards/:id/reveal
+       exige ACTIVE (routes/client.ts).
+
+       L'ÉCRAN SUIT DÉSORMAIS CE DROIT. Il ne proposait « Révéler » que sur une
+       carte active : le seul moment où le conseiller a besoin de relire le
+       numéro — la carte est émise, elle part à l'impression ou par la poste,
+       elle n'est pas encore en service — était précisément celui où le bouton
+       manquait. Le contournement mesuré était pire que le geste : activer puis
+       désactiver pour lire, soit DEUX notifications contradictoires au
+       titulaire et une fenêtre pendant laquelle il pouvait, lui, révéler son
+       numéro. admin-panel/cards.html rend donc le bouton sur ACTIVE et sur
+       NOT_ACTIVATED. Aucun droit nouveau n'est créé ici : la lecture reste
+       nominative et journalisée (REVEAL_CARD, juste en dessous). */
     if (!card.panEncrypted) {
       return reply.code(409).send({
         error:

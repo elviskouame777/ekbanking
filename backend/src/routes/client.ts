@@ -175,10 +175,21 @@ export async function clientRoutes(app: FastifyInstance) {
       where: { id, account: { userId: request.auth!.sub } },
     });
     if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    /* LE REFUS VIENT TOUT SEUL POUR UNE CARTE « NON ACTIVÉE » : ce test exige
+       ACTIVE, et NOT_ACTIVATED ne l'est pas. C'est cohérent — une carte qui
+       n'est pas encore en service n'a pas à livrer son numéro — mais le
+       message ne doit pas être sec pour autant : le titulaire doit lire
+       POURQUOI et QUOI FAIRE, pas « seule une carte active ». L'écran ne
+       propose d'ailleurs pas le bouton dans ce cas (client-app/cards.html) ;
+       cette phrase est le filet, pour un appel direct ou une carte dont
+       l'état a changé pendant que la page était ouverte. */
     if (card.status !== "ACTIVE") {
-      return reply
-        .code(403)
-        .send({ error: "Seule une carte active peut être consultée. Contactez votre conseiller." });
+      return reply.code(403).send({
+        error:
+          card.status === "NOT_ACTIVATED"
+            ? "Cette carte n'est pas encore activée : son numéro complet sera consultable ici dès que votre conseiller aura confirmé l'activation."
+            : "Seule une carte active peut être consultée. Contactez votre conseiller.",
+      });
     }
     if (!card.panEncrypted) {
       return reply.code(409).send({

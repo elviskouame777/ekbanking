@@ -1,0 +1,27 @@
+-- ===========================================================================
+-- CARTE « NON ACTIVEE » — la valeur NOT_ACTIVATED de l'enumeration CardStatus
+--
+-- POURQUOI CE FICHIER NE CONTIENT QU'UN SEUL « ALTER TYPE ».
+-- Postgres interdit d'UTILISER une valeur d'enumeration dans la meme
+-- transaction que celle qui l'a ajoutee, et « prisma migrate deploy » enveloppe
+-- CHAQUE fichier de migration dans une transaction. Toute instruction qui
+-- ecrirait 'NOT_ACTIVATED' (valeur par defaut, mise a jour de donnees,
+-- contrainte CHECK) echouerait donc ici. Precedent : la migration
+-- 20260809200000_cloture_enums, dont les COLONNES sont arrivees dans un second
+-- fichier horodate plus tard.
+--
+-- « IF NOT EXISTS » rend le fichier rejouable : reappliquer la migration sur
+-- une base ou la valeur existe deja ne casse pas le deploiement.
+--
+-- AUCUNE DONNEE N'EST TOUCHEE. Ajouter une valeur a une enumeration ne modifie
+-- aucune ligne existante : toutes les cartes gardent le statut qu'elles ont.
+-- Le defaut de la colonne Card.status reste PENDING, il n'est pas reecrit.
+-- Aucune ecriture comptable n'est creee, modifiee ni supprimee.
+--
+-- LE STATUT N'EST POSE QUE PAR UN ADMINISTRATEUR, depuis
+-- POST /api/admin/cards/:id/deactivate, et retire par
+-- POST /api/admin/cards/:id/activate. Il ne se derive PAS du format de la
+-- carte : une carte physique deja emise et active le reste.
+-- ===========================================================================
+
+ALTER TYPE "CardStatus" ADD VALUE IF NOT EXISTS 'NOT_ACTIVATED';

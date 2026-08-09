@@ -1,0 +1,61 @@
+-- ===========================================================================
+-- MESSAGERIE : MASQUAGE ADMINISTRATIF D'UNE CONVERSATION
+--
+-- Le back-office gagne un bouton « Vider la conversation ». TROIS COLONNES,
+-- toutes NULLABLES ET SANS DEFAUT : de purs ALTER TABLE ... ADD COLUMN, pas de
+-- reecriture de table, pas de verrou au-dela des metadonnees, aucune ligne
+-- existante invalidee, aucun message existant masque au passage.
+--
+-- ON MASQUE, ON N'EFFACE PAS — ET LE CHOIX EST STRUCTUREL, PAS PRUDENTIEL
+--
+-- 1. LE RANG NE DOIT PAS ETRE REATTRIBUE. Message.seq est unique dans le fil
+--    (@@unique(conversationId, seq)) et sert de CURSEUR au sondage des deux
+--    interfaces. Un DELETE laisserait Conversation.lastSeq en avance sur des
+--    lignes disparues — ou pire, inviterait un jour a le faire reculer, ce qui
+--    reattribuerait un rang deja connu d'un navigateur ouvert : le sondage
+--    sauterait alors le message neuf, definitivement.
+--
+-- 2. LE FREIN ANTI-INONDATION COMPTE DES LIGNES DE "Message". Vingt messages
+--    par tranche de cinq minutes, comptes DANS la transaction qui distribue le
+--    rang. Un effacement reel rendrait a un client vingt jetons d'envoi en une
+--    seconde : le bouton de menage du back-office deviendrait un bouton de
+--    deblocage du plafond d'envoi. Avec "hiddenAt", ce comptage ne bouge pas
+--    d'une ligne — a la condition, ecrite dans routes/messages.ts, de ne JAMAIS
+--    y ajouter "hiddenAt IS NULL".
+--
+-- 3. UNE CORRESPONDANCE BANCAIRE EST UNE TRACE. Ce que la banque a ecrit a un
+--    titulaire est ce qui sera relu en cas de contestation. Le masquage la
+--    laisse en base, dans l'export RGPD du titulaire, et il est REVERSIBLE
+--    (route .../messages/restore). CE QUE LA BANQUE PERDRAIT AVEC UN VRAI
+--    EFFACEMENT : la preuve de ses propres engagements, la possibilite de
+--    repondre a une reclamation, et le droit d'acces du client sur des messages
+--    qu'il n'a peut-etre jamais lus.
+--
+-- "Message"."hiddenAt"
+--    Instant du masquage. NULL = visible : c'est l'etat de toute la
+--    correspondance anterieure a ce deploiement.
+--
+-- "Conversation"."messagesHiddenSeq"
+--    Rang JUSQU'AUQUEL le masquage porte, releve sous le verrou de ligne de la
+--    conversation pour ne pas avaler un message arrive pendant l'operation.
+--    Ce n'est PAS lastSeq : celui-ci ne recule sous aucun pretexte.
+--    Il sert aussi de SIGNAL aux deux ecrans — le sondage ne demande que « la
+--    suite » (?apres=<seq>), une disparition lui est structurellement
+--    invisible ; les frontends comparent cette valeur d'un tour a l'autre et
+--    reconstruisent le fil quand elle change.
+--
+-- "Conversation"."messagesHiddenAt"
+--    Date du masquage, affichee au conseiller ET au titulaire. Sans elle, un
+--    fil vide ne dit pas s'il n'a jamais rien contenu ou s'il a ete vide.
+--
+-- LE MOTIF ECRIT n'est PAS stocke ici : il va dans AuditLog.meta, avec l'acteur
+-- et le rang atteint (actions CLEAR_CLIENT_MESSAGES / RESTORE_CLIENT_MESSAGES).
+-- Aucun corps de message n'est recopie nulle part.
+--
+-- Le grand livre (LedgerEntry) et les montants ne sont touches par rien ici.
+-- ===========================================================================
+
+ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "hiddenAt" TIMESTAMP(3);
+
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "messagesHiddenAt" TIMESTAMP(3);
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "messagesHiddenSeq" INTEGER;

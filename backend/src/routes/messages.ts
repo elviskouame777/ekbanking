@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireClient, requireAdmin } from "../lib/auth.js";
@@ -108,6 +109,55 @@ import { notifierParEmail, baseUrlPublique } from "../lib/mailer.js";
  *     jamais un COUNT sur la table des messages.
  *  3. `Cache-Control: no-store` sur tout ce qui est sondé : sans cela, un
  *     mandataire pourrait servir un fil périmé — ou pire, celui d'un autre.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * MASQUER PLUTÔT QU'EFFACER — LE BOUTON « VIDER LA CONVERSATION »
+ *
+ * Le back-office peut retirer des DEUX écrans l'historique d'un fil. Il POSE
+ * `Message.hiddenAt` ; il n'émet AUCUN DELETE. Ce n'est pas de la prudence, ce
+ * sont trois mécaniques de ce fichier qui l'imposent.
+ *
+ * 1. LE RANG NE SE RÉATTRIBUE PAS. `seq` est unique dans le fil et sert de
+ *    CURSEUR aux deux sondages. `lastSeq` ne recule donc JAMAIS, même quand il
+ *    ne reste plus un seul message visible : le faire reculer redistribuerait
+ *    un rang qu'un navigateur ouvert connaît déjà, et son `?apres=` sauterait
+ *    le message neuf — définitivement, puisque le sondage ne redemande jamais
+ *    en arrière.
+ *
+ * 2. LE FREIN ANTI-INONDATION COMPTE DES LIGNES DE `Message` (voir
+ *    ajouterMessage). Un effacement réel rendrait à un client ses 20 jetons
+ *    d'envoi en une seconde : le bouton de ménage du conseiller deviendrait un
+ *    bouton de déblocage du plafond. ⚠️ COROLLAIRE À NE PAS DÉFAIRE : le
+ *    comptage du frein ne filtre PAS `hiddenAt`. C'est le seul endroit du
+ *    fichier où un message masqué compte encore.
+ *
+ * 3. UNE CORRESPONDANCE BANCAIRE EST UNE TRACE. Ce que la banque a écrit à un
+ *    titulaire est ce qui se relit en cas de contestation. Le masquage la
+ *    laisse en base, la laisse dans l'export RGPD du titulaire
+ *    (lib/exportDonnees.ts §7, VOLONTAIREMENT inchangé : le masquage est une
+ *    décision d'AFFICHAGE de la banque, pas une amputation du droit d'accès du
+ *    client), et il est RÉVERSIBLE — ce qu'un effacement ne serait jamais.
+ *
+ * CE QUE LA BANQUE PERDRAIT EN EFFAÇANT VRAIMENT : la preuve de ses propres
+ * engagements, la capacité de répondre à une réclamation, la cohérence de
+ * `lastSeq` avec les curseurs déjà distribués, et l'étanchéité du plafond
+ * d'envoi. Le seul gain serait quelques kilo-octets.
+ *
+ * ── CE QUI EST REMIS D'APLOMB À CHAQUE MASQUAGE (realignerFil) ─────────────
+ * `unreadForClient` / `unreadForAdmin` recomptés sur les messages VISIBLES —
+ * sans quoi une pastille annoncerait des messages qui ne s'affichent plus ;
+ * `lastPreview`, `lastSenderType`, `lastMessageAt` recalculés sur le dernier
+ * message visible — sans quoi la corbeille garderait un aperçu fantôme.
+ * NE SONT PAS TOUCHÉS : `lastSeq` (§1) et `lastClientEmailAt` (le rabaisser
+ * rouvrirait la vanne à courriels de regroupement).
+ *
+ * ── ET L'ÉCRAN DÉJÀ OUVERT ? ──────────────────────────────────────────────
+ * Le sondage ne demande que « la suite » : une disparition lui est
+ * structurellement invisible, et un onglet ouvert continuerait d'afficher des
+ * bulles fantômes jusqu'au rechargement. D'où `Conversation.messagesHiddenSeq`,
+ * servi aux deux frontends (`masqueeJusqua`) : ils le comparent d'un tour à
+ * l'autre et reconstruisent le fil quand il change. C'est le SEUL signal de
+ * retrait de ce protocole.
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
@@ -275,15 +325,60 @@ function vueMessage(m: LigneMessage) {
   };
 }
 
+/**
+ * Colonnes de `Conversation` que lisent les deux projections ci-dessous.
+ *
+ * Écrit UNE fois et réutilisé partout : c'est ce qui garantit que le signal de
+ * masquage (`messagesHiddenSeq`) voyage dans TOUTES les réponses — y compris
+ * celle du sondage incrémental, qui est justement la seule que les frontends
+ * reçoivent quand l'historique disparaît sous leurs yeux.
+ */
+const SELECT_CONVERSATION = {
+  id: true,
+  status: true,
+  lastSeq: true,
+  lastMessageAt: true,
+  lastSenderType: true,
+  unreadForClient: true,
+  unreadForAdmin: true,
+  clientLastReadAt: true,
+  adminLastReadAt: true,
+  messagesHiddenAt: true,
+  messagesHiddenSeq: true,
+} as const;
+
 type LigneConversation = {
   status: string;
   lastSeq: number;
   lastMessageAt: Date;
+  lastSenderType: string | null;
   unreadForClient: number;
   unreadForAdmin: number;
   clientLastReadAt: Date | null;
   adminLastReadAt: Date | null;
+  messagesHiddenAt: Date | null;
+  messagesHiddenSeq: number | null;
 };
+
+/**
+ * « Dernier message » d'un fil qui n'en contient plus aucun de visible.
+ *
+ * `lastMessageAt` est NON NULLABLE en base (il porte le tri de la corbeille) :
+ * après un masquage total il retombe sur la date de création du fil. L'afficher
+ * comme « dernier message le … » serait faux. `lastSenderType`, lui, EST nul
+ * exactement quand aucun message visible ne subsiste — c'est donc lui qui dit
+ * la vérité, et cette règle vaut aussi pour un fil neuf qui n'a jamais servi.
+ */
+function dateDernierMessage(
+  /* Volontairement PLUS LARGE que `LigneConversation` : la fonction ne lit que
+     ces deux colonnes, et la corbeille du back-office en projette un jeu
+     différent (elle n'a besoin ni des compteurs du client ni de la borne de
+     masquage). Exiger la ligne entière l'aurait tenue à l'écart de l'helper —
+     c'est exactement ce qui s'était produit. */
+  c: Pick<LigneConversation, "lastMessageAt" | "lastSenderType">
+): Date | null {
+  return c.lastSenderType ? c.lastMessageAt : null;
+}
 
 /** Ce que le TITULAIRE voit de l'état de son fil. */
 function vueConversationClient(c: LigneConversation | null) {
@@ -295,6 +390,8 @@ function vueConversationClient(c: LigneConversation | null) {
       dernierMessageAt: null as Date | null,
       nonLus: 0,
       luParLaBanqueAt: null as Date | null,
+      masqueeJusqua: 0,
+      masqueeAt: null as Date | null,
     };
   }
   return {
@@ -302,11 +399,20 @@ function vueConversationClient(c: LigneConversation | null) {
     statut: c.status,
     /** Dernier numéro d'ordre du fil : c'est le curseur à renvoyer en `?apres=`. */
     dernierSeq: c.lastSeq,
-    dernierMessageAt: c.lastMessageAt,
+    dernierMessageAt: dateDernierMessage(c),
     /** Messages de la banque que le titulaire n'a pas encore relevés. */
     nonLus: c.unreadForClient,
     /** Dernière relève de la banque (« votre conseiller a lu jusqu'ici »). */
     luParLaBanqueAt: c.adminLastReadAt,
+    /**
+     * SIGNAL DE RETRAIT. Rang jusqu'auquel l'historique a été masqué par la
+     * banque ; 0 = rien de masqué. L'écran compare cette valeur d'un tour de
+     * sondage à l'autre : quand elle change, il reconstruit son fil au lieu de
+     * garder à l'affichage des bulles qui ne sont plus servies.
+     */
+    masqueeJusqua: c.messagesHiddenSeq ?? 0,
+    /** Date du masquage — ce qui permet à l'écran de DIRE pourquoi il est vide. */
+    masqueeAt: c.messagesHiddenAt,
   };
 }
 
@@ -321,6 +427,8 @@ function vueConversationAdmin(c: (LigneConversation & { id: string }) | null) {
       dernierMessageAt: null as Date | null,
       nonLus: 0,
       luParLeClientAt: null as Date | null,
+      masqueeJusqua: 0,
+      masqueeAt: null as Date | null,
     };
   }
   return {
@@ -328,10 +436,13 @@ function vueConversationAdmin(c: (LigneConversation & { id: string }) | null) {
     id: c.id,
     statut: c.status,
     dernierSeq: c.lastSeq,
-    dernierMessageAt: c.lastMessageAt,
+    dernierMessageAt: dateDernierMessage(c),
     /** Messages du client que la banque n'a pas encore relevés. */
     nonLus: c.unreadForAdmin,
     luParLeClientAt: c.clientLastReadAt,
+    /** Même signal que côté client : voir vueConversationClient. */
+    masqueeJusqua: c.messagesHiddenSeq ?? 0,
+    masqueeAt: c.messagesHiddenAt,
   };
 }
 
@@ -374,6 +485,68 @@ function refusCurseur(erreur: z.ZodError): string {
 }
 
 const idSchema = z.string().uuid();
+
+/**
+ * MOTIF ÉCRIT, exigé pour masquer et pour rétablir.
+ *
+ * Même moule que les trois filets d'adminSecurity.ts : `min(3)` — assez pour
+ * refuser un « . » posé pour passer la validation, assez court pour ne pas
+ * pousser un conseiller pressé à écrire n'importe quoi de long. Il part dans
+ * `AuditLog.meta`, jamais ailleurs, et il ne contient par construction aucun
+ * secret : c'est une phrase d'employé, pas une donnée du client.
+ */
+const motifSchema = z.object({
+  motif: z.string().trim().min(3).max(500),
+});
+
+/* ─────────────────────────────────────────────────────────────
+   LECTURE D'UNE FENÊTRE DU FIL
+
+   UNE seule fonction pour les DEUX écrans. Les trois branches étaient
+   dupliquées mot pour mot dans la route cliente et dans la route admin : c'est
+   exactement le genre d'endroit où l'un des deux côtés aurait fini par oublier
+   le filtre `hiddenAt`, et où un message masqué serait resté visible du seul
+   côté qui compte le moins.
+   ───────────────────────────────────────────────────────────── */
+
+/**
+ * @param apres  relevé incrémental : ce qui a été écrit après ce rang.
+ * @param avant  page antérieure : les messages qui précèdent ce rang.
+ *               Les deux sont mutuellement exclusifs (curseurSchema).
+ *
+ * `plusAnciens` n'est PAS déduit de `messages[0].seq > 1`, et c'est le
+ * masquage qui l'a rendu faux : le rang 1 peut avoir été masqué, auquel cas la
+ * règle affichait pour toujours un bouton « Messages plus anciens » qui ne
+ * rendait rien. On lit donc UN message de plus que la page demandée — le
+ * surplus prouve qu'il en reste, sans coûter une seconde requête.
+ */
+async function lireFenetre(conversationId: string, apres?: number, avant?: number) {
+  if (apres !== undefined) {
+    const messages = await prisma.message.findMany({
+      where: { conversationId, hiddenAt: null, seq: { gt: apres } },
+      orderBy: { seq: "asc" },
+      take: PAGE_INCREMENT,
+      select: SELECT_MESSAGE,
+    });
+    /* Un relevé incrémental ne dit rien de ce qui précède la première page :
+       le frontend ne s'en sert pas non plus (charge.incrementiel). */
+    return { messages, plusAnciens: false };
+  }
+
+  const taille = avant !== undefined ? PAGE_ANTERIEURE : PAGE_INITIALE;
+  const page = await prisma.message.findMany({
+    where: {
+      conversationId,
+      hiddenAt: null,
+      ...(avant !== undefined ? { seq: { lt: avant } } : {}),
+    },
+    orderBy: { seq: "desc" },
+    take: taille + 1,
+    select: SELECT_MESSAGE,
+  });
+
+  return { messages: page.slice(0, taille).reverse(), plusAnciens: page.length > taille };
+}
 
 /* ─────────────────────────────────────────────────────────────
    ÉCRITURE
@@ -464,14 +637,7 @@ async function ajouterMessage(params: {
         ...(params.rouvrir ? { status: STATUT_OUVERTE } : {}),
       },
       select: {
-        id: true,
-        status: true,
-        lastSeq: true,
-        lastMessageAt: true,
-        unreadForClient: true,
-        unreadForAdmin: true,
-        clientLastReadAt: true,
-        adminLastReadAt: true,
+        ...SELECT_CONVERSATION,
         /* Lu ICI, dans la transaction qui écrit déjà la ligne, pour que la
            décision d'envoyer un courriel au titulaire ne coûte pas une requête
            de plus sur le chemin de la réponse du conseiller. Ne sort dans
@@ -494,7 +660,18 @@ async function ajouterMessage(params: {
        validation du précédent, et lit un compteur exact.
 
        Lever ANNULE la transaction : ni message, ni incrément de `lastSeq`, ni
-       compteur de non-lus — un envoi refusé ne laisse aucune trace. */
+       compteur de non-lus — un envoi refusé ne laisse aucune trace.
+
+       ⚠️ NE JAMAIS AJOUTER `hiddenAt: null` À CE COMPTAGE. C'est le SEUL
+       endroit du fichier où un message masqué compte encore, et c'est
+       délibéré : sans cela, le bouton « Vider la conversation » du back-office
+       rendrait instantanément ses 20 jetons d'envoi à un client qui venait de
+       les épuiser — un outil de ménage deviendrait un outil de déblocage du
+       plafond. Le frein compte des LIGNES écrites dans la fenêtre, pas des
+       lignes affichées ; masquer n'écrit rien, donc masquer ne libère rien.
+       C'est aussi la raison pour laquelle le masquage n'est PAS un DELETE :
+       un DELETE, lui, relâcherait ce frein sans qu'aucune ligne de code ne
+       change (voir l'en-tête, § MASQUER PLUTÔT QU'EFFACER). */
     if (params.plafond) {
       const recents = await tx.message.count({
         where: {
@@ -520,6 +697,75 @@ async function ajouterMessage(params: {
     });
 
     return { fil, message };
+  });
+}
+
+/* ─────────────────────────────────────────────────────────────
+   REMETTRE LE FIL D'APLOMB APRÈS UN MASQUAGE (ou un rétablissement)
+
+   Les colonnes dénormalisées de `Conversation` sont écrites par
+   ajouterMessage() en INCRÉMENTS. Dès qu'un message cesse d'être servi, ces
+   incréments décrivent un fil qui n'existe plus : une pastille annonce des
+   messages qui ne s'afficheront pas, et la corbeille garde l'aperçu d'un
+   message retiré. On ne les décrémente pas — on les RECALCULE, comme le font
+   déjà les deux relèves « lu » (remise à zéro autoritaire) : une dérive
+   éventuelle ne survit alors à aucun masquage.
+   ───────────────────────────────────────────────────────────── */
+
+/**
+ * @param marque  état de masquage à écrire sur la conversation.
+ *                `{ null, null }` pour un rétablissement.
+ *
+ * ⚠️ CE QUE CETTE FONCTION NE TOUCHE PAS, ET POURQUOI :
+ *  · `lastSeq` — il distribue les rangs et sert de curseur aux deux sondages.
+ *    Le faire reculer réattribuerait un rang déjà connu d'un navigateur
+ *    ouvert, dont le `?apres=` sauterait alors le message neuf. Un fil vidé
+ *    reprend donc à `lastSeq + 1`, et c'est la bonne réponse.
+ *  · `lastClientEmailAt` — c'est l'horloge de regroupement des courriels
+ *    « votre conseiller vous a écrit ». La rabaisser rouvrirait la vanne :
+ *    vider une conversation enverrait un courriel de plus au titulaire.
+ *  · `status` — masquer n'est pas classer. Les deux gestes ont chacun leur
+ *    bouton, et confondre les deux ferait disparaître un fil de la corbeille
+ *    au moment précis où le conseiller vient d'agir dessus.
+ */
+async function realignerFil(
+  tx: Prisma.TransactionClient,
+  conversationId: string,
+  creeLe: Date,
+  marque: { messagesHiddenAt: Date | null; messagesHiddenSeq: number | null }
+) {
+  const dernier = await tx.message.findFirst({
+    where: { conversationId, hiddenAt: null },
+    orderBy: { seq: "desc" },
+    select: { senderType: true, body: true, createdAt: true },
+  });
+
+  /* Les non-lus se recomptent sur les messages VISIBLES et NON RELEVÉS, de
+     chaque côté. Séquentiels et non en Promise.all : une transaction
+     interactive Prisma tient une seule connexion, la paralléliser n'achète
+     rien et brouille l'ordre des verrous. */
+  const nonLusAdmin = await tx.message.count({
+    where: { conversationId, hiddenAt: null, senderType: EXPEDITEUR_CLIENT, readAt: null },
+  });
+  const nonLusClient = await tx.message.count({
+    where: { conversationId, hiddenAt: null, senderType: EXPEDITEUR_ADMIN, readAt: null },
+  });
+
+  return tx.conversation.update({
+    where: { id: conversationId },
+    data: {
+      unreadForAdmin: nonLusAdmin,
+      unreadForClient: nonLusClient,
+      lastSenderType: dernier ? dernier.senderType : null,
+      lastPreview: dernier ? apercuDe(dernier.body) : null,
+      /* Non nullable en base : sans message visible, le fil retombe sur sa
+         propre date d'ouverture. Il redescend donc au fond de la corbeille
+         plutôt que d'y trôner vide — et les projections n'affichent pas cette
+         date comme « dernier message » (voir dateDernierMessage). */
+      lastMessageAt: dernier ? dernier.createdAt : creeLe,
+      ...marque,
+    },
+    select: SELECT_CONVERSATION,
   });
 }
 
@@ -554,16 +800,7 @@ async function clientMessageRoutes(app: FastifyInstance) {
 
     const fil = await prisma.conversation.findUnique({
       where: { userId: request.auth!.sub },
-      select: {
-        id: true,
-        status: true,
-        lastSeq: true,
-        lastMessageAt: true,
-        unreadForClient: true,
-        unreadForAdmin: true,
-        clientLastReadAt: true,
-        adminLastReadAt: true,
-      },
+      select: SELECT_CONVERSATION,
     });
 
     // Aucun fil : le titulaire n'a jamais écrit et la banque non plus. On ne
@@ -579,35 +816,7 @@ async function clientMessageRoutes(app: FastifyInstance) {
       };
     }
 
-    let messages: LigneMessage[];
-    let plusAnciens = false;
-
-    if (apres !== undefined) {
-      messages = await prisma.message.findMany({
-        where: { conversationId: fil.id, seq: { gt: apres } },
-        orderBy: { seq: "asc" },
-        take: PAGE_INCREMENT,
-        select: SELECT_MESSAGE,
-      });
-    } else if (avant !== undefined) {
-      const page = await prisma.message.findMany({
-        where: { conversationId: fil.id, seq: { lt: avant } },
-        orderBy: { seq: "desc" },
-        take: PAGE_ANTERIEURE,
-        select: SELECT_MESSAGE,
-      });
-      messages = page.reverse();
-      plusAnciens = (messages[0]?.seq ?? 1) > 1;
-    } else {
-      const page = await prisma.message.findMany({
-        where: { conversationId: fil.id },
-        orderBy: { seq: "desc" },
-        take: PAGE_INITIALE,
-        select: SELECT_MESSAGE,
-      });
-      messages = page.reverse();
-      plusAnciens = (messages[0]?.seq ?? 1) > 1;
-    }
+    const { messages, plusAnciens } = await lireFenetre(fil.id, apres, avant);
 
     return {
       conversation: vueConversationClient(fil),
@@ -712,7 +921,13 @@ async function clientMessageRoutes(app: FastifyInstance) {
 
     const [marquage] = await prisma.$transaction([
       prisma.message.updateMany({
-        where: { conversationId: fil.id, senderType: EXPEDITEUR_ADMIN, readAt: null },
+        /* `hiddenAt: null` : on ne déclare pas relevé ce qui n'a pas été
+           montré. `readAt` dit « le destinataire l'a pris », et un message
+           masqué n'a jamais atteint son écran — le marquer lu inscrirait une
+           contre-vérité dans la trace même que le masquage prétend préserver.
+           Conséquence voulue : si la banque rétablit l'historique, un message
+           jamais relevé redevient un message en attente. */
+        where: { conversationId: fil.id, hiddenAt: null, senderType: EXPEDITEUR_ADMIN, readAt: null },
         data: { readAt: maintenant },
       }),
       prisma.conversation.update({
@@ -771,6 +986,7 @@ async function adminMessageRoutes(app: FastifyInstance) {
         lastPreview: true,
         unreadForAdmin: true,
         adminLastReadAt: true,
+        messagesHiddenAt: true,
         user: {
           select: { firstName: true, lastName: true, customerNumber: true, status: true },
         },
@@ -795,7 +1011,16 @@ async function adminMessageRoutes(app: FastifyInstance) {
         statutClient: f.user.status,
         statut: f.status,
         nonLus: f.unreadForAdmin,
-        dernierMessageAt: f.lastMessageAt,
+        /* PAS `f.lastMessageAt` BRUT. Sur un fil entièrement masqué, cette
+           colonne — non nullable, elle porte le tri ci-dessus — retombe sur la
+           date d'OUVERTURE du fil (realignerFil). La rendre telle quelle faisait
+           annoncer à la corbeille « dernier message le 9 août à 08:44 », dans
+           l'aria-label comme à l'écran, alors qu'aucun message n'a été écrit ce
+           jour-là et que la ligne affichait au même instant « Aucun message ».
+           La vue de détail, elle, passait déjà par l'helper : les deux écrans se
+           contredisaient. Le tri, lui, reste bien sur `lastMessageAt` — c'est ce
+           qui fait redescendre un fil vidé au fond de la corbeille. */
+        dernierMessageAt: dateDernierMessage(f),
         dernierSeq: f.lastSeq,
         /** « CLIENT » ou « BANQUE » : qui a parlé en dernier. */
         dernierAuteur:
@@ -807,6 +1032,11 @@ async function adminMessageRoutes(app: FastifyInstance) {
         /** ⚠️ DÉBUT D'UN MESSAGE ÉCRIT PAR UN CLIENT. `textContent`, jamais `innerHTML`. */
         apercu: f.lastPreview,
         releveAt: f.adminLastReadAt,
+        /* Un fil sans aperçu peut vouloir dire deux choses très différentes :
+           « personne n'a jamais écrit » ou « l'historique a été masqué ». La
+           corbeille doit les distinguer, sinon un conseiller croit avoir perdu
+           une conversation qu'il a lui-même rangée. */
+        masqueeAt: f.messagesHiddenAt,
       })),
       totalNonLus: somme._sum.unreadForAdmin ?? 0,
       conversationsNonLues: nbFils,
@@ -854,16 +1084,7 @@ async function adminMessageRoutes(app: FastifyInstance) {
 
     const fil = await prisma.conversation.findUnique({
       where: { userId: id },
-      select: {
-        id: true,
-        status: true,
-        lastSeq: true,
-        lastMessageAt: true,
-        unreadForClient: true,
-        unreadForAdmin: true,
-        clientLastReadAt: true,
-        adminLastReadAt: true,
-      },
+      select: SELECT_CONVERSATION,
     });
 
     const enTete = {
@@ -886,35 +1107,7 @@ async function adminMessageRoutes(app: FastifyInstance) {
       };
     }
 
-    let messages: LigneMessage[];
-    let plusAnciens = false;
-
-    if (apres !== undefined) {
-      messages = await prisma.message.findMany({
-        where: { conversationId: fil.id, seq: { gt: apres } },
-        orderBy: { seq: "asc" },
-        take: PAGE_INCREMENT,
-        select: SELECT_MESSAGE,
-      });
-    } else if (avant !== undefined) {
-      const page = await prisma.message.findMany({
-        where: { conversationId: fil.id, seq: { lt: avant } },
-        orderBy: { seq: "desc" },
-        take: PAGE_ANTERIEURE,
-        select: SELECT_MESSAGE,
-      });
-      messages = page.reverse();
-      plusAnciens = (messages[0]?.seq ?? 1) > 1;
-    } else {
-      const page = await prisma.message.findMany({
-        where: { conversationId: fil.id },
-        orderBy: { seq: "desc" },
-        take: PAGE_INITIALE,
-        select: SELECT_MESSAGE,
-      });
-      messages = page.reverse();
-      plusAnciens = (messages[0]?.seq ?? 1) > 1;
-    }
+    const { messages, plusAnciens } = await lireFenetre(fil.id, apres, avant);
 
     return {
       ...enTete,
@@ -1092,7 +1285,9 @@ async function adminMessageRoutes(app: FastifyInstance) {
 
     const [marquage] = await prisma.$transaction([
       prisma.message.updateMany({
-        where: { conversationId: fil.id, senderType: EXPEDITEUR_CLIENT, readAt: null },
+        /* `hiddenAt: null` — même raison que côté client : la banque ne
+           déclare pas avoir lu ce que son propre écran ne lui a pas montré. */
+        where: { conversationId: fil.id, hiddenAt: null, senderType: EXPEDITEUR_CLIENT, readAt: null },
         data: { readAt: maintenant },
       }),
       prisma.conversation.update({
@@ -1156,6 +1351,207 @@ async function adminMessageRoutes(app: FastifyInstance) {
         parsed.data.statut === STATUT_CLASSEE
           ? "Conversation classée. Le client peut toujours écrire : son message la rouvrira."
           : "Conversation rouverte.",
+    });
+  });
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     VIDER UNE CONVERSATION — et la rétablir
+
+     Les deux routes ci-dessous sont symétriques : même motif écrit exigé,
+     même journal d'audit, même notification au titulaire, même réalignement
+     des compteurs. La raison de la symétrie est simple : les deux gestes
+     changent ce que le CLIENT voit de sa propre correspondance, et un geste
+     qui change l'écran de quelqu'un sans qu'il en soit informé n'a pas sa
+     place dans une banque.
+
+     Pourquoi le titulaire est notifié DANS SON ESPACE et pas par courriel :
+     ce n'est pas un événement de sécurité — rien n'est ouvert, aucun secret
+     ne change, personne n'entre nulle part. La notification n'a donc pas à
+     courir après le client avant qu'un intrus n'agisse (c'est l'argument qui
+     justifie l'e-mail dans adminSecurity.ts, il ne s'applique pas ici). Elle
+     doit seulement être là quand il revient — et elle explique un écran vide
+     qui, sans elle, serait inquiétant.
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  /**
+   * Retire de l'affichage — des DEUX côtés — les messages déjà échangés.
+   *
+   * RIEN N'EST SUPPRIMÉ : voir l'en-tête du fichier, § MASQUER PLUTÔT
+   * QU'EFFACER. Ni le rang, ni le frein anti-inondation, ni la trace.
+   *
+   * LA BORNE EST PRISE SOUS LE VERROU DE LIGNE de la conversation, et c'est
+   * la seule chose qui rende l'opération exacte : un client peut écrire à la
+   * milliseconde où le conseiller clique. Sans verrou, ce message-là serait
+   * masqué sans avoir jamais été lu — la banque effacerait de son propre écran
+   * une demande qu'elle n'a pas vue passer. Avec le verrou, il obtient un rang
+   * SUPÉRIEUR à la borne, reste visible, et le fil rouvre dessus.
+   */
+  app.post("/api/admin/users/:id/messages/clear", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!idSchema.safeParse(id).success) {
+      return reply.code(404).send({ error: "Client introuvable" });
+    }
+
+    const parsed = motifSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: "Indiquez le motif du masquage (3 caractères minimum). Il est journalisé.",
+      });
+    }
+    const motif = parsed.data.motif;
+
+    const existant = await prisma.conversation.findUnique({
+      where: { userId: id },
+      select: { id: true, createdAt: true },
+    });
+    if (!existant) {
+      return reply.code(404).send({ error: "Aucune conversation pour ce client." });
+    }
+
+    const maintenant = new Date();
+
+    const { fil, masques, borne } = await prisma.$transaction(async (tx) => {
+      /* VERROU DE LIGNE, pris exactement comme ajouterMessage le prend :
+         `SET "lastSeq" = "lastSeq" + 0` ne change rien mais verrouille la
+         ligne, donc sérialise cette opération avec les envois concurrents du
+         même fil. Sans ce verrou, un envoi qui s'intercale entre la lecture de
+         la borne et le recomptage des non-lus verrait son incrément écrasé :
+         le message serait visible, mais la pastille du conseiller resterait
+         à zéro — un message reçu que personne ne voit arriver. */
+      const verrou = await tx.conversation.update({
+        where: { id: existant.id },
+        data: { lastSeq: { increment: 0 } },
+        select: { lastSeq: true, createdAt: true },
+      });
+
+      const masquage = await tx.message.updateMany({
+        where: { conversationId: existant.id, seq: { lte: verrou.lastSeq }, hiddenAt: null },
+        data: { hiddenAt: maintenant },
+      });
+
+      const relu = await realignerFil(tx, existant.id, verrou.createdAt, {
+        messagesHiddenAt: maintenant,
+        messagesHiddenSeq: verrou.lastSeq,
+      });
+
+      return { fil: relu, masques: masquage.count, borne: verrou.lastSeq };
+    });
+
+    /* Le MOTIF va dans le journal, jamais ailleurs. Le corps des messages n'y
+       est PAS recopié : ils sont toujours en base, lisibles en contexte, et
+       les dupliquer dans un `meta` JSON en ferait une seconde copie hors de
+       portée d'un droit à l'effacement. */
+    await logAdminAction(request.auth!.sub, "CLEAR_CLIENT_MESSAGES", "Conversation", existant.id, {
+      client: id,
+      motif,
+      borne,
+      masques,
+    });
+
+    if (masques > 0) {
+      await notify(
+        id,
+        "MESSAGE",
+        "Historique de messagerie archivé",
+        "Les messages échangés jusqu'ici avec votre conseiller ne sont plus affichés dans " +
+          "votre messagerie sécurisée. Votre banque les a conservés : votre conseiller peut " +
+          "vous les retransmettre, et ils figurent dans l'export de vos données.",
+        "/app/messages.html"
+      );
+    }
+
+    reply.header("Cache-Control", "no-store");
+    return reply.send({
+      ok: true,
+      masques,
+      conversation: vueConversationAdmin({ ...fil, id: existant.id }),
+      message:
+        masques > 0
+          ? `${masques} message${masques > 1 ? "s" : ""} retiré${masques > 1 ? "s" : ""} des deux écrans. ` +
+            "Rien n'est supprimé : vous pouvez rétablir l'historique, et le titulaire en est informé."
+          : "Cette conversation n'avait aucun message affiché : rien à retirer.",
+    });
+  });
+
+  /**
+   * Rétablit l'historique masqué. C'est la contrepartie qui rend le bouton
+   * « Vider » supportable : un clic malheureux ne détruit rien.
+   *
+   * Rétablit TOUT ce qui est masqué dans ce fil, pas seulement le dernier
+   * masquage. Un fil n'a donc que deux états — « vidé jusqu'au rang N » ou
+   * « complet » —, ce qui est le seul modèle qu'un conseiller peut tenir en
+   * tête sous la pression d'un appel client.
+   */
+  app.post("/api/admin/users/:id/messages/restore", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!idSchema.safeParse(id).success) {
+      return reply.code(404).send({ error: "Client introuvable" });
+    }
+
+    const parsed = motifSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: "Indiquez le motif du rétablissement (3 caractères minimum). Il est journalisé.",
+      });
+    }
+    const motif = parsed.data.motif;
+
+    const existant = await prisma.conversation.findUnique({
+      where: { userId: id },
+      select: { id: true, createdAt: true, messagesHiddenSeq: true },
+    });
+    if (!existant) {
+      return reply.code(404).send({ error: "Aucune conversation pour ce client." });
+    }
+    if (existant.messagesHiddenSeq === null) {
+      return reply.code(409).send({ error: "Aucun message masqué dans cette conversation." });
+    }
+
+    const { fil, retablis } = await prisma.$transaction(async (tx) => {
+      const verrou = await tx.conversation.update({
+        where: { id: existant.id },
+        data: { lastSeq: { increment: 0 } },
+        select: { createdAt: true },
+      });
+
+      const retablissement = await tx.message.updateMany({
+        where: { conversationId: existant.id, hiddenAt: { not: null } },
+        data: { hiddenAt: null },
+      });
+
+      const relu = await realignerFil(tx, existant.id, verrou.createdAt, {
+        messagesHiddenAt: null,
+        messagesHiddenSeq: null,
+      });
+
+      return { fil: relu, retablis: retablissement.count };
+    });
+
+    await logAdminAction(request.auth!.sub, "RESTORE_CLIENT_MESSAGES", "Conversation", existant.id, {
+      client: id,
+      motif,
+      retablis,
+    });
+
+    if (retablis > 0) {
+      await notify(
+        id,
+        "MESSAGE",
+        "Historique de messagerie rétabli",
+        "Les messages précédemment archivés sont de nouveau affichés dans votre messagerie sécurisée.",
+        "/app/messages.html"
+      );
+    }
+
+    reply.header("Cache-Control", "no-store");
+    return reply.send({
+      ok: true,
+      retablis,
+      conversation: vueConversationAdmin({ ...fil, id: existant.id }),
+      message:
+        retablis > 0
+          ? `${retablis} message${retablis > 1 ? "s" : ""} rétabli${retablis > 1 ? "s" : ""} des deux côtés.`
+          : "Aucun message à rétablir.",
     });
   });
 }

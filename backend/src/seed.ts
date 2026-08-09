@@ -1,13 +1,21 @@
 import { prisma } from "./lib/prisma.js";
 import { hashPassword } from "./lib/auth.js";
 import { env } from "./lib/env.js";
-import { SINGLETON_ID, getSiteSetting } from "./lib/siteConfig.js";
+import { SINGLETON_ID, getSiteSetting, nomConseillerParDefaut } from "./lib/siteConfig.js";
 import { EMAIL_MODELES } from "./lib/mailer.js";
 
 /**
  * Administrateur initial. Idempotent : ne fait rien si l'e-mail existe déjà.
  * La recherche ignore la casse, sinon relancer le seed avec « Admin@… » créerait
  * un SECOND administrateur à côté de « admin@… ».
+ *
+ * ⚠️ CE SEED NE RENOMME PERSONNE, et c'est délibéré. Sur une base déjà peuplée
+ * il sort au `return` ci-dessous sans jamais toucher au compte existant : un
+ * `update` ici écraserait à CHAQUE déploiement (start:prod le rejoue) le nom
+ * qu'un administrateur vient de choisir depuis son écran. Le renommage d'un
+ * compte déjà créé passe donc par PUT /api/admin/profile/name (routes/admin.ts),
+ * qui le journalise ; la valeur ci-dessous ne concerne que les installations
+ * neuves.
  */
 async function seedAdmin() {
   const email = env.seedAdminEmail.trim().toLowerCase();
@@ -16,19 +24,24 @@ async function seedAdmin() {
     select: { id: true },
   });
   if (existing) {
-    console.log(`Admin déjà présent: ${env.seedAdminEmail}`);
+    console.log(`Admin déjà présent: ${env.seedAdminEmail} — nom inchangé (voir PUT /api/admin/profile/name).`);
     return;
   }
+
+  /* Le nom que le CLIENT lira au-dessus des réponses de sa banque. SEED_ADMIN_NAME
+     laissée vide (cas par défaut) ⇒ « Conseiller <marque> », composé depuis
+     SiteSetting pour que la marque ne soit figée nulle part. */
+  const name = env.seedAdminName || (await nomConseillerParDefaut());
 
   await prisma.adminUser.create({
     data: {
       email,
       passwordHash: await hashPassword(env.seedAdminPassword),
-      name: env.seedAdminName,
+      name,
       role: "SUPERADMIN",
     },
   });
-  console.log(`Admin créé: ${env.seedAdminEmail} / ${env.seedAdminPassword}`);
+  console.log(`Admin créé: ${env.seedAdminEmail} / ${env.seedAdminPassword} — nom affiché: « ${name} »`);
 }
 
 /**

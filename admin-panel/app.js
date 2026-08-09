@@ -5,7 +5,22 @@ function getToken() { return localStorage.getItem(TOKEN_KEY); }
 function getAdmin() { try { return JSON.parse(localStorage.getItem(ADMIN_KEY) || "null"); } catch { return null; } }
 function setSession(token, admin) {
   localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(ADMIN_KEY, JSON.stringify(admin));
+  setAdmin(admin);
+}
+/**
+ * Met à jour la copie locale de l'identité administrateur SANS toucher au jeton.
+ *
+ * Cette copie est posée à la connexion et n'est plus jamais relue du serveur :
+ * après un renommage, elle garderait l'ancien nom jusqu'à la prochaine
+ * déconnexion — y compris dans l'infobulle de la barre de navigation. On la
+ * réécrit donc à chaque fois que le serveur nous rend une identité fraîche.
+ */
+function setAdmin(admin) {
+  /* Sans identité, on EFFACE plutôt que de laisser en place celle du compte
+     précédent : garder une fiche périmée ferait afficher le nom de quelqu'un
+     d'autre dans la barre de navigation. */
+  if (admin) localStorage.setItem(ADMIN_KEY, JSON.stringify(admin));
+  else localStorage.removeItem(ADMIN_KEY);
 }
 function clearSession() {
   localStorage.removeItem(TOKEN_KEY);
@@ -122,13 +137,18 @@ function showAdminCard() {
     ["Adresse email", admin.email || "—"],
     ["Rôle", ROLES[admin.role] || admin.role || "—"],
   ];
+  /* La valeur du « Nom » est réécrite après le renommage : on garde son nœud de
+     texte plutôt que de reconstruire la fiche. */
+  let nomValeurNode = null;
   lignes.forEach(([libelle, valeur]) => {
     const p = document.createElement("p");
     p.style.margin = "0 0 var(--ek-sp-3)";
     const strong = document.createElement("strong");
     strong.textContent = libelle + " : ";
+    const texte = document.createTextNode(String(valeur));
+    if (libelle === "Nom") nomValeurNode = texte;
     p.appendChild(strong);
-    p.appendChild(document.createTextNode(String(valeur)));
+    p.appendChild(texte);
     modal.appendChild(p);
   });
 
@@ -136,6 +156,156 @@ function showAdminCard() {
   hint.className = "hint";
   hint.textContent = "Ces informations sont celles de la session en cours.";
   modal.appendChild(hint);
+
+  /* ── Nom affiché aux clients ─────────────────────────────────────────
+     Ce nom n'est pas une étiquette interne : c'est la signature que le
+     titulaire lit au-dessus de chaque réponse dans sa messagerie, et dans
+     l'e-mail qui l'en avertit. Le compte initial est créé par le seed, qui est
+     idempotent : une fois le compte né, PLUS AUCUNE variable d'environnement ne
+     le renomme. Cet écran est donc le seul moyen de corriger un nom déjà en
+     place — et c'est ce qu'il fallait ici, puisque des clients se voyaient
+     répondre par « Administrateur EKBANKING », sous une marque qui n'était même
+     plus celle de la banque. */
+  const sepNom = document.createElement("hr");
+  sepNom.style.cssText = "border:0;border-top:1px solid var(--ek-line);margin:var(--ek-sp-5) 0;";
+  modal.appendChild(sepNom);
+
+  const titreNom = document.createElement("h4");
+  titreNom.textContent = "Nom affiché aux clients";
+  titreNom.style.margin = "0 0 var(--ek-sp-3)";
+  modal.appendChild(titreNom);
+
+  const formNom = document.createElement("form");
+  formNom.id = "admin-name-form";
+  formNom.noValidate = true;
+
+  const labelNom = document.createElement("label");
+  labelNom.setAttribute("for", "admin-display-name");
+  labelNom.textContent = "Nom";
+  formNom.appendChild(labelNom);
+
+  const inputNom = document.createElement("input");
+  inputNom.type = "text";
+  inputNom.id = "admin-display-name";
+  inputNom.required = true;
+  inputNom.maxLength = 60;
+  inputNom.autocomplete = "off";
+  inputNom.value = admin.name || "";
+  formNom.appendChild(inputNom);
+
+  const aideNom = document.createElement("p");
+  aideNom.className = "hint";
+  aideNom.style.margin = "4px 0 0";
+  aideNom.textContent =
+    "Vos clients lisent ce nom au-dessus de vos réponses dans leur messagerie, et dans " +
+    "l'e-mail qui les prévient. Les messages DÉJÀ envoyés gardent le nom sous lequel ils " +
+    "sont partis : une conversation bancaire est une trace, elle n'est pas repeinte après coup.";
+  formNom.appendChild(aideNom);
+
+  /* Bouton de suggestion : son libellé porte « Conseiller <marque> », composé
+     par le serveur depuis la configuration du site. Le nom de la banque n'est
+     donc écrit NULLE PART ici — le jour où elle change d'enseigne, la
+     suggestion suit, et l'écart avec le nom en place devient visible. */
+  const suggestionBtn = document.createElement("button");
+  suggestionBtn.type = "button";
+  suggestionBtn.className = "secondary";
+  suggestionBtn.style.cssText = "margin-top:var(--ek-sp-3);display:none;";
+  formNom.appendChild(suggestionBtn);
+
+  const retourNom = document.createElement("div");
+  retourNom.className = "msg";
+  retourNom.style.display = "none";
+  retourNom.setAttribute("role", "status");
+  retourNom.setAttribute("aria-live", "polite");
+  formNom.appendChild(retourNom);
+
+  const validerNom = document.createElement("button");
+  validerNom.type = "submit";
+  validerNom.textContent = "Enregistrer le nom";
+  validerNom.style.marginTop = "var(--ek-sp-4)";
+  formNom.appendChild(validerNom);
+  modal.appendChild(formNom);
+
+  /* Le nom affiché dans la barre de navigation (infobulle + libellé de l'icône)
+     vient de la même copie locale : sans cette remise à jour, il resterait faux
+     jusqu'au prochain rendu de page. */
+  function rafraichirEntete(nom) {
+    if (nomValeurNode) nomValeurNode.nodeValue = String(nom || "—");
+    const btn = document.getElementById("admin-profile-btn");
+    if (btn && nom) {
+      btn.title = nom;
+      /* aria-label reste « Compte administrateur » : c'est la FONCTION du
+         bouton. Le nom est l'infobulle, il n'a pas à être annoncé à la place. */
+    }
+  }
+
+  /** Affiche la suggestion « Conseiller <marque> » tant qu'elle n'est pas déjà appliquée. */
+  function majSuggestion(suggestion, nomActuel) {
+    if (!suggestion || suggestion === nomActuel) {
+      suggestionBtn.style.display = "none";
+      return;
+    }
+    suggestionBtn.textContent = "Utiliser « " + suggestion + " »";
+    suggestionBtn.style.display = "";
+    suggestionBtn.onclick = () => {
+      inputNom.value = suggestion;
+      try { inputNom.focus(); } catch { /* ignoré */ }
+    };
+  }
+
+  /* Identité relue au serveur à l'ouverture : la copie de localStorage date de
+     la connexion et ne verrait pas un renommage fait depuis un autre poste.
+     Best-effort — si l'appel échoue, la fiche reste utilisable avec la copie
+     locale, et le serveur revalidera de toute façon à l'enregistrement. */
+  let nomServeur = admin.name || "";
+  api("/api/admin/profile")
+    .then((r) => {
+      if (!backdrop.isConnected) return;
+      if (r && r.admin) {
+        setAdmin(r.admin);
+        nomServeur = r.admin.name || "";
+        if (document.activeElement !== inputNom) inputNom.value = nomServeur;
+        rafraichirEntete(nomServeur);
+      }
+      majSuggestion(r && r.suggestion, nomServeur);
+    })
+    .catch(() => { /* la fiche reste utilisable sans le serveur */ });
+
+  formNom.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showMsg(retourNom, "", "info");
+
+    const valeur = inputNom.value.trim();
+    if (valeur.length < 2) {
+      return showMsg(retourNom, "Le nom affiché doit faire au moins 2 caractères.", "error");
+    }
+
+    validerNom.disabled = true;
+    const initial = validerNom.textContent;
+    validerNom.textContent = "Enregistrement…";
+    try {
+      const r = await api("/api/admin/profile/name", { method: "PUT", body: { name: valeur } });
+      if (r && r.admin) {
+        setAdmin(r.admin);
+        nomServeur = r.admin.name || "";
+        inputNom.value = nomServeur;
+        rafraichirEntete(nomServeur);
+      }
+      /* La suggestion portait peut-être le nom qu'on vient d'appliquer : on la
+         retire tout de suite, puis on la redemande au serveur (elle reste
+         pertinente si le nom saisi diffère de « Conseiller <marque> »). */
+      majSuggestion(null, nomServeur);
+      api("/api/admin/profile")
+        .then((p) => { if (backdrop.isConnected) majSuggestion(p && p.suggestion, nomServeur); })
+        .catch(() => { /* sans importance */ });
+      showMsg(retourNom, (r && r.message) || "Nom modifié.", "success");
+    } catch (err) {
+      showMsg(retourNom, err.message, "error");
+    } finally {
+      validerNom.disabled = false;
+      validerNom.textContent = initial;
+    }
+  });
 
   /* ── Changement du mot de passe ──────────────────────────────────────
      Le premier administrateur est créé par le seed avec un mot de passe issu

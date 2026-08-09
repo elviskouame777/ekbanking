@@ -518,9 +518,17 @@ async function adminClosureRoutes(app: FastifyInstance) {
 
       /* Les cartes du compte : l'état est POSÉ, jamais basculé. Appeler le
          toggle existant les réactiverait à un second passage. Aucune carte
-         n'est supprimée : c'est une pièce d'historique. */
+         n'est supprimée : c'est une pièce d'historique.
+
+         NOT_ACTIVATED EST TRAITÉE COMME ACTIVE, PAS COMME UNE DEMANDE.
+         Une carte « non activée » est ÉMISE : elle porte un numéro et un CVV
+         chiffrés, et un simple POST /api/admin/cards/:id/activate suffirait à
+         la mettre en service. Laissée telle quelle sur un compte clos, elle
+         serait la seule carte du dossier à pouvoir redevenir active. Elle est
+         donc BLOQUÉE avec les cartes actives — et non REJETÉE avec les
+         demandes dormantes, qui n'ont, elles, jamais rien reçu. */
       const cartes = await tx.card.updateMany({
-        where: { accountId: id, status: "ACTIVE" },
+        where: { accountId: id, status: { in: ["ACTIVE", "NOT_ACTIVATED"] } },
         data: { status: "BLOCKED" },
       });
       cartesBloquees = cartes.count;
@@ -725,10 +733,14 @@ async function adminClosureRoutes(app: FastifyInstance) {
          rien ». C'était FAUX — POST /api/admin/cards/:id/approve l'émettait
          après coup, avec PAN complet et CVV. Les demandes en attente sont donc
          REFUSÉES ici comme à la clôture d'un compte. Une carte REJECTED n'est
-         pas touchée : son statut est déjà terminal. Rien n'est supprimé. */
+         pas touchée : son statut est déjà terminal. Rien n'est supprimé.
+
+         Les cartes NOT_ACTIVATED sont BLOQUÉES avec les actives, pour la même
+         raison qu'à la clôture d'un compte : elles sont ÉMISES (numéro et CVV
+         chiffrés en base) et une seule route les remettrait en service. */
       if (comptesIds.length > 0) {
         const cartes = await tx.card.updateMany({
-          where: { accountId: { in: comptesIds }, status: "ACTIVE" },
+          where: { accountId: { in: comptesIds }, status: { in: ["ACTIVE", "NOT_ACTIVATED"] } },
           data: { status: "BLOCKED" },
         });
         cartesBloquees = cartes.count;

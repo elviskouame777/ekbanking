@@ -308,17 +308,37 @@
             <span id="twofa-backup-count" class="hint"></span>
           </div>
 
+          <!-- Deux introductions, JAMAIS les deux à la fois : c'est le serveur
+               qui dit laquelle est vraie (deuxFacteurs.obligatoire). Deux
+               paragraphes plutôt qu'un texte réécrit en JavaScript, pour garder
+               la mise en forme sans jamais toucher à innerHTML. -->
           <p class="hint" id="twofa-intro">
-            Elle est <strong>obligatoire pour tous les clients</strong> de la banque :
-            elle ne peut plus être désactivée. À chaque connexion, votre espace
-            demande le code à 6 chiffres affiché par votre application
-            d'authentification (Google Authenticator, Authy, FreeOTP…). Un mot de
-            passe volé ne suffit donc jamais à entrer.
+            Elle est <strong>obligatoire sur votre compte</strong> : à chaque
+            connexion, votre espace demande le code à 6 chiffres affiché par votre
+            application d'authentification (Google Authenticator, Authy, FreeOTP…).
+            Un mot de passe volé ne suffit donc jamais à entrer.
+          </p>
+
+          <!-- DISPENSE ACCORDÉE PAR LA BANQUE. On ne l'enrobe pas : le titulaire
+               a le droit de savoir que son compte est moins protégé, et de voir
+               le bouton qui le protège de nouveau. -->
+          <p class="hint" id="twofa-intro-dispense" hidden>
+            <strong>Votre banque vous en a dispensé</strong> à votre demande :
+            vous vous connectez avec votre seul mot de passe (ou votre code à
+            6 chiffres). C'est plus simple, mais votre compte est
+            <strong>moins protégé</strong> — celui qui obtiendrait ce seul secret
+            entrerait chez vous. Vos virements restent soumis à la validation d'un
+            conseiller et tout nouveau bénéficiaire reste gelé 24 heures : votre
+            argent ne part pas sans qu'un humain l'ait vu. Vous pouvez rétablir la
+            double authentification vous-même, ci-dessous, quand vous le souhaitez.
           </p>
 
           <!-- Cas anormal : plus aucun second facteur sur ce compte (un conseiller
                vient de le réarmer). On ne laisse pas l'écran muet : le chemin de
-               sortie est la reconnexion, qui proposera l'activation d'emblée. -->
+               sortie est la reconnexion, qui proposera l'activation d'emblée.
+               ⚠️ N'apparaît PAS sur un compte dispensé : pour lui, se reconnecter
+               ne proposerait rien du tout — ce serait envoyer le titulaire faire
+               un tour pour rien. Son chemin à lui est le bloc suivant. -->
           <div class="sec-step" id="twofa-actions" hidden>
             <p class="hint">
               Aucune application d'authentification n'est enrôlée sur ce compte.
@@ -328,6 +348,35 @@
             <div class="actions">
               <button type="button" class="btn" id="twofa-relogin">Se déconnecter et activer</button>
             </div>
+          </div>
+
+          <!-- ---- RÉARMEMENT PAR LE TITULAIRE LUI-MÊME (compte dispensé) ----
+               C'est ce qui rend la dispense réversible sans passer par un
+               conseiller. Il n'apparaît que si le serveur a répondu
+               « obligatoire: false » : sur un compte ordinaire, ce bloc n'existe
+               pas à l'écran, et il n'y a toujours aucun moyen de se retirer
+               soi-même la double authentification. -->
+          <div class="sec-step" id="twofa-dispense" hidden>
+            <h3>Activer la double authentification</h3>
+            <p class="hint">
+              Installez une application d'authentification sur votre téléphone
+              (Google Authenticator, Authy, FreeOTP…), puis saisissez votre mot de
+              passe ci-dessous : nous vous montrerons un QR code à scanner.
+              <strong>En l'activant, vous renoncez à votre dispense</strong> — un
+              code vous sera redemandé à chaque connexion, et seul un conseiller
+              pourra vous en dispenser de nouveau.
+            </p>
+            <form id="dispense-form">
+              <label for="dispense-password">Mot de passe actuel</label>
+              <input type="password" id="dispense-password" required autocomplete="current-password" />
+              <p class="hint">
+                Votre mot de passe est demandé pour qu'un appareil resté ouvert
+                sans vous ne puisse pas enrôler l'application de quelqu'un d'autre
+                sur votre compte. Si vous ne vous en souvenez plus, votre
+                conseiller peut vous en redonner un.
+              </p>
+              <button type="submit">Activer la double authentification</button>
+            </form>
           </div>
 
           <!-- ---- Régénérer les codes de secours ---- -->
@@ -374,7 +423,11 @@
             <div class="qr-box">
               <img id="twofa-qr" alt="QR code d'enrôlement de votre application d'authentification" />
               <div class="qr-side">
-                <p class="hint" style="margin-top:0">
+                <!-- Textes réécrits par appliquerModeEnrolement() : ce bloc sert
+                     AUX DEUX parcours (changement de téléphone et activation
+                     depuis une dispense), et les phrases de l'un sont fausses
+                     pour l'autre. textContent, jamais innerHTML. -->
+                <p class="hint" style="margin-top:0" id="twofa-qr-hint">
                   Scannez ce QR code dans votre NOUVELLE application. Si vous ne pouvez
                   pas le scanner, saisissez cette clé à la main :
                 </p>
@@ -385,15 +438,15 @@
               </div>
             </div>
             <form id="twofa-enable-form" style="margin-top: var(--ek-sp-4)">
-              <label for="twofa-code">Code à 6 chiffres affiché par la nouvelle application</label>
+              <label for="twofa-code" id="twofa-code-label">Code à 6 chiffres affiché par la nouvelle application</label>
               <input type="text" id="twofa-code" inputmode="numeric" autocomplete="one-time-code"
                      maxlength="7" required placeholder="123456" />
-              <p class="hint">
+              <p class="hint" id="twofa-enroll-hint">
                 Tant que vous n'avez pas validé ce code, rien n'est changé : votre
                 ancienne application reste celle qui ouvre votre espace.
               </p>
               <div class="actions">
-                <button type="submit">Confirmer le changement</button>
+                <button type="submit" id="twofa-enable-submit">Confirmer le changement</button>
                 <button type="button" class="btn secondary" id="twofa-cancel">Annuler</button>
               </div>
             </form>
@@ -967,10 +1020,68 @@
       }
     }
 
+    /* ═══════════════════════════════════════════════════════════════════════
+       LE BLOC QR EST PARTAGÉ PAR DEUX PARCOURS — d'où ce mode explicite.
+
+       « reconfiguration » : le titulaire change de téléphone. Son application
+       actuelle reste valable jusqu'à la confirmation, et l'étape 2 va sur
+       /totp/reconfigure/confirm avec un BILLET signé.
+
+       « activation » : le titulaire est DISPENSÉ et rétablit lui-même sa double
+       authentification. L'étape 2 va sur /totp/enable, sans billet — le secret
+       provisoire est en base depuis /totp/setup.
+
+       Sans ce mode, l'unique formulaire de confirmation aurait posté sur la
+       route du changement de téléphone dans les deux cas : le titulaire
+       dispensé aurait scanné son QR code, saisi le bon chiffre, et reçu
+       « Enrôlement expiré » sans jamais comprendre pourquoi. */
+    let modeEnrolement = "reconfiguration";
+
+    function texte(id, valeur) {
+      const node = document.getElementById(id);
+      if (node) node.textContent = valeur;
+    }
+
+    function appliquerModeEnrolement(mode) {
+      modeEnrolement = mode;
+      const activation = mode === "activation";
+      texte(
+        "twofa-qr-hint",
+        activation
+          ? "Scannez ce QR code dans votre application d'authentification. Si vous ne pouvez pas le scanner, saisissez cette clé à la main :"
+          : "Scannez ce QR code dans votre NOUVELLE application. Si vous ne pouvez pas le scanner, saisissez cette clé à la main :"
+      );
+      texte(
+        "twofa-code-label",
+        activation
+          ? "Code à 6 chiffres affiché par votre application"
+          : "Code à 6 chiffres affiché par la nouvelle application"
+      );
+      texte(
+        "twofa-enroll-hint",
+        activation
+          ? "Tant que vous n'avez pas validé ce code, rien n'est changé : vous continuez à vous connecter comme aujourd'hui, sans application."
+          : "Tant que vous n'avez pas validé ce code, rien n'est changé : votre ancienne application reste celle qui ouvre votre espace."
+      );
+      texte("twofa-enable-submit", activation ? "Activer" : "Confirmer le changement");
+    }
+
     /** Applique l'état renvoyé par GET /api/client/security. */
     function renderSecurity(etat) {
-      const active = !!(etat && etat.deuxFacteurs && etat.deuxFacteurs.active);
-      setBadge("twofa-state", active ? "Activée" : "Non activée", active ? "active" : "");
+      const deux = (etat && etat.deuxFacteurs) || {};
+      const active = !!deux.active;
+      /* « obligatoire » n'est PLUS une constante côté serveur : un conseiller
+         peut dispenser un dossier. On lit donc la réponse — et on se garde bien
+         de la recalculer ici. Repli sur `true` (le régime commun) quand le
+         serveur ne publie pas le champ : un écran qui inventerait une dispense
+         proposerait un bouton d'activation à un titulaire qui n'en a pas besoin,
+         et surtout tairait l'obligation à celui qui y est soumis. */
+      const dispense = deux.obligatoire === false;
+      setBadge(
+        "twofa-state",
+        active ? "Activée" : dispense ? "Désactivée par votre banque" : "Non activée",
+        active ? "active" : ""
+      );
 
       const compteur = document.getElementById("twofa-backup-count");
       if (compteur) {
@@ -979,10 +1090,18 @@
         compteur.textContent = active ? `${restants} code(s) de secours restant(s) sur ${total}` : "";
       }
 
-      // La désactivation n'existe plus : ce que le titulaire peut faire, c'est
-      // réémettre ses codes de secours et enrôler un nouveau téléphone.
-      // « twofa-actions » n'apparaît que dans le cas anormal d'un compte réarmé.
-      montrer("twofa-actions", !active);
+      // Un seul des deux textes d'introduction, jamais les deux.
+      montrer("twofa-intro", !dispense);
+      montrer("twofa-intro-dispense", dispense && !active);
+
+      // La désactivation en libre-service n'existe toujours pas : ce que le
+      // titulaire peut faire, c'est réémettre ses codes de secours, enrôler un
+      // nouveau téléphone — et, s'il est dispensé, RÉACTIVER lui-même.
+      // « twofa-actions » (se déconnecter pour être enrôlé) n'a de sens que sous
+      // le régime de l'obligation : sur un compte dispensé, se reconnecter ne
+      // proposerait rien.
+      montrer("twofa-actions", !active && !dispense);
+      montrer("twofa-dispense", !active && dispense);
       montrer("twofa-backup-manage", active);
       montrer("twofa-reconfig", active);
       montrer("twofa-enroll", false);
@@ -1038,6 +1157,52 @@
       }
     });
 
+    /* Remplit le bloc QR partagé. Le data: vient de NOTRE serveur — aucune
+       requête sortante — et la clé est écrite en textContent. */
+    function afficherQr(data) {
+      const img = document.getElementById("twofa-qr");
+      if (data && data.qrDataUrl) {
+        img.src = data.qrDataUrl;
+        img.style.display = "";
+      } else {
+        // Sans image, la clé en clair suffit à enrôler l'application à la main.
+        img.removeAttribute("src");
+        img.style.display = "none";
+      }
+      document.getElementById("twofa-secret").textContent = (data && data.secret) || "";
+    }
+
+    /* ---------- Compte DISPENSÉ : le titulaire réactive lui-même ----------
+       C'est la moitié « client » de la réversibilité : il n'a besoin de
+       personne. La moitié « banque » est le bouton du back-office qui retire la
+       dispense. Ces deux routes existaient déjà et n'étaient appelées par aucun
+       écran — elles étaient inatteignables tant qu'aucune session ne pouvait
+       exister sans second facteur. */
+    document.getElementById("dispense-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const password = document.getElementById("dispense-password");
+      const btn = e.target.querySelector("button[type=submit]");
+      showMsg(twofaMsg, "", "info");
+      btn.disabled = true;
+      try {
+        const data = await api("/api/client/security/totp/setup", {
+          method: "POST",
+          body: { password: password.value },
+        });
+        e.target.reset();
+        appliquerModeEnrolement("activation");
+        afficherQr(data);
+        montrer("twofa-enroll", true);
+        montrer("twofa-dispense", false);
+        showMsg(twofaMsg, (data && data.message) || "", "info");
+        document.getElementById("twofa-code").focus();
+      } catch (err) {
+        showMsg(twofaMsg, err && err.message ? err.message : "Activation impossible.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     // ---------- Changement de téléphone : étape 1 ----------
     /* Billet de reconfiguration renvoyé par le serveur : il porte le NOUVEAU
        secret, chiffré et signé. Il ne vit que le temps de l'opération. */
@@ -1058,17 +1223,8 @@
         e.target.reset();
         billetReconfiguration = data.ticket || null;
 
-        const img = document.getElementById("twofa-qr");
-        if (data.qrDataUrl) {
-          // data: renvoyé par notre propre serveur — aucune requête sortante.
-          img.src = data.qrDataUrl;
-          img.style.display = "";
-        } else {
-          // Sans image, la clé en clair suffit à enrôler l'application à la main.
-          img.removeAttribute("src");
-          img.style.display = "none";
-        }
-        document.getElementById("twofa-secret").textContent = data.secret || "";
+        appliquerModeEnrolement("reconfiguration");
+        afficherQr(data);
         montrer("twofa-enroll", true);
         montrer("twofa-reconfig", false);
         montrer("twofa-backup-manage", false);
@@ -1086,23 +1242,42 @@
     });
 
     document.getElementById("twofa-cancel").addEventListener("click", () => {
-      // Abandon SANS conséquence : rien n'a été écrit en base, l'ancienne
-      // application continue d'ouvrir l'espace. Le billet est simplement jeté.
+      /* Abandon SANS conséquence dans les DEUX modes, et c'est ce qui empêche
+         cet écran d'enfermer qui que ce soit :
+           · changement de téléphone : rien n'a été écrit, l'ancienne
+             application continue d'ouvrir l'espace ; le billet est jeté ;
+           · activation depuis une dispense : un secret PROVISOIRE traîne en
+             base, mais il ne protège rien et n'est interrogé par aucune porte.
+             Le titulaire reste dispensé, et il pourra recommencer — /totp/setup
+             écrase proprement le secret précédent. */
+      const activation = modeEnrolement === "activation";
       billetReconfiguration = null;
       montrer("twofa-enroll", false);
-      montrer("twofa-reconfig", true);
-      montrer("twofa-backup-manage", true);
-      showMsg(twofaMsg, "Changement annulé : votre application actuelle reste valable.", "info");
+      montrer("twofa-dispense", activation);
+      montrer("twofa-reconfig", !activation);
+      montrer("twofa-backup-manage", !activation);
+      showMsg(
+        twofaMsg,
+        activation
+          ? "Activation abandonnée : vous continuez à vous connecter comme avant, sans application. Vous pourrez recommencer quand vous voudrez."
+          : "Changement annulé : votre application actuelle reste valable.",
+        "info"
+      );
     });
 
-    // ---------- Changement de téléphone : étape 2 ----------
+    // ---------- Étape 2 : confirmation du code (les DEUX parcours) ----------
     document.getElementById("twofa-enable-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const code = document.getElementById("twofa-code");
       const btn = e.target.querySelector("button[type=submit]");
+      const activation = modeEnrolement === "activation";
       showMsg(twofaMsg, "", "info");
 
-      if (!billetReconfiguration) {
+      // Le billet n'existe QUE dans le parcours « changement de téléphone » :
+      // l'activation depuis une dispense n'en a pas, son secret provisoire est
+      // déjà en base. Exiger un billet ici renverrait « enrôlement expiré » à un
+      // titulaire dont l'enrôlement se porte très bien.
+      if (!activation && !billetReconfiguration) {
         showMsg(twofaMsg, "Enrôlement expiré. Recommencez depuis « Enrôler une nouvelle application ».", "error");
         montrer("twofa-enroll", false);
         montrer("twofa-reconfig", true);
@@ -1112,16 +1287,26 @@
 
       btn.disabled = true;
       try {
-        const data = await api("/api/client/security/totp/reconfigure/confirm", {
-          method: "POST",
-          body: { ticket: billetReconfiguration, code: code.value.trim() },
-        });
+        const data = activation
+          ? await api("/api/client/security/totp/enable", {
+              method: "POST",
+              body: { code: code.value.trim() },
+            })
+          : await api("/api/client/security/totp/reconfigure/confirm", {
+              method: "POST",
+              body: { ticket: billetReconfiguration, code: code.value.trim() },
+            });
         code.value = "";
         billetReconfiguration = null;
 
         montrer("twofa-enroll", false);
         afficherCodes(data.codesDeSecours);
-        showMsg(twofaMsg, (data && data.message) || "Nouvelle application enrôlée.", "success");
+        showMsg(
+          twofaMsg,
+          (data && data.message) ||
+            (activation ? "Double authentification activée." : "Nouvelle application enrôlée."),
+          "success"
+        );
         refreshNotificationBadge();
       } catch (err) {
         showMsg(twofaMsg, err && err.message ? err.message : "Enrôlement impossible.", "error");
@@ -1159,12 +1344,18 @@
       loadSecurity();
     });
 
-    /* ---------- Désactivation : elle n'existe plus ----------
-       Il n'y a volontairement AUCUN formulaire de retrait sur cette page. La
-       double authentification est obligatoire pour tous les clients ; la route
-       serveur correspondante refuse désormais toute désactivation, et le seul
-       réarmement possible passe par un conseiller, qui identifie le titulaire
-       avant d'agir et laisse une trace motivée. */
+    /* ---------- Désactivation : toujours aucun formulaire de retrait ----------
+       Il n'y a volontairement AUCUN moyen, sur cette page, de retirer soi-même
+       sa double authentification, et la route serveur correspondante refuse
+       (409). Une dispense existe désormais, mais elle s'ACCORDE et ne se prend
+       pas : un conseiller identifie le titulaire, écrit un motif, l'action est
+       journalisée et le titulaire notifié par courriel. Ouvrir ici un bouton
+       « désactiver » retirerait tout cela d'un coup — et la session qui
+       appuierait dessus pourrait être celle d'un intrus, qui s'offrirait la
+       suppression du seul obstacle qui le gênait encore.
+       Le sens de circulation reste donc asymétrique, et c'est voulu : le
+       titulaire peut toujours RENFORCER seul (bloc « Activer » ci-dessus),
+       jamais AFFAIBLIR seul. */
 
     // ---------- Code PIN ----------
     document.getElementById("pin-form").addEventListener("submit", async (e) => {

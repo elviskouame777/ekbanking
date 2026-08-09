@@ -83,6 +83,31 @@ enum CardStatus {
   ACTIVE
   BLOCKED
   REJECTED
+
+  /// CARTE ÉMISE MAIS PAS ENCORE MISE EN SERVICE.
+  ///
+  /// Ce n'est NI une demande en attente (PENDING : rien n'a été émis, il n'y a
+  /// ni numéro ni CVV), NI une sanction (BLOCKED : la carte a servi puis a été
+  /// retirée). C'est la vie normale d'une carte qu'on reçoit par la poste :
+  /// elle existe, elle porte un numéro, et elle n'ouvre encore rien.
+  ///
+  /// DROITS : exactement ceux d'une carte non active — POST
+  /// /api/client/cards/:id/reveal exige ACTIVE (routes/client.ts) et refuse
+  /// donc de communiquer le numéro au titulaire. C'est voulu : une carte pas
+  /// encore activée ne sert à rien, et l'écran le lui écrit en toutes lettres.
+  ///
+  /// TRANSITIONS — le graphe est volontairement minuscule, et NOT_ACTIVATED
+  /// n'a d'arêtes qu'avec ACTIVE :
+  ///   ACTIVE  → NOT_ACTIVATED  (POST /api/admin/cards/:id/deactivate)
+  ///   NOT_ACTIVATED → ACTIVE   (POST /api/admin/cards/:id/activate)
+  /// Ni /approve ni /reject ne l'acceptent (ils exigent PENDING : la carte est
+  /// déjà émise), et /toggle-block la refuse — voir routes/admin.ts.
+  ///
+  /// AUCUN LIEN AUTOMATIQUE AVEC `format`. Une carte PHYSICAL n'est pas
+  /// « non activée » d'office : dériver l'un de l'autre rétrograderait
+  /// silencieusement les cartes physiques déjà émises et actives. Le format ne
+  /// change que la PHRASE affichée au titulaire (courrier vs conseiller).
+  NOT_ACTIVATED
 }
 
 enum ActorType {
@@ -284,6 +309,44 @@ model User {
   /// bcrypt obligerait à éprouver 8 hachages lents à chaque connexion de secours.
   /// Même raisonnement que verificationTokenHash ci-dessus.
   totpBackupCodesHashed String?
+
+  // ── DISPENSE DE SECOND FACTEUR, ACCORDÉE PAR LA BANQUE ───────────────────
+  /// Instant où un CONSEILLER a dispensé ce titulaire du second facteur
+  /// (POST /api/admin/users/:id/security/2fa/exempt). `null` = pas de dispense,
+  /// ce qui est le cas de toute la clientèle : la migration n'allège la
+  /// protection de PERSONNE, elle ouvre seulement la possibilité d'un geste
+  /// motivé, tracé et notifié, dossier par dossier.
+  ///
+  /// ⚠️ NE PAS CONFONDRE AVEC « pas encore enrôlé ». Les deux ont
+  /// `totpEnabledAt` à null, et c'est exactement ce que cette colonne vient
+  /// distinguer : sans elle, la connexion ne peut lire que « pas de second
+  /// facteur » et renvoie l'enrôlement forcé à tout le monde.
+  ///     totpExemptedAt null      → enrôlement forcé (inchangé, c'est la règle)
+  ///     totpExemptedAt non null  → session délivrée après le premier facteur
+  ///
+  /// CE QUE CET ALLÈGEMENT COÛTE, ET POURQUOI IL RESTE DÉFENDABLE ICI. Un
+  /// compte dispensé n'est plus protégé que par un secret : un mot de passe, ou
+  /// six chiffres — un million de combinaisons. Ce qui borne réellement le
+  /// risque dans CE produit, et qui n'existe pas dans une banque ordinaire :
+  ///   · aucun euro ne bouge sans qu'un administrateur ne valide manuellement
+  ///     le virement (le client DEMANDE, la banque DÉCIDE) ;
+  ///   · un bénéficiaire nouvellement ajouté est gelé 24 h ;
+  ///   · le plafond de tentatives est posé PAR COMPTE et non par adresse IP
+  ///     (lib/authRateLimit.ts, règle « connexion-client » : 5 essais puis 429,
+  ///     quelle que soit la sortie internet), doublé d'une notification au
+  ///     titulaire à chaque fenêtre saturée.
+  /// C'est ce faisceau — pas le confort — qui rend la dispense acceptable. Le
+  /// jour où l'un de ces trois piliers tombe, cette colonne doit tomber avec.
+  ///
+  /// RÉVERSIBLE DES DEUX CÔTÉS : le titulaire l'éteint lui-même en enrôlant une
+  /// application (routes/security.ts remet ce champ à null dans la même
+  /// écriture que l'activation), et l'administration la retire par
+  /// POST /api/admin/users/:id/security/2fa/require.
+  ///
+  /// Ce n'est PAS un secret : ne pas l'ajouter au masque SECRETS_CLIENT de
+  /// lib/prisma.ts. Une date, rien d'autre — le motif écrit du conseiller vit
+  /// dans AuditLog, comme pour les trois autres filets du back-office.
+  totpExemptedAt DateTime?
 
   /// Empreinte bcrypt du code PIN. Sert UNIQUEMENT à confirmer, depuis le
   /// téléphone déjà connecté, une demande de connexion par QR code venue d'un
@@ -578,6 +641,23 @@ model Conversation {
   clientLastReadAt DateTime?
   adminLastReadAt  DateTime?
 
+  /// ── MASQUAGE ADMINISTRATIF DE L'HISTORIQUE ──────────────────────────────
+  /// Un conseiller peut retirer des DEUX écrans les messages déjà échangés
+  /// (routes/messages.ts, « vider la conversation »). Rien n'est effacé : les
+  /// lignes de Message restent, seul `Message.hiddenAt` est posé.
+  ///
+  /// `messagesHiddenSeq` est le RANG JUSQU'AUQUEL le masquage porte — jamais
+  /// `lastSeq` lui-même, qui ne recule sous aucun prétexte. Il sert deux fois :
+  ///   · borne du masquage, prise SOUS LE VERROU de ligne, pour ne pas avaler
+  ///     un message arrivé pendant l'opération ;
+  ///   · SIGNAL aux deux frontends. Le sondage ne demande que « la suite »
+  ///     (`?apres=<seq>`) : une disparition lui est structurellement invisible.
+  ///     Les écrans comparent cette valeur d'un tour à l'autre et, quand elle
+  ///     change, reconstruisent le fil au lieu d'afficher des bulles fantômes.
+  /// NULL = aucun masquage en cours, ce qui est vrai de tout l'existant.
+  messagesHiddenAt  DateTime?
+  messagesHiddenSeq Int?
+
   /// Dernier COURRIEL « votre conseiller vous a écrit » envoyé au titulaire.
   /// Sert UNIQUEMENT au regroupement anti-inondation (routes/messages.ts) :
   /// cinq réponses d'affilée ne doivent pas produire cinq courriels.
@@ -594,10 +674,14 @@ model Conversation {
   @@index([lastMessageAt])
 }
 
-/// Un message du fil. Immuable : rien ne le modifie après l'envoi, sauf `readAt`.
-/// Aucune route ne le supprime — une correspondance bancaire est une trace, et
-/// un client qui pourrait effacer ce qu'il a écrit à son conseiller effacerait
-/// aussi la preuve de ce que la banque lui a répondu.
+/// Un message du fil. Immuable : rien ne le modifie après l'envoi, sauf `readAt`
+/// et `hiddenAt`.
+/// AUCUNE ROUTE NE LE SUPPRIME, et cela reste vrai depuis l'ajout du bouton
+/// « vider la conversation » du back-office : celui-ci pose `hiddenAt`, il
+/// n'émet aucun DELETE. Une correspondance bancaire est une trace, et un client
+/// qui pourrait effacer ce qu'il a écrit à son conseiller effacerait aussi la
+/// preuve de ce que la banque lui a répondu. Le masquage est en outre
+/// RÉVERSIBLE — ce qu'un effacement ne serait jamais.
 model Message {
   id             String       @id @default(uuid())
   conversationId String
@@ -638,6 +722,21 @@ model Message {
   createdAt DateTime  @default(now())
   /// Instant où le DESTINATAIRE a relevé ce message (« lu »). null = non lu.
   readAt    DateTime?
+
+  /// MASQUÉ PAR LA BANQUE — le message n'est plus servi à AUCUN des deux
+  /// écrans, mais la ligne reste. C'est un masquage, pas un effacement, et le
+  /// choix est argumenté au long dans routes/messages.ts (§ MASQUER PLUTÔT
+  /// QU'EFFACER). Trois raisons tiennent ce champ :
+  ///   1. `seq` ne doit jamais être réattribué : la ligne garde son rang sous
+  ///      @@unique(conversationId, seq), et `lastSeq` n'a pas à reculer ;
+  ///   2. le frein anti-inondation compte des LIGNES de cette table. Effacer
+  ///      pour de bon rendrait 20 jetons d'envoi à un client en une seconde ;
+  ///      masquer ne change rien au comptage — d'où l'interdiction, dans
+  ///      routes/messages.ts, d'ajouter `hiddenAt: null` à CE comptage-là ;
+  ///   3. une correspondance bancaire est une trace. Elle reste lisible en
+  ///      base, dans l'export RGPD du titulaire, et le masquage est réversible.
+  /// null = message visible, ce qui est vrai de tout l'existant.
+  hiddenAt DateTime?
 
   /// Le numéro d'ordre est unique DANS le fil : c'est la contrainte qui rend
   /// impossible deux messages de même rang si deux envois se croisaient.

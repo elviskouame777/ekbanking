@@ -313,6 +313,32 @@
       radial-gradient(120% 150% at 88% 6%, rgba(251, 190, 10, 0.26) 0%, rgba(251, 190, 10, 0) 58%),
       linear-gradient(135deg, var(--ek-green-hover) 0%, var(--ek-green) 52%, var(--ek-green-press) 100%);
   }
+  /* CARTE ÉMISE MAIS PAS ENCORE EN SERVICE.
+     Elle ne doit ressembler NI à une carte active (le vert plein d'une carte
+     qui marche : contresens visible, c'est ce qui arrivait sans cette règle,
+     faute de classe .is-not_activated), NI tout à fait à une carte bloquée :
+     ce n'est pas une sanction. D'où un voile plus léger que celui de
+     « bloquée » et un halo ambre, celui de l'attente. La mention écrite sur
+     la carte et la phrase sous la carte portent le sens ; la couleur seule ne
+     dit rien à qui ne la distingue pas (WCAG 1.4.1). */
+  .bank-card.is-not_activated {
+    background:
+      linear-gradient(0deg, rgba(12, 20, 20, 0.22), rgba(12, 20, 20, 0.22)),
+      radial-gradient(120% 150% at 88% 6%, rgba(251, 190, 10, 0.30) 0%, rgba(251, 190, 10, 0) 58%),
+      linear-gradient(135deg, var(--ek-green-hover) 0%, var(--ek-green) 52%, var(--ek-green-press) 100%);
+    box-shadow: var(--ek-shadow-soft);
+  }
+  .bank-card.is-not_activated .bank-card-chip {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.34) 100%);
+  }
+  .bank-card.is-not_activated .bank-card-number { color: rgba(255, 255, 255, 0.78); }
+  .bank-card.is-not_activated .bank-card-logo { opacity: 0.8; }
+  .bank-card.is-not_activated .bank-card-contactless::before,
+  .bank-card.is-not_activated .bank-card-contactless::after {
+    border-top-color: rgba(255, 255, 255, 0.52);
+    border-right-color: rgba(255, 255, 255, 0.52);
+  }
+
   .bank-card.is-blocked,
   .bank-card.is-rejected {
     background:
@@ -349,7 +375,10 @@
     <div class="page-head">
       <h1>Mes cartes</h1>
       <p>Vos cartes <span data-ek="brand-full">EKBANKING</span>, émises et activées après vérification.
-         Chaque carte porte sa mention : <strong>virtuelle</strong> ou <strong>physique</strong>.</p>
+         Chaque carte porte sa mention : <strong>virtuelle</strong> ou <strong>physique</strong>.
+         Une carte peut être établie avant d'être mise en service : elle affiche alors
+         <strong>Non activée</strong>, et son numéro complet n'est consultable qu'une fois
+         l'activation confirmée.</p>
     </div>
 
     <div class="card">
@@ -437,7 +466,11 @@
         <div class="msg" data-slot="reveal-msg" role="status" aria-live="polite" style="display:none;"></div>
       </div>
 
-      <p class="hint bank-card-note" data-slot="note"></p>
+      <!-- data-aide="non" : cette ligne n'explique pas l'écran, elle DIT
+           l'état de la carte — pourquoi son numéro n'est pas consultable, et
+           quoi attendre. Un tel retour ne se replie jamais derrière le bouton
+           « ? » de shared/aide.js. -->
+      <p class="hint bank-card-note" data-slot="note" data-aide="non"></p>
     </div>
   </template>
 
@@ -477,8 +510,46 @@
     let revealed = null;     // { cardId, pan, cvv, item } — vidé au masquage
     let revealTimer = null;  // setInterval du compte à rebours
 
+    /* ÉTAT → étiquette FRANÇAISE, par liste blanche.
+       Le titulaire ne doit JAMAIS lire un code technique en anglais sur sa
+       carte : le repli « || s » d'origine affichait « NOT_ACTIVATED » en
+       capitales dès qu'un état était ajouté côté serveur sans passer ici.
+       Un état inconnu retombe donc sur une mention neutre et prudente — on ne
+       prétend pas qu'une carte marche quand on ne sait pas ce qu'elle est. */
+    const LIBELLE_ETAT = {
+      PENDING: "En attente",
+      ACTIVE: "Active",
+      BLOCKED: "Bloquée",
+      REJECTED: "Rejetée",
+      /* Carte ÉMISE mais pas encore mise en service : elle porte un numéro,
+         et ce numéro ne se consulte pas encore. */
+      NOT_ACTIVATED: "Non activée",
+    };
     function statusLabel(s) {
-      return { PENDING: "En attente", ACTIVE: "Active", BLOCKED: "Bloquée", REJECTED: "Rejetée" }[s] || s;
+      return Object.prototype.hasOwnProperty.call(LIBELLE_ETAT, s)
+        ? LIBELLE_ETAT[s]
+        : "Indisponible";
+    }
+
+    /* ÉTAT → classe CSS, par LISTE BLANCHE, comme la gamme et le format.
+       La valeur vient de l'API : elle n'est jamais concaténée telle quelle
+       dans un nom de classe. Un état inconnu ne pose aucune classe — la carte
+       garde son visuel par défaut plutôt qu'une classe inexistante. */
+    const CLASSE_ETAT = {
+      PENDING: "is-pending",
+      ACTIVE: "is-active",
+      BLOCKED: "is-blocked",
+      REJECTED: "is-rejected",
+      NOT_ACTIVATED: "is-not_activated",
+    };
+    function classeEtat(s) {
+      return Object.prototype.hasOwnProperty.call(CLASSE_ETAT, s) ? CLASSE_ETAT[s] : "";
+    }
+    /* Le badge, lui, porte le même mot SANS le préfixe « is- » : c'est la
+       convention de shared/theme.css (.badge.pending, .badge.not_activated…). */
+    function classeBadge(s) {
+      const c = classeEtat(s);
+      return c ? c.slice(3) : "";
     }
 
     /* GAMME → classe CSS, par LISTE BLANCHE.
@@ -520,6 +591,25 @@
        SUR la carte est courte par nécessité de place ; celle-ci se lit seule. */
     function phraseFormat(format) {
       return format === "PHYSICAL" ? "Carte physique" : "Carte virtuelle";
+    }
+
+    /* POURQUOI CETTE CARTE NE LIVRE PAS SON NUMÉRO.
+       Sur une carte « non activée », le bouton « Afficher mes informations »
+       est absent — l'API le refuserait de toute façon (POST
+       /api/client/cards/:id/reveal exige ACTIVE). Une absence muette laisse le
+       titulaire chercher un bouton qui n'existe pas : on lui écrit donc ce
+       qu'il en est et ce qui va se passer.
+
+       C'EST ICI, ET NULLE PART AILLEURS, QUE LE FORMAT SE LIT AVEC L'ÉTAT.
+       Le format ne COMMANDE rien (une carte physique déjà émise reste active) :
+       il change seulement la phrase. Une carte physique arrive par la poste,
+       une carte virtuelle est mise en service par le conseiller. Un seul
+       statut, deux libellés. */
+    function phraseStatut(c) {
+      if (c.status !== "NOT_ACTIVATED") return "";
+      return c.format === "PHYSICAL"
+        ? "Carte non activée — elle vous parvient par courrier ; son numéro complet sera consultable ici dès que votre conseiller aura confirmé l'activation"
+        : "Carte non activée — votre conseiller doit encore la mettre en service ; son numéro complet sera consultable ici dès que l'activation sera confirmée";
     }
 
     function cardHolder() {
@@ -745,7 +835,6 @@
     function renderCard(c, holder) {
       const tpl = document.getElementById("bank-card-template");
       const item = tpl.content.firstElementChild.cloneNode(true);
-      const state = String(c.status || "").toLowerCase();
 
       item.dataset.last4 = c.last4 || "";
       const cardEl = item.querySelector(".bank-card");
@@ -755,10 +844,12 @@
       // Le format ne touche NI le fond NI la teinte : il n'ajoute qu'un liseré
       // ou un symbole. Il peut donc se poser après la gamme sans l'écraser.
       cardEl.classList.add(classeFormat(c.format));
-      if (state) cardEl.classList.add(`is-${state}`);
+      const etat = classeEtat(c.status);
+      if (etat) cardEl.classList.add(etat);
 
       const badge = slot(item, "status");
-      if (state) badge.classList.add(state);
+      const etatBadge = classeBadge(c.status);
+      if (etatBadge) badge.classList.add(etatBadge);
       badge.textContent = statusLabel(c.status);
 
       // Mention du format, en toutes lettres et lisible par une synthèse vocale.
@@ -773,6 +864,10 @@
         : "••/••";
 
       const notes = [];
+      /* L'état d'abord quand il empêche quelque chose : c'est la réponse à la
+         question que se pose le titulaire en cherchant le bouton d'affichage. */
+      const etatPhrase = phraseStatut(c);
+      if (etatPhrase) notes.push(etatPhrase);
       if (!c.last4) notes.push("Numéro communiqué à l'activation");
       // Le format d'abord : c'est la seule note qui dise au titulaire s'il
       // détient un objet ou un numéro. Écrit en toutes lettres, comme la gamme.

@@ -75,11 +75,37 @@
   <div class="container">
     <div class="page-head">
       <h1>Messagerie sécurisée</h1>
+      <!-- ⚠️ AFFIRMATION DE SÉCURITÉ, PAS UN ORNEMENT.
+
+           Cette phrase disait, sans condition, « protégée par votre mot de
+           passe et votre second facteur ». Elle est FAUSSE pour un titulaire
+           que la banque a dispensé de double authentification — celui-là même
+           à qui l'on vient de retirer ce second facteur —, et c'est justement
+           lui qu'elle rassurait à tort.
+
+           LE TEXTE ÉCRIT EN DUR NE DIT DÉSORMAIS QUE CE QUI EST VRAI DE TOUT
+           LE MONDE : le mot de passe. Le second facteur est AJOUTÉ par le
+           script, et seulement après que le serveur a confirmé qu'il est
+           réellement actif sur ce compte. Le sens du défaut est ainsi le bon :
+           script en panne, réseau coupé, API muette → la page sous-estime la
+           protection au lieu de la surestimer. Sous-dire est sans danger ;
+           sur-dire était le défaut. -->
       <p>
         Écrivez à votre conseiller depuis votre espace : la conversation reste
-        à l'intérieur de votre compte, protégée par votre mot de passe et votre
-        second facteur. Les réponses arrivent ici, et vous en êtes averti par
-        la cloche de notifications.
+        à l'intérieur de votre compte, protégée par votre mot de passe<span
+          id="chapo-second-facteur" data-aide="non"></span>. Les réponses
+        arrivent ici, et vous en êtes averti par la cloche de notifications.
+      </p>
+      <!-- N'apparaît que sur un compte DISPENSÉ. `hidden` au chargement : c'est
+           aussi ce qui le tient hors de portée du repli « ? » (shared/aide.js
+           ignore un élément masqué, et tout autant un texte qui porte un lien).
+           Il porte un CHEMIN — le profil, où le titulaire réarme lui-même sa
+           double authentification —, pas une explication à replier. -->
+      <p class="hint" id="chapo-dispense" data-aide="non" hidden>
+        Votre banque vous a dispensé de la double authentification :
+        <strong>seul votre mot de passe (ou votre code à 6 chiffres) protège
+        cette conversation</strong>. Vous pouvez la réactiver vous-même depuis
+        <a href="/app/profile.html">votre profil</a>.
       </p>
     </div>
 
@@ -211,7 +237,47 @@
       lire: "/api/client/messages",
       envoyer: "/api/client/messages",
       marquerLu: "/api/client/messages/read",
+      /* Lu UNE FOIS, au chargement, pour dire la vérité dans le chapô — jamais
+         sondé. Sert aussi à /app/profile.html : { deuxFacteurs: { active,
+         obligatoire, dispenseeLe … } }. */
+      securite: "/api/client/security",
     };
+
+    /* ------------------------------------------------------------------
+       CE QUE LE CHAPÔ A LE DROIT D'AFFIRMER
+
+       On lit l'état RÉEL du compte à la source plutôt que de se fier à ce
+       que la connexion avait renvoyé : entre-temps le titulaire a pu réarmer
+       sa double authentification depuis son profil, ou la banque a pu lui
+       retirer sa dispense. Une valeur figée au dernier login rendrait la
+       phrase fausse de nouveau, en silence, exactement comme avant.
+
+       AUCUN innerHTML : textContent sur le fragment ajouté, et le paragraphe
+       de dispense est écrit en dur dans le HTML — on ne fait que le montrer.
+       Un échec (réseau, session expirée) NE FAIT RIEN : la page garde alors
+       la formulation prudente du HTML, qui reste vraie.
+       ------------------------------------------------------------------ */
+    (function chapoSincere() {
+      var suffixe = document.getElementById("chapo-second-facteur");
+      var dispense = document.getElementById("chapo-dispense");
+      if (!suffixe || !dispense) return;
+
+      api(ROUTES.securite).then(function (etat) {
+        var deux = (etat && etat.deuxFacteurs) || {};
+        if (deux.active === true) {
+          // Vrai, et seulement maintenant : on complète la phrase.
+          suffixe.textContent = " et votre second facteur";
+          return;
+        }
+        /* « obligatoire: false » est l'expression que le serveur emploie pour
+           dire la dispense (routes/security.ts). On ne l'invente pas : si le
+           champ manque, on ne montre rien. */
+        if (deux.obligatoire === false) dispense.hidden = false;
+      }, function () {
+        /* Silence volontaire : pas de bandeau d'erreur pour un chapô. La
+           phrase prudente reste affichée, et la messagerie fonctionne. */
+      });
+    })();
 
     var MAX = (window.EKMessagerie && window.EKMessagerie.MAX_CARACTERES) || 4000;
 
@@ -235,6 +301,32 @@
 
     var premierChargementFait = false;
     var envoiEnCours = false;
+
+    /* ------------------------------------------------------------------
+       HISTORIQUE MASQUÉ PAR LA BANQUE — le signal, et pourquoi il existe
+
+       Un conseiller peut retirer de l'affichage les messages déjà échangés
+       (back-office, « Vider la conversation »). Rien n'est supprimé : le
+       serveur pose une date de masquage et cesse de servir ces messages ; ils
+       restent enregistrés et figurent toujours dans l'export des données.
+
+       Mais le sondage de cette page ne demande QUE LA SUITE (`?apres=<seq>`) :
+       une disparition lui est structurellement invisible. Sans ce qui suit,
+       un onglet resté ouvert continuerait d'afficher des bulles que le serveur
+       ne sert plus — jusqu'au rechargement, et sans que rien ne le dise.
+
+       Le serveur renvoie donc, dans CHAQUE réponse (y compris les relevés
+       incrémentaux), `conversation.masqueeJusqua` : le rang jusqu'auquel le
+       masquage porte, 0 quand il n'y a rien de masqué. On le compare d'un tour
+       à l'autre. Quand il bouge, on RECONSTRUIT le fil — c'est la seule
+       opération dont le résultat soit exactement ce que le serveur affirme, le
+       moteur de fil n'ayant délibérément aucune API de retrait.
+
+       `null` = pas encore de valeur de référence : le tout premier tour ne
+       déclenche jamais de reconstruction.
+       ------------------------------------------------------------------ */
+    var masqueeAt = null;
+    var masqueeJusquaVu = null;
 
     /* ------------------------------------------------------------------
        GARDE D'IDENTITÉ (règle B — confidentialité)
@@ -289,6 +381,25 @@
           majCompteur();
         }
 
+        /* ── LA BANQUE A-T-ELLE MASQUÉ L'HISTORIQUE ? (voir plus haut) ──── */
+        var conv = charge && charge.conversation;
+        masqueeAt = conv ? conv.masqueeAt || null : masqueeAt;
+        var rangMasque = conv ? Number(conv.masqueeJusqua) || 0 : 0;
+        if (masqueeJusquaVu !== null && rangMasque !== masqueeJusquaVu) {
+          masqueeJusquaVu = rangMasque;
+          fil.reinitialiser();
+          plusAnciensBtn.hidden = true;
+          /* `reinitialiser()` retire AUSSI le texte d'accueil : sans ce
+             drapeau, un fil masqué une seconde fois resterait une zone
+             parfaitement blanche, sans une ligne pour l'expliquer. */
+          premierChargementFait = false;
+          /* Le fil repart de zéro : un relevé incrémental ne contient pas ce
+             qui RESTE. On redemande la fenêtre complète — un seul appel de
+             plus, non récursif, le rang comparé étant déjà à jour. */
+          if (!complet) return rafraichir(true);
+        }
+        masqueeJusquaVu = rangMasque;
+
         var liste = EKMessagerie.extraireListe(charge);
         var ajoutes = fil.ajouter(liste);
 
@@ -301,12 +412,30 @@
         if (!premierChargementFait) {
           premierChargementFait = true;
           if (!fil.taille()) {
-            fil.montrerVide(
-              "Votre conseiller vous écoute",
-              "Aucun message pour l'instant. Posez votre question ci-dessous : demande d'information, contestation d'une opération, changement de situation… Votre conseiller vous répond depuis cette même page.",
-              "mail"
-            );
-            etat("Aucun message pour l'instant.");
+            /* Un fil vide dit deux choses très différentes selon le cas, et
+               le titulaire a le droit de savoir laquelle. Le laisser devant un
+               « aucun message » alors que sa correspondance vient d'être
+               retirée serait le mensonge le plus facile à écrire de cette
+               page — et le plus inquiétant à découvrir. */
+            if (masqueeAt) {
+              fil.montrerVide(
+                "Historique archivé par votre banque",
+                "Les messages échangés jusqu'ici ne sont plus affichés ici depuis le " +
+                  EKMessagerie.horodatageComplet(masqueeAt) + ". Ils n'ont pas été détruits : " +
+                  "votre banque les a conservés, ils figurent dans l'export de vos données, et " +
+                  "votre conseiller peut vous les retransmettre. Vous pouvez continuer à écrire " +
+                  "ci-dessous : la conversation reprend normalement.",
+                "mail"
+              );
+              etat("Historique archivé par votre banque.");
+            } else {
+              fil.montrerVide(
+                "Votre conseiller vous écoute",
+                "Aucun message pour l'instant. Posez votre question ci-dessous : demande d'information, contestation d'une opération, changement de situation… Votre conseiller vous répond depuis cette même page.",
+                "mail"
+              );
+              etat("Aucun message pour l'instant.");
+            }
           } else {
             etat(resume());
           }

@@ -136,8 +136,13 @@ services:
         sync: false
       - key: SEED_ADMIN_PASSWORD
         sync: false
+      # Nom affiché aux CLIENTS (signature des réponses dans leur messagerie).
+      # Volontairement VIDE : le seed compose alors « Conseiller <marque> » depuis
+      # la configuration du site, pour que le nom de la banque ne soit figé ni ici
+      # ni dans le code. Ne sert qu'à la CRÉATION du compte : un administrateur
+      # déjà créé se renomme depuis sa fiche dans le back-office.
       - key: SEED_ADMIN_NAME
-        value: Administrateur EKBANKING
+        value: ""
 
     # Disque persistant : survit aux déploiements et aux redémarrages.
     # L'application y crée elle-même /var/data/uploads (médias publics du site)

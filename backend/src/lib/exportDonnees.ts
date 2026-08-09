@@ -383,6 +383,17 @@ export async function composerExportClient(userId: string, contexte: ContexteExp
       kycDeclaredAt: true,
       // Dates de sécurité (aucun secret : des horodatages)
       totpEnabledAt: true,
+      /* DISPENSE DE SECOND FACTEUR accordée par la banque (routes/adminSecurity.ts).
+         C'est un horodatage, exactement comme ses trois voisins — rien à deviner,
+         rien à rejouer. Il est ici au titre de la règle ⚠️ du §1 : une colonne
+         ajoutée à `User` impose une décision à cet endroit, et le silence ne peut
+         pas en tenir lieu. Sans lui, le fichier d'un titulaire dispensé affichait
+         « double authentification activée le : néant » — la même phrase que pour
+         quelqu'un qui n'en a jamais voulu — et sa copie de ses propres données ne
+         portait aucune trace DATÉE du jour où la banque lui a retiré cette
+         protection. Or c'est le seul canal durable dont il dispose : la
+         notification se noie dans la liste, l'e-mail dans une boîte. */
+      totpExemptedAt: true,
       pinUpdatedAt: true,
       loginCodeUpdatedAt: true,
       /* CLÔTURE. `closureRequestNote` est le motif que le TITULAIRE a écrit
@@ -771,6 +782,13 @@ export async function composerExportClient(userId: string, contexte: ContexteExp
       },
       securite: {
         doubleAuthentificationActiveeLe: user.totpEnabledAt,
+        /* `null` = aucune dispense en cours. Une date = depuis quand la banque
+           dispense ce compte de double authentification, à la demande du
+           titulaire. Les deux clés ne sont jamais renseignées ensemble :
+           activer un second facteur éteint la dispense dans la même écriture
+           (routes/security.ts), et la dispense efface le second facteur
+           (routes/adminSecurity.ts). */
+        dispenseDeDoubleAuthentificationLe: user.totpExemptedAt,
         codePinDefiniLe: user.pinUpdatedAt,
         codeDeConnexionDefiniLe: user.loginCodeUpdatedAt,
       },

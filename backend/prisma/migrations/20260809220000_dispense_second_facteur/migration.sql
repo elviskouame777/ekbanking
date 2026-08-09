@@ -1,0 +1,61 @@
+-- ===========================================================================
+-- DISPENSE DE SECOND FACTEUR, ACCORDEE PAR LA BANQUE, DOSSIER PAR DOSSIER
+--
+-- UNE seule colonne, NULLABLE ET SANS DEFAUT. Pur ALTER TABLE ... ADD COLUMN :
+-- pas de reecriture de table, pas de verrou au-dela des metadonnees, aucune
+-- ligne existante invalidee. Au lendemain de ce deploiement, TOUTE la clientele
+-- a NULL — c'est-a-dire « aucune dispense » : la migration n'allege la
+-- protection de personne. Elle ouvre seulement la possibilite d'un geste
+-- motive, trace et notifie, client par client.
+--
+-- ---------------------------------------------------------------------------
+-- CE QUE NULL VEUT DIRE, ET POURQUOI CETTE COLONNE NE SE DEDUIT PAS
+--
+-- Deux situations partagent aujourd'hui « totpEnabledAt IS NULL » :
+--   · le titulaire n'a PAS ENCORE enrole d'application ;
+--   · la banque l'a DISPENSE d'en enroler une.
+-- La connexion (routes/auth.ts) ne lisait que totpEnabledAt : elle renvoyait
+-- donc l'enrolement force aux deux. C'est exactement ce que cette colonne vient
+-- distinguer — et rien d'autre :
+--     totpExemptedAt IS NULL      -> enrolement force (regle inchangee)
+--     totpExemptedAt IS NOT NULL  -> session delivree apres le premier facteur
+--
+-- ---------------------------------------------------------------------------
+-- CE QUE CET ALLEGEMENT COUTE, DIT SANS LE MINIMISER
+--
+-- Un compte dispense n'est plus protege que par UN secret : son mot de passe,
+-- ou son code a six chiffres — un million de combinaisons. Le second facteur
+-- etait ce qui rendait ces six chiffres acceptables ; le retirer laisse le
+-- plafond de tentatives seul en travers du chemin.
+--
+-- POURQUOI CE CHOIX RESTE DEFENDABLE DANS CE PRODUIT — trois faits, pas un
+-- confort :
+--   1. aucun euro ne bouge sans qu'un ADMINISTRATEUR ne valide manuellement le
+--      virement : le client demande, la banque decide ;
+--   2. un beneficiaire nouvellement ajoute est GELE 24 h ;
+--   3. le plafond de tentatives est pose PAR COMPTE et non par adresse IP
+--      (lib/authRateLimit.ts, regle « connexion-client » : 5 essais puis 429,
+--      quelle que soit la sortie internet), double d'une notification au
+--      titulaire a chaque fenetre saturee.
+-- Le jour ou l'un de ces trois piliers tombe, cette colonne doit tomber avec.
+--
+-- ---------------------------------------------------------------------------
+-- REVERSIBLE DES DEUX COTES, et c'est la condition de son existence
+--
+--   · le TITULAIRE l'eteint lui-meme en enrolant une application : la meme
+--     ecriture qui active le second facteur (routes/security.ts) remet cette
+--     colonne a NULL. La dispense se consomme, elle ne dort jamais derriere un
+--     second facteur actif ;
+--   · l'ADMINISTRATION la retire par
+--     POST /api/admin/users/:id/security/2fa/require — le titulaire repasse
+--     alors par l'enrolement force a sa connexion suivante.
+--
+-- ELLE NE PORTE AUCUN SECRET : une date, rien d'autre. Le motif ecrit du
+-- conseiller vit dans AuditLog, comme pour les trois autres filets du
+-- back-office (2fa/reset, login-code/reset, password/reset).
+--
+-- Le grand livre (LedgerEntry) et les montants ne sont touches par rien ici :
+-- ce chantier ne concerne que l'authentification.
+-- ===========================================================================
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "totpExemptedAt" TIMESTAMP(3);

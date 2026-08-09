@@ -893,6 +893,13 @@ caption {
    il ne doit pas hériter des 36px du titre. */
 h1 .badge, h2 .badge, h3 .badge { font-size: var(--ek-fs-xs); }
 
+/* Carte ÉMISE mais pas encore mise en service (CardStatus.NOT_ACTIVATED).
+   Même ambre que « en attente », et c'est délibéré : ce n'est pas une
+   sanction, c'est une étape. Le rouge de « bloquée » ferait lire une
+   interdiction là où il n'y a qu'une activation qui n'a pas encore eu lieu.
+   Le nom de classe garde le SOULIGNÉ de l'énumération : les deux back-offices
+   le composent par String(status).toLowerCase(). */
+.badge.not_activated,
 .badge.pending {
   background: var(--ek-warn-bg);
   color: var(--ek-warn-ink);

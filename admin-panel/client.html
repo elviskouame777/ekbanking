@@ -167,8 +167,14 @@
     function accountStatusLabel(s) {
       return { ACTIVE: "Actif", BLOCKED: "Bloqué", CLOSED: "Clôturé" }[s] || s;
     }
+    /* Table jumelle de celle d'admin-panel/cards.html : les deux écrans
+       traduisent les MÊMES codes. Toute valeur ajoutée à CardStatus doit être
+       posée ici ET là-bas, sinon l'un des deux affiche le code technique. */
     function cardStatusLabel(s) {
-      return { PENDING: "En attente", ACTIVE: "Active", BLOCKED: "Bloquée", REJECTED: "Rejetée" }[s] || s;
+      return {
+        PENDING: "En attente", ACTIVE: "Active", BLOCKED: "Bloquée", REJECTED: "Rejetée",
+        NOT_ACTIVATED: "Non activée"
+      }[s] || s;
     }
     function accountTypeLabel(t) {
       return t === "SAVINGS" ? "Compte épargne" : "Compte courant";
@@ -711,8 +717,9 @@
     /* ======================================================================
        SÉCURITÉ DU COMPTE — état du second facteur et procédure de SECOURS
 
-       La double authentification est OBLIGATOIRE côté client : personne
-       n'entre sans elle. Un titulaire qui perd à la fois son téléphone et ses
+       La double authentification est exigée par défaut de tous les clients —
+       sauf DISPENSE accordée dossier par dossier depuis cette même carte (voir
+       le bloc « Double authentification exigée ? »). Un titulaire qui perd à la fois son téléphone et ses
        huit codes de secours n'a donc plus aucun chemin — il ne peut même plus
        se connecter pour demander de l'aide. Le bouton ci-dessous est cette
        issue, et c'est aussi, mot pour mot, la manœuvre d'une prise de contrôle
@@ -809,6 +816,16 @@
       var enCours = !!(etat && etat.enrolementEnCours);
       var codes = (etat && etat.codesDeSecours) || { restants: 0, total: 8 };
 
+      /* Lu ICI, tout en haut, et pas seulement dans le bloc « Dispense » plus
+         bas : la phrase de cette première ligne — « à sa prochaine connexion,
+         le client devra enrôler une application » — est FAUSSE sur un dossier
+         dispensé, et c'est la première chose que lit le conseiller. Un écran
+         qui se contredit d'un paragraphe à l'autre ne se relit pas, il se
+         devine. */
+      var dispenseInfo = (etat && etat.dispense) || null;
+      var dispenseConnue = !!dispenseInfo && typeof dispenseInfo.active === "boolean";
+      var dispenseActive = dispenseConnue && dispenseInfo.active === true;
+
       host.appendChild(el("div", { class: "section-title", style: "margin-top:0;" }, [
         el("h3", { style: "margin:0;border:0;padding:0;", text: "Double authentification" })
       ]));
@@ -825,7 +842,14 @@
         }),
         active
           ? "Le client saisit un code à usage unique à chaque connexion."
-          : "À sa prochaine connexion, le client devra enrôler une application avant d'accéder à son espace."
+          : dispenseActive
+            ? (enCours
+                ? "Ce client a COMMENCÉ à activer une application, puis s'est arrêté en chemin. " +
+                  "Cela ne le bloque en rien : il est dispensé, il se connecte avec un seul secret " +
+                  "et pourra reprendre quand il voudra."
+                : "Ce client est DISPENSÉ (voir plus bas) : aucune application ne lui sera demandée " +
+                  "à sa prochaine connexion.")
+            : "À sa prochaine connexion, le client devra enrôler une application avant d'accéder à son espace."
       ));
 
       if (active && etat.activeeLe) {
@@ -843,6 +867,151 @@
         etat && etat.pinDefini ? "Défini" : "Non défini",
         "Sert uniquement à confirmer une connexion par QR code depuis le téléphone du client."
       ));
+
+      /* ══════════════════════════════════════════════════════════════════
+         DISPENSE DE DOUBLE AUTHENTIFICATION — le bouton qui la retire, et
+         celui qui la remet.
+
+         POSÉ ICI, AVANT LE RETOUR ANTICIPÉ du « Réarmement », exactement comme
+         les blocs « Code de connexion » et « Mot de passe ». Ce n'est pas une
+         question de mise en page : ce retour coupe tout ce qui suit sur un
+         compte sans application ni enrôlement en cours — c'est-à-dire l'état
+         EXACT d'un compte dispensé. Placé plus bas, le bouton qui rend
+         l'obligation serait invisible sur précisément les dossiers où il sert.
+
+         CE QUE LE CONSEILLER DOIT COMPRENDRE AVANT DE CLIQUER, et que la
+         confirmation lui dit en toutes lettres : après ce geste, le compte
+         n'est plus protégé que par UN secret. C'est un affaiblissement
+         volontaire, borné par ce que cette banque a de particulier — validation
+         manuelle de chaque virement, gel de 24 h des nouveaux bénéficiaires,
+         plafond de tentatives par compte et non par adresse IP.
+
+         L'ÉTAT VIENT DU SERVEUR (etat.obligatoire / etat.dispense), jamais d'un
+         calcul local : c'est la même valeur que lit la connexion.
+         ══════════════════════════════════════════════════════════════════ */
+      var nomTitulaire = user ? (user.firstName + " " + user.lastName) : "Ce client";
+      /* Déclaré avec `var` : afficherProvisoire (plus bas) le neutralise pendant
+         qu'un mot de passe provisoire est à l'écran, comme les deux autres
+         boutons voisins — il appelle lui aussi loadSecurity() en cas de succès,
+         donc il effacerait la boîte qui porte l'unique exemplaire du secret. */
+      var boutonDispense = null;
+
+      host.appendChild(el("div", { class: "section-title", style: "margin-top:var(--ek-sp-6);" }, [
+        el("h3", { style: "margin:0;border:0;padding:0;", text: "Double authentification exigée ?" })
+      ]));
+
+      if (!dispenseConnue) {
+        /* Serveur antérieur à cette page : on le DIT plutôt que de deviner. Un
+           écran qui afficherait « exigée » avec aplomb sur un compte dispensé
+           serait le pire des deux mondes. */
+        host.appendChild(secRow(
+          "État",
+          el("span", { class: "badge blocked", "data-aide": "non", text: "Indisponible" }),
+          "Ce serveur ne publie pas l'état de la dispense (version antérieure à cette page)."
+        ));
+      } else {
+        host.appendChild(secRow(
+          "État",
+          el("span", {
+            class: "badge " + (dispenseActive ? "blocked" : "active"),
+            "data-aide": "non",
+            text: dispenseActive ? "DISPENSÉ" : "Exigée"
+          }),
+          dispenseActive
+            ? "Ce client se connecte avec un SEUL secret : son mot de passe, ou son code à six " +
+              "chiffres. Aucune application d'authentification ne lui est demandée. Ses virements " +
+              "restent soumis à votre validation et ses nouveaux bénéficiaires au gel de 24 h — " +
+              "c'est ce qui borne le risque, pas la connexion elle-même."
+            : "Ce client doit présenter le code de son application d'authentification à chaque " +
+              "connexion. S'il n'en a pas encore enrôlé une, il y sera contraint avant d'accéder " +
+              "à son espace."
+        ));
+        if (dispenseActive && dispenseInfo.depuisLe) {
+          host.appendChild(secRow("Dispensé depuis le", formatDate(dispenseInfo.depuisLe)));
+        }
+
+        boutonDispense = el("button", {
+          class: dispenseActive ? "" : "danger",
+          text: dispenseActive
+            ? "Rétablir la double authentification"
+            : "Désactiver la double authentification"
+        });
+
+        boutonDispense.addEventListener("click", function () {
+          var lignes = dispenseActive
+            ? [
+                {
+                  text: nomTitulaire + " devra enrôler une application d'authentification à sa " +
+                        "PROCHAINE CONNEXION, avant d'accéder à son espace.",
+                  strong: true
+                },
+                "AVANT DE CONTINUER : assurez-vous qu'il possède un téléphone et sait installer " +
+                  "une application d'authentification. C'est souvent la raison pour laquelle il a " +
+                  "été dispensé. S'il n'en a pas, il se retrouvera devant un écran qu'il ne peut " +
+                  "pas franchir seul — il faudra le dispenser de nouveau.",
+                "Toutes ses sessions ouvertes seront fermées immédiatement.",
+                "Son mot de passe, son code à six chiffres et son code PIN ne sont PAS touchés : " +
+                  "il entre toujours par la même porte, on lui en ajoute une seconde.",
+                "Le client en est notifié, et l'action est journalisée avec le motif que vous allez saisir."
+              ]
+            : [
+                {
+                  text: "Après ce geste, le compte de " + nomTitulaire + " ne sera plus protégé que " +
+                        "par UN SEUL secret : son mot de passe, ou son code à six chiffres. Plus " +
+                        "aucune application d'authentification ne lui sera demandée.",
+                  strong: true
+                },
+                "Ce qui borne le risque n'est PAS la connexion : c'est que vous validez " +
+                  "manuellement chaque virement, que tout nouveau bénéficiaire reste gelé 24 h, et " +
+                  "que le plafond de tentatives est posé par COMPTE — cinq essais puis blocage, " +
+                  "quelle que soit l'adresse utilisée.",
+                "Son application actuelle et ses codes de secours seront effacés, ainsi qu'un " +
+                  "éventuel enrôlement commencé.",
+                "Toutes ses sessions ouvertes seront fermées immédiatement — y compris celle d'un éventuel intrus.",
+                "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : " +
+                  "c'est exactement la manœuvre que tenterait quelqu'un qui aurait volé son mot de passe.",
+                "Le client en est notifié PAR COURRIEL — c'est ce qui l'alerte si la demande ne vient " +
+                  "pas de lui — et l'action est journalisée avec le motif que vous allez saisir.",
+                "RÉVERSIBLE : il pourra réactiver la double authentification lui-même depuis son " +
+                  "profil, et vous pourrez la lui réimposer depuis cette page."
+              ];
+
+          confirmDialog(
+            dispenseActive ? "Rétablir la double authentification ?" : "Désactiver la double authentification ?",
+            lignes,
+            { confirmLabel: "Continuer" }
+          ).then(function (yes) {
+            if (!yes) return;
+            return promptReason(
+              dispenseActive ? "Motif du rétablissement" : "Motif de la désactivation",
+              dispenseActive
+                ? "Pourquoi la double authentification redevient-elle exigée sur ce compte ?"
+                : "Comment le titulaire a-t-il été identifié, et pourquoi cette demande ?"
+            ).then(function (raison) {
+              if (!raison) return;
+              clearFlash();
+              return withBusy(boutonDispense, dispenseActive ? "Rétablissement…" : "Désactivation…", function () {
+                return api(
+                  "/api/admin/users/" + encodeURIComponent(userId) + "/security/2fa/" +
+                    (dispenseActive ? "require" : "exempt"),
+                  { method: "POST", body: { reason: raison } }
+                );
+              }).then(function (r) {
+                /* Retour d'action par #msg (role="status", aria-live) : jamais
+                   replié derrière le composant d'aide « ? ». */
+                flash((r && r.message) ||
+                  (dispenseActive
+                    ? "Double authentification rétablie. Le client en a été notifié."
+                    : "Double authentification désactivée. Le client en a été notifié."), "success");
+                loadSecurity();
+              }).catch(function (e) { flash(errText(e), "error"); });
+            });
+          });
+        });
+
+        if (provisoireEnCours) verrouillerVoisin(boutonDispense);
+        host.appendChild(el("div", { class: "actions", style: "margin-top:var(--ek-sp-4);" }, [boutonDispense]));
+      }
 
       /* ══════════════════════════════════════════════════════════════════
          CODE DE CONNEXION À SIX CHIFFRES — le filet du client qui l'a oublié
@@ -1159,6 +1328,13 @@
            `undefined` — pas de zone morte. */
         verrouillerVoisin(razCode);
         verrouillerVoisin(reset);
+        /* Troisième voisin, ajouté avec la dispense. Lui aussi appelle
+           loadSecurity() en cas de succès — il effacerait donc la boîte qui
+           porte l'unique exemplaire du mot de passe provisoire. Et il ferait
+           pire que les deux autres sur un client SANS code : dispenser pendant
+           qu'un provisoire non dicté est à l'écran laisserait un compte dont
+           l'unique secret d'entrée n'est connu de personne. */
+        verrouillerVoisin(boutonDispense);
 
         actionsMdp.parentNode.insertBefore(boite, actionsMdp.nextSibling);
         try { boite.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* ignoré */ }
@@ -1251,12 +1427,28 @@
 
       reset.addEventListener("click", function () {
         confirmDialog("Réinitialiser la double authentification ?", [
-          {
-            text: nom + " devra enrôler de nouveau une application d'authentification à sa " +
-                  "prochaine connexion, et notera de nouveaux codes de secours. Son compte ne " +
-                  "sera JAMAIS accessible au seul mot de passe.",
-            strong: true
-          },
+          /* ⚠️ LA PHRASE DÉPEND DE LA DISPENSE, et c'est le contraire d'un
+             détail rédactionnel. Sur un dossier dispensé, « son compte ne sera
+             JAMAIS accessible au seul mot de passe » est FAUX : le réarmement
+             efface l'enrôlement, mais il ne retire pas la dispense — ce sont
+             deux décisions distinctes — et le titulaire se reconnectera bien
+             avec un seul secret. Le cas est atteignable : un client dispensé
+             qui commence à réactiver son application depuis son profil puis
+             abandonne laisse un enrôlement en cours, donc ce bouton actif. */
+          dispenseActive
+            ? {
+                text: "⚠️ " + nom + " restera DISPENSÉ de double authentification : ce bouton " +
+                      "efface seulement l'enrôlement commencé. Il se reconnectera avec son seul " +
+                      "mot de passe (ou son code à six chiffres). Pour lui rendre l'obligation, " +
+                      "utilisez « Rétablir la double authentification » plus haut.",
+                strong: true
+              }
+            : {
+                text: nom + " devra enrôler de nouveau une application d'authentification à sa " +
+                      "prochaine connexion, et notera de nouveaux codes de secours. Son compte ne " +
+                      "sera JAMAIS accessible au seul mot de passe.",
+                strong: true
+              },
           "Toutes ses sessions ouvertes seront fermées immédiatement — y compris celle d'un éventuel intrus.",
           "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : c'est exactement la manœuvre que tenterait quelqu'un qui aurait volé son mot de passe.",
           "Le client en est notifié, et l'action est journalisée avec le motif que vous allez saisir."
@@ -1583,6 +1775,40 @@
           });
           actions.appendChild(toggle);
         }
+
+        /* MISE EN SERVICE — mêmes règles et mêmes routes que l'écran Cartes.
+           « Non activée » POSE l'état (jamais de bascule) et n'est offert que
+           sur une carte ACTIVE ; « Activer » est le chemin de retour. Sur un
+           compte clôturé, ni l'un ni l'autre : le serveur les refuse aussi. */
+        if (account.status !== "CLOSED" && c.status === "ACTIVE") {
+          var deact = el("button", { class: "secondary", text: "Non activée" });
+          deact.setAttribute("data-deactivate-card", c.id);
+          deact.addEventListener("click", function () {
+            clearFlash();
+            withBusy(deact, "…", function () {
+              return api("/api/admin/cards/" + c.id + "/deactivate", { method: "POST" });
+            }).then(function (res) {
+              flash(res.message || "Carte marquée « non activée ».", "success");
+              load();
+            }).catch(function (e) { flash(errText(e), "error"); });
+          });
+          actions.appendChild(deact);
+        }
+        if (account.status !== "CLOSED" && c.status === "NOT_ACTIVATED") {
+          var act = el("button", { class: "success", text: "Activer" });
+          act.setAttribute("data-activate-card", c.id);
+          act.addEventListener("click", function () {
+            clearFlash();
+            withBusy(act, "Activation…", function () {
+              return api("/api/admin/cards/" + c.id + "/activate", { method: "POST" });
+            }).then(function (res) {
+              flash(res.message || "Carte activée.", "success");
+              load();
+            }).catch(function (e) { flash(errText(e), "error"); });
+          });
+          actions.appendChild(act);
+        }
+
         actions.appendChild(el("a", {
           class: "btn secondary", href: "cards.html", text: "Gérer"
         }));

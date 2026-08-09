@@ -124,6 +124,107 @@
   #oubli-repli[hidden] { display: none !important; }
   #customerNumber { letter-spacing: 0.12em; }
 
+  /* ── ÉTAT DE FORME DU NUMÉRO ───────────────────────────────────────────
+     La ligne occupe TOUJOURS sa place, même vide. Sans `min-height`, elle
+     pousserait le bouton « Continuer » vers le bas dès la première frappe
+     fautive et le remonterait à la suivante : un bouton qui saute sous le
+     doigt pendant qu'on tape est une gêne à part entière.
+
+     Aucune couleur en dur : --ek-red porte le refus, --ek-gray le simple
+     décompte, et l'un comme l'autre suivront un futur aplat sombre. */
+  .numero-etat {
+    min-height: 1.35em;
+    margin: 6px 0 var(--ek-sp-3);
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.35;
+  }
+  .numero-etat.faux { color: var(--ek-red); }
+  #customerNumber[aria-invalid="true"] { border-color: var(--ek-red); }
+
+  /* ══ MINUTEUR DE VÉRIFICATION ══════════════════════════════════════════
+     CE QU'IL COUVRE. Une attente RÉELLE : l'aller-retour qui va chercher la
+     disposition du clavier mélangé. Ce n'est pas une animation décorative
+     posée devant un écran qui ne fait rien, et ce n'est pas non plus un
+     interrogatoire de la base — la route ne touche à aucune table, sa réponse
+     est la même en contenu comme en durée pour un numéro qui existe et pour
+     un numéro inventé.
+
+     POURQUOI IL DÉCOMPTE, plutôt que de tourner. Un rond qui tourne ne promet
+     rien et ne finit jamais ; celui-ci se vide sur un budget borné (voir
+     DELAI_CLAVIER_MS) que la requête elle-même respecte — à zéro, l'appel est
+     coupé et un message dit quoi faire. L'anneau annonce donc une échéance
+     qu'il tient.
+
+     COULEURS. Uniquement des variables : --attente-rouge (repli --ek-red)
+     pour l'arc, --ek-line-strong pour la piste, et l'encre HÉRITÉE pour les
+     deux textes — un chiffre écrit en rouge tiendrait sur le blanc d'ici mais
+     tomberait à 3,2:1 sur un fond sombre. Le rouge reste ainsi porté par
+     l'anneau, qui est un objet graphique et non du texte.
+     ══════════════════════════════════════════════════════════════════════ */
+  #attente[hidden] { display: none !important; }
+  .attente {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: var(--ek-sp-4) 0 0;
+  }
+  .attente-anneau {
+    position: relative;
+    flex: 0 0 auto;
+    width: 46px;
+    height: 46px;
+  }
+  .attente-anneau svg { display: block; width: 100%; height: 100%; }
+  .attente-piste {
+    fill: none;
+    stroke: var(--ek-line-strong);
+    stroke-width: 4;
+  }
+  .attente-arc {
+    fill: none;
+    stroke: var(--attente-rouge, var(--ek-red));
+    stroke-width: 4;
+    stroke-linecap: round;
+    /* Le décompte part de midi, comme sur un cadran. */
+    transform: rotate(-90deg);
+    transform-origin: 50% 50%;
+  }
+  .attente-reste {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: inherit;
+    font-family: var(--ek-font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .attente-texte {
+    margin: 0;
+    color: inherit;
+    font-size: var(--ek-fs-sm);
+    line-height: 1.45;
+  }
+
+  /* Un anneau qui se vide seconde après seconde est une animation : sous
+     « animations réduites », le script ne lance AUCUNE boucle (voir sobre()),
+     l'anneau reste plein et fixe, et c'est le texte qui porte l'attente.
+     Le chiffre, lui, resterait figé sur sa valeur de départ — donc menteur :
+     on le retire. Même parti pris que .reprise-barre plus bas. */
+  @media (prefers-reduced-motion: reduce) {
+    .attente-reste { display: none; }
+  }
+
+  /* Contraste forcé Windows : `stroke` est bien une propriété forcée, un
+     anneau laissé à ses couleurs propres disparaîtrait purement et simplement. */
+  @media (forced-colors: active) {
+    .attente-piste { stroke: GrayText; }
+    .attente-arc { stroke: Highlight; }
+    .attente-reste, .attente-texte { color: CanvasText; }
+  }
+
   /* Enrôlement forcé du second facteur. Même précaution [hidden] que partout
      ailleurs sur cette page : .btn et les blocs internes ne doivent pas
      l'emporter sur l'attribut. */
@@ -491,13 +592,53 @@
             autocomplete="username"
             maxlength="20"
             placeholder="0000000000"
-            aria-describedby="numero-aide"
+            aria-describedby="numero-aide numero-etat"
           />
           <p id="numero-aide" class="hint">
             Vos 10 chiffres, remis à l'ouverture de votre compte. Les espaces et
             les tirets sont acceptés.
           </p>
+
+          <!-- ── ÉTAT DE FORME, SOUS LE DOIGT ───────────────────────────────
+               CE QU'IL DIT, ET CE QU'IL NE DIRA JAMAIS. Il ne parle que de la
+               FORME du numéro — dix chiffres, jamais de zéro en tête — et il
+               la juge SANS rien demander au serveur. Il ne dit donc pas, et ne
+               pourra jamais dire, si ce numéro correspond à quelqu'un : un
+               écran qui répondrait « ce numéro n'existe pas » laisserait
+               parcourir les dix chiffres et reconstituer la liste des
+               titulaires de la banque.
+
+               Ce qu'il attrape, c'est la faute de frappe — le cas courant. Sans
+               lui, le client composait six chiffres sur un clavier brouillé
+               pour apprendre à la fin qu'il s'était trompé de numéro.
+
+               role="status" : c'est une réponse à une action, elle ne se replie
+               derrière aucun composant d'aide (data-aide="non" le redit). -->
+          <p id="numero-etat" class="numero-etat" role="status" aria-live="polite" data-aide="non"></p>
+
           <button type="submit">Continuer</button>
+
+          <!-- ── MINUTEUR DE VÉRIFICATION ───────────────────────────────────
+               Affiché pendant l'appel réel au serveur, entre « Continuer » et
+               l'écran du clavier. Il vit DANS le formulaire : montrerEtape()
+               masque celui-ci d'un bloc à la bascule, le minuteur disparaît
+               donc avec lui sans une ligne de plus.
+
+               L'anneau et le chiffre sont aria-hidden : ce sont deux façons de
+               dessiner la même attente, et un décompte annoncé chaque seconde
+               par un lecteur d'écran serait insupportable. Seule la phrase est
+               vivante — et elle est constante, la même pour un numéro connu et
+               pour un numéro inventé. -->
+          <div id="attente" class="attente" hidden role="status" aria-live="polite" data-aide="non">
+            <div class="attente-anneau" aria-hidden="true" data-aide="non">
+              <svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">
+                <circle class="attente-piste" cx="24" cy="24" r="20"></circle>
+                <circle class="attente-arc" cx="24" cy="24" r="20"></circle>
+              </svg>
+              <span class="attente-reste"></span>
+            </div>
+            <p class="attente-texte" data-aide="non"></p>
+          </div>
         </form>
 
         <!-- ── NUMÉRO OUBLIÉ ──────────────────────────────────────────────
@@ -899,9 +1040,102 @@
         return m + " min " + (s < 10 ? "0" : "") + s + " s";
       }
 
-      /** Numéro saisi, sous la même forme que celle du serveur : chiffres seuls. */
+      /** Numéro saisi, sous la même forme que celle du serveur : chiffres seuls.
+          Le `slice(0, 64)` recopie normalizeCustomerNumber() au caractère près —
+          maxlength="20" le rend théorique, mais deux règles qui prétendent être
+          la même doivent l'être vraiment. */
       function numeroCourant() {
-        return (champNumero.value || "").replace(/\D+/g, "");
+        return String(champNumero.value || "").slice(0, 64).replace(/\D+/g, "");
+      }
+
+      /* ═══════════════════════════════════════════════════════════════════
+         LE CONTRÔLE DE FORME — CE QU'IL FAIT, ET CE QU'IL NE FERA JAMAIS
+
+         LA RÈGLE, recopiée de lib/identifiers.ts : on retire tout ce qui
+         n'est pas un chiffre, on borne à 64 caractères, et on exige
+         ^[1-9][0-9]{9}$ — dix chiffres, jamais un zéro en tête.
+
+         CE QU'IL JUGE : la FORME, et rien d'autre. Il ne consulte rien, il
+         n'appelle rien. Il ne dit donc pas — et il ne pourra jamais dire — si
+         ce numéro appartient à quelqu'un. C'est la contrainte centrale de cet
+         écran : le refus doit rester le MÊME pour un numéro inconnu et pour un
+         secret faux, sans quoi il suffirait de parcourir les dix chiffres pour
+         se donner la liste des titulaires de la banque, puis de s'en servir
+         pour un hameçonnage ciblé.
+
+         CE QU'IL ATTRAPE : la faute de frappe, c'est-à-dire le cas courant. Un
+         numéro à neuf chiffres, un zéro initial, une lettre restée dans la
+         recopie : rien de tout cela ne peut appartenir à personne, et il est
+         inutile de faire composer six chiffres sur un clavier brouillé — ni de
+         consommer du quota d'essais — pour l'apprendre à la fin.
+
+         QUAND IL PARLE. Jamais pendant qu'on tape un numéro encore
+         incomplet : personne n'a besoin qu'on lui reproche de n'avoir pas fini.
+         Il n'intervient à la frappe que pour ce qui est DÉJÀ définitivement
+         faux (zéro en tête, onzième chiffre, caractère étranger) ; pour le
+         reste il attend la sortie du champ, ou l'envoi.
+         ═══════════════════════════════════════════════════════════════════ */
+      var LONGUEUR_NUMERO_CLIENT = 10;
+      var FORME_NUMERO_CLIENT = /^[1-9][0-9]{9}$/;
+      var zoneEtatNumero = document.getElementById("numero-etat");
+
+      function evaluerNumero(brut) {
+        var texte = String(brut || "").slice(0, 64);
+        var chiffres = texte.replace(/\D+/g, "");
+        /* Espaces, tirets et points sont de la RECOPIE, pas une faute : le
+           serveur les retire lui aussi sans rien dire (« 68 35 65 10 15 »).
+           Une lettre ou un symbole, en revanche, mérite d'être signalé —
+           sinon le client voit sa frappe « disparaître » sans comprendre. */
+        var parasite = /[^0-9\s.\-]/.test(texte);
+        if (parasite) return { code: "parasite", n: chiffres.length };
+        if (!chiffres.length) return { code: "vide", n: 0 };
+        if (chiffres.charAt(0) === "0") return { code: "zero", n: chiffres.length };
+        if (chiffres.length > LONGUEUR_NUMERO_CLIENT) return { code: "long", n: chiffres.length };
+        if (chiffres.length < LONGUEUR_NUMERO_CLIENT) return { code: "court", n: chiffres.length };
+        return { code: FORME_NUMERO_CLIENT.test(chiffres) ? "ok" : "court", n: chiffres.length };
+      }
+
+      /** `insister` : on sort du champ, ou on a cliqué — une saisie inachevée
+          cesse alors d'être « en cours » et devient une réponse à donner. */
+      function texteEtatNumero(etat, insister) {
+        var phrase;
+        if (etat.code === "ok") return "10 chiffres sur 10.";
+        if (etat.code === "parasite") {
+          phrase = "Seuls les chiffres comptent : votre numéro client en a 10. " +
+            "Les espaces et les tirets sont acceptés.";
+        } else if (etat.code === "zero") {
+          phrase = "Votre numéro client ne commence pas par 0.";
+        } else if (etat.code === "long") {
+          phrase = "Votre numéro client comporte 10 chiffres — vous en avez saisi " + etat.n + ".";
+        } else if (!insister) {
+          return ""; /* vide ou incomplet, et la frappe est peut-être en cours */
+        } else if (etat.code === "vide") {
+          /* Rien n'a été saisi : « vérifiez votre saisie » ne voudrait rien
+             dire, et le seul recours utile est le rappel du numéro oublié. */
+          return "Saisissez votre numéro client : 10 chiffres. Si vous l'avez égaré, " +
+            "dépliez « J'ai oublié mon numéro client ».";
+        } else {
+          phrase = "Votre numéro client comporte 10 chiffres — vous en avez saisi " + etat.n + ".";
+        }
+        if (insister) phrase += " Vérifiez votre saisie, ou dépliez « J'ai oublié mon numéro client ».";
+        return phrase;
+      }
+
+      /** Peint l'état du champ et le rend, pour que l'appelant en dispose. */
+      function afficherEtatNumero(insister) {
+        var etat = evaluerNumero(champNumero.value);
+        var phrase = texteEtatNumero(etat, !!insister);
+        var faux = !!phrase && etat.code !== "ok";
+        if (faux) champNumero.setAttribute("aria-invalid", "true");
+        else champNumero.removeAttribute("aria-invalid");
+        if (zoneEtatNumero) {
+          /* On n'écrit QUE si le texte change : la zone est vivante, une
+             réécriture identique à chaque frappe la ferait répéter à voix
+             haute. */
+          if (zoneEtatNumero.textContent !== phrase) zoneEtatNumero.textContent = phrase;
+          zoneEtatNumero.className = "numero-etat" + (faux ? " faux" : "");
+        }
+        return etat;
       }
 
       /** Relit le blocage mémorisé. Tolère l'ancien format (un simple nombre). */
@@ -978,6 +1212,15 @@
       blocage = lireBlocage();
       appliquerVerrou();
       champNumero.addEventListener("input", appliquerVerrou);
+
+      /* Le retour immédiat sur la FORME. À la frappe, il ne signale que
+         l'irrémédiable ; à la sortie du champ, il conclut — mais seulement si
+         quelque chose a été saisi : réprimander un champ qu'on a simplement
+         survolé en tabulant n'apprendrait rien à personne. */
+      champNumero.addEventListener("input", function () { afficherEtatNumero(false); });
+      champNumero.addEventListener("blur", function () {
+        afficherEtatNumero(String(champNumero.value || "").trim().length > 0);
+      });
 
       /** Message lisible à partir du corps d'erreur de l'API (texte ou zod). */
       function messageErreur(data, statut) {
@@ -1141,6 +1384,114 @@
         return secondes;
       }
 
+      /* ═══════════════════════════════════════════════════════════════════
+         LE MINUTEUR DE VÉRIFICATION — UN ANNEAU QUI TIENT SA PROMESSE
+
+         CE QU'IL COUVRE. L'attente RÉELLE de la disposition du clavier
+         (POST /login/keypad), entre « Continuer » et l'écran des six chiffres.
+         Ce n'est pas une animation posée devant un écran qui ne fait rien.
+
+         CE QU'IL NE RÉVÈLE PAS. La route interrogée ne touche à aucune table :
+         sa réponse est identique, en contenu comme en durée, pour un numéro
+         qui correspond à un titulaire et pour un numéro inventé. Le minuteur
+         affiche donc la même phrase, la même durée et la même fin dans les
+         deux cas — il ne peut rien trahir, parce qu'il ne sait rien.
+
+         POURQUOI UN DÉCOMPTE, ET NON UN ROND QUI TOURNE. Un rond qui tourne ne
+         promet rien et ne s'arrête jamais. Celui-ci se vide sur un budget
+         BORNÉ, DELAI_CLAVIER_MS, que la requête elle-même respecte : le même
+         nombre arme l'anneau et le contrôleur d'abandon plus bas. À zéro,
+         l'appel est coupé et un message dit quoi faire. Aucun état ne peut
+         donc durer indéfiniment, ni à l'écran ni sur le fil.
+
+         LE PLANCHER. En local la réponse revient en quelques dizaines de
+         millisecondes : sans durée minimale d'affichage, l'anneau ne serait
+         qu'un clignotement — un défaut visuel, pas un retour. PLANCHER_ATTENTE_MS
+         lui donne le temps d'être vu. Il est CONSTANT et posé côté navigateur :
+         il s'applique donc à l'identique aux deux parcours, et n'introduit
+         aucune différence mesurable entre eux.
+
+         « ANIMATIONS RÉDUITES ». Le tracé est piloté en JavaScript et non par
+         une @keyframes : la règle globale de theme.css qui écrase toute
+         animation ne pourrait pas le figer à mi-course. C'est donc au script
+         de respecter la préférence — sobre() ci-dessous n'ouvre alors aucune
+         boucle : l'anneau reste plein et fixe, le chiffre s'efface (il
+         mentirait, figé sur sa valeur de départ), et la phrase porte seule
+         l'attente. Même parti pris que la barre de reprise de session.
+         ═══════════════════════════════════════════════════════════════════ */
+      var DELAI_CLAVIER_MS = 10000;
+      var PLANCHER_ATTENTE_MS = 600;
+
+      function creerAttente(idRacine) {
+        var racine = document.getElementById(idRacine);
+        if (!racine) {
+          /* Rien à peindre : l'attente reste correcte, simplement muette. */
+          return { demarrer: function () {}, arreter: function () { return Promise.resolve(); } };
+        }
+        var arc = racine.querySelector(".attente-arc");
+        var reste = racine.querySelector(".attente-reste");
+        var texte = racine.querySelector(".attente-texte");
+        var rayon = arc ? Number(arc.getAttribute("r")) || 20 : 20;
+        var TOUR = 2 * Math.PI * rayon;
+        var debut = 0;
+        var echeance = 0;
+        var boucle = null;
+        var secondesAffichees = -1;
+
+        function sobre() {
+          return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        }
+
+        function peindre() {
+          var restant = Math.max(0, echeance - Date.now());
+          var part = restant / DELAI_CLAVIER_MS;
+          if (arc) arc.style.strokeDashoffset = String(TOUR * (1 - part));
+          var secondes = Math.ceil(restant / 1000);
+          if (reste && secondes !== secondesAffichees) {
+            secondesAffichees = secondes;
+            reste.textContent = String(secondes);
+          }
+          boucle = window.requestAnimationFrame(peindre);
+        }
+
+        function demarrer(message) {
+          debut = Date.now();
+          echeance = debut + DELAI_CLAVIER_MS;
+          secondesAffichees = -1;
+          if (arc) {
+            arc.style.strokeDasharray = String(TOUR);
+            arc.style.strokeDashoffset = "0"; /* anneau plein : rien n'est encore écoulé */
+          }
+          racine.hidden = false;
+          /* La phrase est écrite APRÈS l'affichage, et non avant : plusieurs
+             lecteurs d'écran n'annoncent rien d'une région vivante encore
+             masquée au moment où son contenu change. */
+          window.setTimeout(function () {
+            if (!racine.hidden && texte) texte.textContent = message;
+          }, 0);
+          if (boucle) { window.cancelAnimationFrame(boucle); boucle = null; }
+          if (!sobre()) boucle = window.requestAnimationFrame(peindre);
+          else if (reste) reste.textContent = "";
+        }
+
+        /** Rend une promesse : le plancher d'affichage se laisse attendre. */
+        function arreter() {
+          var reliquat = Math.max(0, PLANCHER_ATTENTE_MS - (Date.now() - debut));
+          return new Promise(function (resoudre) {
+            window.setTimeout(function () {
+              if (boucle) { window.cancelAnimationFrame(boucle); boucle = null; }
+              racine.hidden = true;
+              if (texte) texte.textContent = "";
+              resoudre();
+            }, reliquat);
+          });
+        }
+
+        return { demarrer: demarrer, arreter: arreter };
+      }
+
+      var attenteNumero = creerAttente("attente");
+
       /**
        * Demande une disposition NEUVE et la peint.
        *
@@ -1151,17 +1502,38 @@
       async function poserClavier(clavier, zone) {
         clavier.indisponible("Préparation du clavier…");
         var res, data;
+        /* BORNE DE TEMPS — le défaut que ce contrôleur ferme.
+           Sans lui, un serveur qui ne répondait jamais laissait ce `await` en
+           suspens pour toujours : bouton clos, minuteur tournant, et aucune
+           issue offerte. L'échéance est la MÊME que celle qu'affiche l'anneau,
+           d'où le budget partagé : ce que le client voit se vider est
+           exactement ce que la requête a le droit de consommer. */
+        var controleur = null;
+        var echeance = null;
         try {
+          if (typeof AbortController === "function") {
+            controleur = new AbortController();
+            echeance = window.setTimeout(function () { controleur.abort(); }, DELAI_CLAVIER_MS);
+          }
           res = await fetch("/api/auth/client/login/keypad", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ customerNumber: numeroValide }),
+            signal: controleur ? controleur.signal : undefined,
           });
           data = await res.json().catch(function () { return {}; });
         } catch (err) {
-          clavier.indisponible("Clavier indisponible : serveur injoignable.");
-          showMsg(zone, "Serveur injoignable. Vérifiez votre connexion internet, puis réessayez.", "error");
+          var expire = !!(err && err.name === "AbortError");
+          clavier.indisponible(expire
+            ? "Clavier indisponible : le serveur n'a pas répondu."
+            : "Clavier indisponible : serveur injoignable.");
+          showMsg(zone, expire
+            ? "Le serveur n'a pas répondu dans le temps imparti. Vérifiez votre connexion " +
+              "internet, puis réessayez — ou connectez-vous avec votre mot de passe ci-dessous."
+            : "Serveur injoignable. Vérifiez votre connexion internet, puis réessayez.", "error");
           return { ok: false, bloque: false };
+        } finally {
+          if (echeance) window.clearTimeout(echeance);
         }
 
         if (res.status === 429) {
@@ -1187,31 +1559,51 @@
         /* Contrôle de forme AVANT l'appel : c'est la porte entre les deux
            étapes. Inutile de demander une disposition — donc de consommer du
            quota — pour un numéro qui ne peut de toute façon appartenir à
-           personne. Le message ne dit jamais quel numéro existe. */
-        var numero = numeroCourant();
-        if (numero.length !== 10 || numero.charAt(0) === "0") {
-          showMsg(
-            msg,
-            "Votre numéro client comporte 10 chiffres et ne commence pas par 0. " +
-              "Vérifiez votre saisie, ou dépliez « J'ai oublié mon numéro client ».",
-            "error"
-          );
+           personne. Le message ne dit jamais quel numéro existe : il ne parle
+           que des dix chiffres, et il les juge sans rien demander à personne.
+
+           Le refus est écrit dans #numero-etat, sous le champ fautif, et non
+           dans la bannière du haut : la faute est là, la correction se fait
+           là. La zone est role="status" — la réponse reste annoncée. */
+        var etatNumero = afficherEtatNumero(true);
+        if (etatNumero.code !== "ok") {
           champNumero.focus();
-          return;
+          return; /* AUCUN appel réseau n'a été fait, et aucun ne le sera */
         }
 
-        numeroValide = numero;
+        numeroValide = numeroCourant();
         bouton.disabled = true;
-        bouton.textContent = "Préparation…";
         showMsg(msgCode, "", "info");
-        var etat = await poserClavier(clavierConnexion, msgCode);
+        /* Le minuteur s'ouvre ICI, sur l'attente réelle, et se referme dans le
+           `finally` : aucune sortie de poserClavier — succès, 429, réponse
+           malformée, réseau coupé, échéance dépassée — ne peut le laisser
+           tourner. Le libellé du bouton n'est plus touché : il est réécrit
+           chaque seconde par le verrou anti-force-brute lorsqu'il est armé, et
+           deux mains sur le même texte finissent par se contredire. */
+        attenteNumero.demarrer("Vérification en cours — préparation de votre clavier sécurisé…");
+
+        var etat = { ok: false, bloque: false };
+        try {
+          etat = await poserClavier(clavierConnexion, msgCode);
+        } catch (err) {
+          showMsg(msgCode, "Le clavier n'a pas pu être préparé. Réessayez, ou connectez-vous " +
+            "avec votre mot de passe ci-dessous.", "error");
+        } finally {
+          await attenteNumero.arreter();
+        }
+
         if (etat.bloque) return; /* verrouiller() a déjà réécrit les boutons */
         bouton.disabled = false;
         bouton.textContent = libelleInitial;
 
         /* On bascule MÊME si la disposition n'a pas pu être tirée : l'écran
            porte le repli par mot de passe, et la banque ne doit pas devenir
-           inaccessible parce qu'un clavier n'a pas pu être préparé. */
+           inaccessible parce qu'un clavier n'a pas pu être préparé.
+
+           On bascule SURTOUT sans se demander si ce numéro existe — la page
+           l'ignore, et c'est voulu. Un numéro bien formé mais inconnu mène
+           exactement au même écran, au même instant, qu'un numéro connu : le
+           refus n'arrive qu'à la validation du code, uniformément. */
         basculerVersCode(true);
         if (etat.ok) {
           var premiere = document.querySelector("#code-clavier button");

@@ -19,7 +19,7 @@
     <div class="section-title" style="margin-top:0;align-items:center;">
       <div>
         <h1>Cartes</h1>
-        <p class="hint" style="margin-bottom:0;">Demandes de cartes bancaires. L'approbation génère le numéro et active immédiatement la carte du client.</p>
+        <p class="hint" style="margin-bottom:0;">Demandes de cartes bancaires. L'approbation génère le numéro et active immédiatement la carte du client. « Non activée » garde la carte émise mais hors service — son numéro reste chiffré en base, et le titulaire ne peut pas le consulter tant qu'elle n'est pas activée.</p>
       </div>
       <div style="display:flex;align-items:center;gap:var(--ek-sp-3);flex-wrap:wrap;">
         <label for="status-filter" style="margin:0;white-space:nowrap;">Statut</label>
@@ -27,6 +27,9 @@
           <option value="">Tous les statuts</option>
           <option value="PENDING" selected>En attente</option>
           <option value="ACTIVE">Actives</option>
+          <!-- Sans cette option, les cartes émises mais pas encore mises en
+               service n'apparaissaient que sous « Tous les statuts ». -->
+          <option value="NOT_ACTIVATED">Non activées</option>
           <option value="BLOCKED">Bloquées</option>
           <option value="REJECTED">Rejetées</option>
         </select>
@@ -122,7 +125,12 @@
     }
 
     function statusLabel(s) {
-      return { PENDING: "En attente", ACTIVE: "Active", BLOCKED: "Bloquée", REJECTED: "Rejetée" }[s] || s;
+      return {
+        PENDING: "En attente", ACTIVE: "Active", BLOCKED: "Bloquée", REJECTED: "Rejetée",
+        /* Carte ÉMISE mais pas encore en service : ni une demande en attente,
+           ni une sanction. Elle porte un numéro, et n'ouvre encore rien. */
+        NOT_ACTIVATED: "Non activée"
+      }[s] || s;
     }
     function pad2(n) { return (Number(n) < 10 ? "0" : "") + Number(n); }
     function expiryText(c) {
@@ -284,8 +292,14 @@
       /* Une carte NON ÉMISE (en attente, rejetée) n'a ni titulaire gravé, ni
          expiration, ni numéro : proposer ces champs ferait envoyer au serveur
          une expiration inventée par les valeurs par défaut des <select>.
-         Sur ces cartes-là, seuls la GAMME et la DATE DE DEMANDE sont éditables. */
-      var emise = card.status === "ACTIVE" || card.status === "BLOCKED";
+         Sur ces cartes-là, seuls la GAMME et la DATE DE DEMANDE sont éditables.
+
+         « NON ACTIVÉE » EST UNE CARTE ÉMISE. Elle a été approuvée, elle porte
+         un numéro chiffré, un titulaire gravé et une expiration : sans elle
+         dans cette liste, le formulaire aurait masqué ces champs et affirmé
+         « cette carte n'est pas encore émise » — ce qui est faux. */
+      var emise = card.status === "ACTIVE" || card.status === "BLOCKED" ||
+                  card.status === "NOT_ACTIVATED";
 
       var holder = el("input", { type: "text", maxlength: 60, autocomplete: "off", placeholder: "AWA DIOP" });
       holder.value = card.holderName || "";
@@ -537,6 +551,49 @@
         actions.appendChild(toggle);
       }
 
+      /* ── « NON ACTIVÉE » / « ACTIVER » ────────────────────────────────────
+         Une carte peut être ÉMISE sans être en service : c'est la vie normale
+         d'une carte physique qu'on reçoit par la poste et qu'on active.
+         L'état ne se BASCULE pas, il se POSE — deux routes distinctes, deux
+         boutons distincts, jamais un clic qui rejoue l'inverse.
+
+         · « Non activée » n'apparaît que sur une carte ACTIVE. Sur une carte
+           BLOQUÉE, il faut d'abord débloquer : relabelliser une sanction en
+           « pas encore activée » l'effacerait de l'écran du titulaire.
+         · « Bloquer » n'apparaît PAS sur une carte non activée, et le serveur
+           le refuse aussi (routes/admin.ts) : elle n'ouvre déjà rien, il n'y a
+           rien à fermer. Une carte non activée perdue se SUPPRIME — cela
+           efface aussi son numéro chiffré, ce qu'un blocage ne ferait pas. */
+      if (c.status === "ACTIVE") {
+        var deact = el("button", { class: "secondary", text: "Non activée" });
+        deact.setAttribute("data-deactivate", c.id);
+        deact.addEventListener("click", function () {
+          clearFlash();
+          withBusy(deact, "…", function () {
+            return api("/api/admin/cards/" + c.id + "/deactivate", { method: "POST" });
+          }).then(function (res) {
+            flash(res.message || "Carte marquée « non activée ».", "success");
+            load();
+          }).catch(function (e) { flash(errText(e), "error"); });
+        });
+        actions.appendChild(deact);
+      }
+
+      if (c.status === "NOT_ACTIVATED") {
+        var act = el("button", { class: "success", text: "Activer" });
+        act.setAttribute("data-activate", c.id);
+        act.addEventListener("click", function () {
+          clearFlash();
+          withBusy(act, "Activation…", function () {
+            return api("/api/admin/cards/" + c.id + "/activate", { method: "POST" });
+          }).then(function (res) {
+            flash(res.message || "Carte activée.", "success");
+            load();
+          }).catch(function (e) { flash(errText(e), "error"); });
+        });
+        actions.appendChild(act);
+      }
+
       /* « Modifier » sur TOUTES les cartes : la gamme et la date de demande
          se corrigent quel que soit l'état. Le panneau retire de lui-même les
          champs d'émission sur une carte pas encore émise. */
@@ -544,7 +601,22 @@
       edit.setAttribute("data-edit", c.id);
       edit.addEventListener("click", function () { clearFlash(); editPanel(c, tr, COLSPAN); });
 
-      if (c.status === "ACTIVE") {
+      /* « RÉVÉLER » SUIT LE DROIT QUE LE SERVEUR ACCORDE DÉJÀ.
+         GET /api/admin/cards/:id/reveal teste le NUMÉRO CONSERVÉ, pas le
+         statut : il répond 200 sur une carte non activée, et le commentaire de
+         routes/admin.ts le justifie — « établir une carte physique avant de la
+         mettre en service ». Le bouton, lui, n'apparaissait que sur ACTIVE :
+         le seul état où le conseiller a besoin de relire le numéro (la carte
+         est émise, elle part à l'impression ou par la poste) était le seul où
+         l'écran ne le lui proposait pas. Le contournement était de l'activer
+         puis de la désactiver — deux notifications contradictoires envoyées au
+         titulaire pour une simple lecture, et une fenêtre pendant laquelle il
+         pouvait lui-même révéler son numéro.
+         AUCUN DROIT NOUVEAU : la lecture reste nominative et journalisée
+         (REVEAL_CARD). Les autres états n'ont rien à montrer — PENDING et
+         REJECTED n'ont jamais reçu de numéro, et BLOCKED est une sanction :
+         on la lève avant de lire. */
+      if (c.status === "ACTIVE" || c.status === "NOT_ACTIVATED") {
         var reveal = el("button", { class: "secondary", text: "Révéler" });
         reveal.setAttribute("data-reveal", c.id);
         reveal.addEventListener("click", function () {

@@ -359,6 +359,12 @@ const CHAMPS = {
   totpSecretEncrypted: true,
   totpEnabledAt: true,
   totpBackupCodesHashed: true,
+  /**
+   * DISPENSE accordée par la banque. Lue ici pour DIRE la vérité au titulaire
+   * (« obligatoire » ci-dessous n'est plus une constante) et pour l'ÉTEINDRE
+   * dès qu'il repose lui-même un second facteur. Ce n'est pas un secret.
+   */
+  totpExemptedAt: true,
   pinHash: true,
   pinUpdatedAt: true,
 } as const;
@@ -387,9 +393,22 @@ async function routesTitulaire(app: FastifyInstance) {
       deuxFacteurs: {
         active: user.totpEnabledAt !== null,
         activeeLe: user.totpEnabledAt,
-        // Obligatoire pour tous : le front n'affiche plus de bouton de retrait,
-        // et sait qu'un compte « non active » ici est un compte à ré-enrôler.
-        obligatoire: true,
+        /**
+         * PLUS UNE CONSTANTE — et c'est le point à ne pas rater en relisant.
+         *
+         * Cette valeur était écrite `true` en dur, ce qui était vrai tant que la
+         * connexion exigeait un second facteur de TOUT LE MONDE. Depuis qu'un
+         * conseiller peut dispenser un dossier (routes/adminSecurity.ts), une
+         * constante mentirait à l'écran du titulaire dispensé : elle lui
+         * annoncerait une obligation qui, pour lui, n'existe plus — et
+         * l'écran lui cacherait le bouton qui la lui rendrait.
+         *
+         * L'expression est la MÊME que celle de la connexion
+         * (`totpExemptedAt !== null` dans routes/auth.ts), lue à la source.
+         */
+        obligatoire: user.totpExemptedAt === null,
+        /** Depuis quand la banque le dispense. `null` = aucune dispense. */
+        dispenseeLe: user.totpExemptedAt,
         // Un enrôlement commencé puis abandonné : le front peut proposer de reprendre.
         enrolementEnCours: user.totpEnabledAt === null && user.totpSecretEncrypted !== null,
       },
@@ -416,6 +435,19 @@ async function routesTitulaire(app: FastifyInstance) {
    *
    * Rejouable : chaque appel écrase le secret provisoire précédent. Un client qui
    * a fermé sa page avant de confirmer recommence proprement, sans blocage.
+   *
+   * ⚠️ CETTE ROUTE ÉTAIT MORTE, ELLE NE L'EST PLUS. Tant que le second facteur
+   * était exigé de tous, aucune session ne pouvait exister sans lui : elle
+   * répondait donc 409 à tout le monde et aucun écran ne l'appelait. Elle est
+   * désormais LE chemin par lequel un titulaire DISPENSÉ réarme lui-même sa
+   * double authentification (client-app/profile.html) — c'est ce qui rend la
+   * dispense réversible du côté du titulaire, sans passer par un conseiller.
+   *
+   * Elle exige le MOT DE PASSE, et ce n'est pas gratuit pour un dispensé qui
+   * entre par ses six chiffres et l'aurait oublié : il ne peut alors pas réarmer
+   * seul. Ce n'est pas une impasse — son conseiller peut RETIRER la dispense
+   * (2fa/require), et l'enrôlement forcé qui reprend alors, lui, ne demande
+   * aucun mot de passe : le jeton d'enrôlement vient de la connexion elle-même.
    */
   app.post("/api/client/security/totp/setup", async (request, reply) => {
     const parsed = setupSchema.safeParse(request.body);
@@ -528,12 +560,32 @@ async function routesTitulaire(app: FastifyInstance) {
       });
     }
 
+    const etaitDispense = user.totpExemptedAt !== null;
+
     const codes = genererCodesSecours();
     await prisma.user.update({
       where: { id: user.id },
       data: {
         totpEnabledAt: new Date(),
         totpBackupCodesHashed: serialiserCodesSecours(codes.stockes),
+        /* ═══════════════════════════════════════════════════════════════════
+           LA DISPENSE S'ÉTEINT ICI — dans la MÊME écriture que l'activation.
+
+           C'est CE QUI REND LE RÉARMEMENT PAR LE TITULAIRE RÉEL, et pas
+           décoratif : sans cette ligne, la dispense survivrait sous le second
+           facteur qu'il vient de poser. Elle serait dormante — la connexion
+           lirait `totpEnabledAt` d'abord et rien ne changerait à l'instant —
+           mais elle ressurgirait EN SILENCE le jour où un conseiller réarme le
+           compte (perte de téléphone) : `totpEnabledAt` repasserait à null, la
+           dispense se réveillerait, et le titulaire entrerait avec un seul
+           secret sans que personne ne l'ait décidé ce jour-là.
+
+           Écrire les deux ensemble supprime cet état dormant : dispensé ET
+           second facteur actif n'existe pas. Le prix, à dire à l'écran avant le
+           clic : en activant, le titulaire RENONCE à sa dispense ; seul un
+           conseiller pourra la lui rendre.
+           ═══════════════════════════════════════════════════════════════════ */
+        totpExemptedAt: null,
       },
     });
     effacerEssais(user.id, "totp-enable");
@@ -543,10 +595,15 @@ async function routesTitulaire(app: FastifyInstance) {
       "SECURITY",
       "Double authentification activée",
       "Votre espace client demande désormais un code à usage unique à chaque connexion. " +
+        (etaitDispense
+          ? "Votre banque vous en avait dispensé : cette dispense prend fin, puisque vous venez " +
+            "d'enrôler vous-même une application. Pour en bénéficier de nouveau, il faudra en " +
+            "faire la demande à votre conseiller. "
+          : "") +
         "Si vous n'êtes pas à l'origine de cette activation, contactez immédiatement votre conseiller.",
       "/app/profile.html"
     );
-    await journaliser(app, user.id, "CLIENT_2FA_ENABLED");
+    await journaliser(app, user.id, "CLIENT_2FA_ENABLED", { finDeDispense: etaitDispense });
 
     return reply.send({
       ok: true,
@@ -559,30 +616,43 @@ async function routesTitulaire(app: FastifyInstance) {
   });
 
   /**
-   * DÉSACTIVATION : ELLE N'EXISTE PLUS.
+   * DÉSACTIVATION EN LIBRE-SERVICE : ELLE N'EXISTE TOUJOURS PAS.
    *
-   * La double authentification est obligatoire pour tous les clients de la
-   * banque : il n'y a plus de chemin, même correctement authentifié, pour la
-   * retirer. La route est CONSERVÉE — et répond 409 avec une explication — parce
-   * qu'un onglet resté ouvert sur l'ancienne page continue de l'appeler : mieux
-   * vaut une phrase compréhensible qu'un 404 muet, et cela reste une trace
-   * lisible dans le journal si quelqu'un insiste.
+   * Une dispense EXISTE désormais (routes/adminSecurity.ts), mais elle
+   * s'accorde, elle ne se prend pas : un conseiller identifie le titulaire,
+   * écrit un motif, l'action est tracée et le titulaire notifié. Ouvrir ici un
+   * bouton « désactiver » retirerait tout cela d'un coup — et surtout, la
+   * session qui appuierait sur ce bouton pourrait être celle d'un intrus, qui
+   * s'offrirait ainsi la suppression du seul obstacle qui le gênait encore.
    *
-   * Ce que le titulaire peut faire à la place se trouve juste en dessous :
-   * réémettre ses codes de secours, et enrôler une nouvelle application quand il
-   * change de téléphone. S'il a tout perdu, l'administration réarme son compte
-   * (routes/adminSecurity.ts) et il repasse par l'enrôlement forcé.
+   * La route est CONSERVÉE — et répond 409 avec une explication — parce qu'un
+   * onglet resté ouvert sur l'ancienne page continue de l'appeler : mieux vaut
+   * une phrase compréhensible qu'un 404 muet, et cela reste une trace lisible
+   * dans le journal si quelqu'un insiste.
    */
   app.post("/api/client/security/totp/disable", async (request, reply) => {
     const user = await chargerTitulaire(request);
     if (!user) return reply.code(401).send({ error: "Session expirée ou compte inactif" });
     await journaliser(app, user.id, "CLIENT_2FA_DISABLE_REFUSED");
+    /* Le titulaire DÉJÀ dispensé n'a, par construction, aucun second facteur
+       actif (l'activation éteint la dispense) : lui répondre « elle ne peut pas
+       être désactivée » l'enverrait chercher un réglage qui n'existe pas sur
+       son compte. On lui dit son état réel. */
+    if (user.totpExemptedAt !== null) {
+      return reply.code(409).send({
+        error:
+          "Votre banque vous a dispensé de la double authentification : il n'y a rien à " +
+          "désactiver sur votre compte. Vous pouvez, quand vous le souhaitez, l'activer " +
+          "vous-même depuis cette page — c'est vivement conseillé.",
+      });
+    }
     return reply.code(409).send({
       error:
-        "La double authentification est obligatoire pour tous les clients : elle ne peut plus " +
-        "être désactivée. Si vous changez de téléphone, utilisez « Enrôler une nouvelle " +
-        "application ». Si vous avez perdu votre téléphone et vos codes de secours, contactez " +
-        "votre conseiller : il réarmera votre compte après vous avoir identifié.",
+        "La double authentification ne se retire pas depuis cet écran. Si vous changez de " +
+        "téléphone, utilisez « Enrôler une nouvelle application ». Si vous avez perdu votre " +
+        "téléphone et vos codes de secours, contactez votre conseiller : il réarmera votre " +
+        "compte après vous avoir identifié. Et si vous ne souhaitez plus l'utiliser du tout, " +
+        "lui seul peut vous en dispenser, après vous avoir identifié.",
     });
   });
 
@@ -1100,6 +1170,14 @@ async function routesEnrolementForce(app: FastifyInstance) {
       data: {
         totpEnabledAt: new Date(),
         totpBackupCodesHashed: serialiserCodesSecours(codes.stockes),
+        /* Même règle qu'à /totp/enable : toute écriture qui ACTIVE un second
+           facteur éteint la dispense, pour qu'elle ne dorme jamais sous elle.
+           Ce chemin-ci n'est pas censé être atteignable par un titulaire
+           dispensé (la connexion ne lui remet plus de jeton d'enrôlement, et
+           l'octroi de la dispense fait tomber ceux qui étaient en vol) : la
+           ligne est là pour que l'invariant tienne sans dépendre de ce
+           raisonnement, si un jour la connexion change. */
+        totpExemptedAt: null,
       },
     });
     effacerEssais(user.id, "enroll-confirm");

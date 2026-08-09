@@ -163,8 +163,15 @@ Toutes les autres variables sont posées automatiquement par le Blueprint :
 | `PORT` | Blueprint | `10000` |
 | `JWT_SECRET` | Render | généré aléatoirement (`generateValue`) |
 | `CARD_ENCRYPTION_KEY` | Render | généré aléatoirement (`generateValue`) |
-| `SEED_ADMIN_NAME` | Blueprint | `Administrateur EKBANKING` |
+| `SEED_ADMIN_NAME` | Blueprint | vide → `Conseiller <marque>` composé depuis « Site web » |
 | `PUBLIC_BASE_URL` | Blueprint | `https://ekbanking.onrender.com` |
+
+> **`SEED_ADMIN_NAME` est le nom que vos CLIENTS liront** au-dessus des réponses de la
+> banque dans leur messagerie. Laissée vide, elle vaut « Conseiller » suivi du nom de la
+> banque tel qu'il est configuré dans **Site web** — la marque n'est donc figée nulle part.
+> ⚠️ Elle n'agit qu'à la **création** du compte : le seed est idempotent et ne renomme
+> jamais un administrateur déjà créé. Pour renommer un compte existant, connectez-vous au
+> back-office et ouvrez la fiche de session (icône de tête, en haut à droite).
 
 > **`PUBLIC_BASE_URL` sert à fabriquer les liens envoyés aux clients** (aujourd'hui le
 > lien de confirmation d'adresse e-mail). Si elle est absente, l'application retombe sur
@@ -382,7 +389,7 @@ automatiquement.
 | `STORAGE_DIR` | `render.yaml` | `/var/data` |
 | `NODE_ENV` | `render.yaml` | `production` |
 | `PORT` | `render.yaml` | `10000` |
-| `SEED_ADMIN_NAME` | `render.yaml` | `Administrateur EKBANKING` |
+| `SEED_ADMIN_NAME` | `render.yaml` | vide → `Conseiller <marque>` ; ne renomme pas un compte déjà créé |
 | `PUBLIC_BASE_URL` | `render.yaml` | `https://ekbanking.onrender.com` — à changer si vous branchez un domaine |
 
 ### Envoi d'e-mails (facultatif)

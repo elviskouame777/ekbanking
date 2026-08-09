@@ -46,6 +46,14 @@ import {
  * le client repassera par l'ENRÔLEMENT FORCÉ (routes/security.ts) et reposera un
  * second facteur avant d'obtenir la moindre session.
  *
+ * ⚠️ CETTE DERNIÈRE PHRASE A UNE EXCEPTION DEPUIS LA DISPENSE. Le second facteur
+ * n'est plus exigé de TOUS : un conseiller peut dispenser un dossier
+ * (2fa/exempt, en bas de ce fichier), et un compte dispensé se connecte bel et
+ * bien avec un seul secret. Le réarmement ci-dessus ne pose ni ne retire jamais
+ * de dispense — les deux décisions sont distinctes, chacune avec son motif, sa
+ * trace et sa notification — mais il ADAPTE ce qu'il annonce : sur un dossier
+ * dispensé, promettre un ré-enrôlement obligatoire serait faux.
+ *
  * ─────────────────────────────────────────────────────────────────────────────
  * LE MOTIF EST OBLIGATOIRE
  *
@@ -94,6 +102,13 @@ const CHAMPS = {
   totpEnabledAt: true,
   totpSecretEncrypted: true,
   totpBackupCodesHashed: true,
+  /**
+   * DISPENSE DE SECOND FACTEUR. Une date, jamais un secret. C'est la seule
+   * colonne qui distingue « ce client n'a pas ENCORE enrôlé d'application » de
+   * « la banque l'a dispensé d'en enrôler une » — les deux ont `totpEnabledAt`
+   * à null, et la fiche du conseiller doit dire laquelle des deux il regarde.
+   */
+  totpExemptedAt: true,
   pinHash: true,
   /** Booléen déduit côté serveur ; l'empreinte elle-même ne sort jamais d'ici. */
   loginCodeHash: true,
@@ -193,13 +208,32 @@ export async function adminSecurityRoutes(app: FastifyInstance) {
     if (!user) return reply.code(404).send({ error: "Client introuvable" });
 
     const active = user.totpEnabledAt !== null;
+    const dispense = user.totpExemptedAt !== null;
     return reply.send({
       active,
       activeeLe: user.totpEnabledAt,
       /** Secret posé mais jamais confirmé : le client s'est arrêté en chemin. */
       enrolementEnCours: !active && user.totpSecretEncrypted !== null,
-      /** Obligatoire pour tous : un compte « non activé » est un compte à ré-enrôler. */
-      obligatoire: true,
+      /**
+       * PLUS UNE CONSTANTE. Cette valeur était `true` en dur, et c'était exact
+       * tant que la connexion exigeait un second facteur de tout le monde.
+       * Depuis qu'une dispense existe, un `true` figé ferait dire à la fiche
+       * l'inverse de ce que fait le serveur : le conseiller lirait « le compte
+       * ne sera JAMAIS accessible au seul mot de passe » sur un dossier où il
+       * l'est précisément devenu — par une décision qu'un collègue a prise, et
+       * qu'il est le seul à pouvoir remettre en cause.
+       *
+       * MÊME EXPRESSION que la connexion (`totpExemptedAt !== null` dans
+       * routes/auth.ts), lue à la source et non recalculée dans le navigateur.
+       */
+      obligatoire: !dispense,
+      /**
+       * LA DISPENSE, telle qu'un conseiller doit la lire : accordée ou non, et
+       * depuis quand. Le MOTIF n'est pas ici — il vit dans AuditLog, comme
+       * celui des trois autres filets de ce fichier, où il se relit avec le nom
+       * de l'auteur du geste et l'heure exacte.
+       */
+      dispense: { active: dispense, depuisLe: user.totpExemptedAt },
       codesDeSecours: {
         restants: active ? compterCodesSecoursRestants(user.totpBackupCodesHashed) : 0,
         total: NOMBRE_CODES_SECOURS,
@@ -723,6 +757,20 @@ export async function adminSecurityRoutes(app: FastifyInstance) {
     }
 
     const avaitDeuxFacteurs = user.totpEnabledAt !== null;
+    /* ═══════════════════════════════════════════════════════════════════════
+       CE COMPTE EST-IL DISPENSÉ ? Le réarmement ne le regarde pas — il ne
+       touche PAS `totpExemptedAt`, et c'est volontaire : retirer une dispense
+       est une décision distincte, qui a sa propre route, son propre motif et sa
+       propre notification (2fa/require ci-dessous). Mais il change tout ce
+       qu'on DIT : sur un dossier dispensé, la phrase historique « le client
+       ré-enrôlera à sa prochaine connexion, c'est obligatoire » est FAUSSE — il
+       se reconnectera avec un seul secret, sans rien enrôler du tout.
+
+       Ce cas n'est pas théorique : un titulaire dispensé qui commence à réarmer
+       son application depuis son profil, puis abandonne, laisse un secret
+       provisoire — donc `enrolementEnCours`, donc ce bouton actif.
+       ═══════════════════════════════════════════════════════════════════════ */
+    const dispense = user.totpExemptedAt !== null;
 
     await prisma.user.update({
       where: { id: user.id },
@@ -739,6 +787,8 @@ export async function adminSecurityRoutes(app: FastifyInstance) {
     await logAdminAction(request.auth!.sub, "CLIENT_2FA_RESET", "User", user.id, {
       motif: reason,
       avaitDeuxFacteurs,
+      /** État au moment du geste : la dispense n'est ni posée ni retirée ici. */
+      dispense,
       sessionsInvalidees: true,
     });
 
@@ -747,10 +797,15 @@ export async function adminSecurityRoutes(app: FastifyInstance) {
       "SECURITY",
       "Double authentification réinitialisée",
       "Un conseiller vient de réinitialiser la double authentification de votre compte. Toutes " +
-        "vos sessions ouvertes ont été fermées. À votre prochaine connexion, vous serez invité " +
-        "à enrôler de nouveau une application d'authentification et à noter de nouveaux codes " +
-        "de secours — c'est obligatoire pour accéder à votre espace. Si vous n'êtes pas à " +
-        "l'origine de cette demande, contactez immédiatement votre conseiller.",
+        "vos sessions ouvertes ont été fermées. " +
+        (dispense
+          ? "Votre banque vous ayant dispensé de la double authentification, vous vous " +
+            "reconnectez normalement, sans application d'authentification. Vous pouvez l'activer " +
+            "vous-même à tout moment depuis votre profil — c'est vivement conseillé. "
+          : "À votre prochaine connexion, vous serez invité à enrôler de nouveau une " +
+            "application d'authentification et à noter de nouveaux codes de secours — c'est " +
+            "obligatoire pour accéder à votre espace. ") +
+        "Si vous n'êtes pas à l'origine de cette demande, contactez immédiatement votre conseiller.",
       "/app/profile.html"
     );
 
@@ -759,15 +814,316 @@ export async function adminSecurityRoutes(app: FastifyInstance) {
       { label: "Client", valeur: `${user.firstName} ${user.lastName} (${user.email})` },
       { label: "Motif", valeur: reason },
       { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
-      "Toutes les sessions du compte ont été fermées. Le client devra ré-enrôler une " +
-        "application d'authentification à sa prochaine connexion.",
+      dispense
+        ? "Toutes les sessions du compte ont été fermées. ⚠️ Ce compte reste DISPENSÉ de double " +
+          "authentification : le client se reconnecte avec un seul secret. Pour lui rendre " +
+          "l'obligation, il faut retirer la dispense."
+        : "Toutes les sessions du compte ont été fermées. Le client devra ré-enrôler une " +
+          "application d'authentification à sa prochaine connexion.",
+    ]);
+
+    return reply.send({
+      ok: true,
+      message: dispense
+        ? "Enrôlement effacé et sessions fermées. ⚠️ Ce compte reste DISPENSÉ de double " +
+          "authentification : le client se reconnectera avec son seul mot de passe (ou son code " +
+          "à 6 chiffres). Pour lui rendre l'obligation, retirez la dispense."
+        : "Double authentification réinitialisée et sessions fermées. À sa prochaine connexion, " +
+          "le client enrôlera une nouvelle application d'authentification avant d'accéder à son " +
+          "espace.",
+    });
+  });
+
+  /* ═════════════════════════════════════════════════════════════════════════
+     DISPENSER UN CLIENT DE LA DOUBLE AUTHENTIFICATION
+
+     ─────────────────────────────────────────────────────────────────────────
+     CE QUE CE BOUTON FAIT VRAIMENT — dit sans emballage
+
+     Il retire à un dossier la seconde preuve exigée à la connexion. Après lui,
+     ce compte n'est plus protégé que par UN secret : un mot de passe, ou six
+     chiffres — un million de combinaisons. Le code à six chiffres n'avait été
+     accepté que parce que le second facteur tenait derrière ; ce geste enlève
+     ce qui tenait derrière. Ce n'est pas un réglage de confort, c'est un
+     affaiblissement, et il doit se lire comme tel dans le journal.
+
+     ─────────────────────────────────────────────────────────────────────────
+     POURQUOI IL EST NÉANMOINS DÉFENDABLE DANS CE PRODUIT
+
+     Non pas parce qu'il est pratique — parce que trois propriétés de cette
+     banque bornent ce que peut faire quelqu'un qui entrerait avec ce seul
+     secret :
+       1. AUCUN EURO NE BOUGE SANS VALIDATION MANUELLE d'un administrateur. Le
+          client DEMANDE un virement, la banque le DÉCIDE. Une session volée ne
+          déplace pas d'argent toute seule ;
+       2. UN BÉNÉFICIAIRE NOUVELLEMENT AJOUTÉ EST GELÉ 24 H, le temps qu'un
+          humain le voie passer et que le titulaire lise sa notification ;
+       3. LE PLAFOND DE TENTATIVES EST POSÉ PAR COMPTE, pas par adresse IP
+          (lib/authRateLimit.ts : 5 essais puis 429, quelle que soit la sortie
+          internet), et chaque fenêtre saturée NOTIFIE le titulaire.
+     Le jour où l'un de ces trois piliers tombe, cette route doit tomber avec
+     lui. Elle n'a AUCUNEMENT le droit de relâcher le troisième au passage :
+     c'est pourquoi elle n'appelle ni `effacerEchecsConnexionPourNumero` ni
+     `effacerSeauxConnexionMotDePasse`. La règle du produit est explicite (voir
+     lib/authRateLimit.ts) : on n'efface l'ardoise d'une porte que lorsque le
+     secret qu'elle protège vient d'être REMPLACÉ. Ici aucun premier facteur
+     n'est touché — il n'y a donc rien à lever, et le plafond qui borne le
+     parcours du million de combinaisons reste entier.
+
+     ─────────────────────────────────────────────────────────────────────────
+     LES TROIS EXIGENCES, ET LEUR MISE EN ŒUVRE
+
+       · MOTIF ÉCRIT obligatoire — `resetSchema`, comme les trois filets voisins ;
+       · TRACE + TITULAIRE NOTIFIÉ. La notification interne ne se lit qu'une fois
+         CONNECTÉ ; si le geste n'est pas de lui, elle arrive trop tard. D'où
+         l'ALERTE PAR E-MAIL, à l'adresse enregistrée — le seul canal qui
+         l'atteigne avant qu'un intrus ne soit entré. C'est la même raison que
+         pour password/reset, et elle vaut au moins autant ici : dispenser
+         quelqu'un du second facteur sans le lui dire serait le pire des
+         silences ;
+       · RÉVERSIBLE des deux côtés : le titulaire réarme lui-même depuis son
+         profil (routes/security.ts, /totp/setup puis /totp/enable, qui éteint
+         la dispense dans la même écriture) ; l'administration la retire par
+         2fa/require ci-dessous.
+
+     ─────────────────────────────────────────────────────────────────────────
+     LES ÉTATS, ET POURQUOI AUCUN N'ENFERME PERSONNE
+
+     Le second facteur a TROIS valeurs, pas deux, et c'est le piège de ce
+     chantier :
+
+       ┌──────────────┬────────────────┬──────────────────────┬───────────────┐
+       │ F            │ totpEnabledAt  │ totpSecretEncrypted  │ À la connexion│
+       ├──────────────┼────────────────┼──────────────────────┼───────────────┤
+       │ actif        │ non null       │ non null             │ défi 2FA      │
+       │ EN COURS     │ null           │ NON NULL             │ enrôl. forcé  │
+       │ absent       │ null           │ null                 │ enrôl. forcé  │
+       └──────────────┴────────────────┴──────────────────────┴───────────────┘
+
+     CETTE ROUTE ÉCRASE LES TROIS D'UN COUP, et c'est ce qui traite le cas
+     piégeux — l'enrôlement EN COURS — au lieu de l'ignorer :
+
+       · elle efface `totpSecretEncrypted`. Un secret provisoire ne protège
+         rien (aucune porte ne l'interroge) mais il ferait afficher « activation
+         commencée » sur un dossier dispensé, aux DEUX écrans. Le titulaire
+         pris au milieu de son enrôlement ne reste donc pas entre deux états :
+         il n'en a plus qu'un, propre, et il peut recommencer quand il voudra ;
+       · elle efface `totpEnabledAt` et `totpBackupCodesHashed` : c'est la
+         DÉSACTIVATION proprement dite, pour le client qui ne veut pas
+         d'application. Sans elle, dispenser un compte actif n'aurait rien fait
+         (la connexion lit `totpEnabledAt` d'abord) et le bouton aurait menti ;
+       · elle pose `totpExemptedAt`, la seule chose qui empêche l'enrôlement
+         forcé de repartir à la connexion suivante.
+
+     Après elle, le titulaire entre par son mot de passe OU son code — jamais
+     rien de moins, jamais rien de plus. La règle inviolable du produit tient :
+     à aucun instant ce compte n'a zéro porte ouverte. Le tableau des états de
+     password/reset (M/C/F) est inchangé, ligne pour ligne : cette route ne
+     déplace ni M ni C.
+
+     EFFET DE BORD ASSUMÉ, et il est utile : `tokenVersion++` ferme toutes les
+     sessions — y compris celle d'un éventuel intrus, souvent l'hypothèse même
+     qui motive l'appel — ainsi que les jetons d'enrôlement en vol (15 min) et
+     les défis 2FA en cours. Le titulaire surpris au milieu de son enrôlement
+     verra « votre session d'activation a expiré, reprenez la connexion » : il
+     reprend, et cette fois il entre directement. C'est la sortie propre du cas
+     piégeux, pas un blocage.
+     ═════════════════════════════════════════════════════════════════════════ */
+  app.post("/api/admin/users/:id/security/2fa/exempt", async (request, reply) => {
+    const parsed = resetSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const { reason } = parsed.data;
+
+    const { id } = request.params as { id: string };
+    const user = await prisma.user.findUnique({ where: { id }, select: CHAMPS });
+    if (!user) return reply.code(404).send({ error: "Client introuvable" });
+
+    if (user.totpExemptedAt !== null) {
+      // Déjà dispensé : on refuse plutôt que d'incrémenter tokenVersion pour
+      // rien — cela déconnecterait le titulaire sans lui rendre le moindre
+      // service, et effacerait un enrôlement qu'il vient peut-être de commencer.
+      return reply.code(409).send({
+        error:
+          "Ce client est déjà dispensé de double authentification depuis le " +
+          new Date(user.totpExemptedAt).toLocaleString("fr-FR") +
+          ". Il n'y a rien à changer.",
+      });
+    }
+
+    const avaitDeuxFacteurs = user.totpEnabledAt !== null;
+    const enrolementEnCours = !avaitDeuxFacteurs && user.totpSecretEncrypted !== null;
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        totpExemptedAt: new Date(),
+        // Les trois colonnes du second facteur, ensemble : voir l'encadré.
+        totpEnabledAt: null,
+        totpSecretEncrypted: null,
+        totpBackupCodesHashed: null,
+        tokenVersion: { increment: 1 },
+      },
+    });
+
+    /* ⚠️ AUCUNE ARDOISE DE TENTATIVES N'EST LEVÉE ICI, et c'est un choix, pas
+       un oubli : cette route ne remplace aucun secret de premier facteur. Le
+       plafond par compte est désormais la SEULE chose qui borne le parcours du
+       million de combinaisons d'un code à six chiffres — l'affaiblir dans le
+       même geste qui retire le second facteur reviendrait à ouvrir deux portes
+       en croyant n'en ouvrir qu'une. */
+
+    await logAdminAction(request.auth!.sub, "CLIENT_2FA_EXEMPTED", "User", user.id, {
+      motif: reason,
+      avaitDeuxFacteurs,
+      enrolementEnCours,
+      sessionsInvalidees: true,
+    });
+
+    await notify(
+      user.id,
+      "SECURITY",
+      "Double authentification désactivée sur votre compte",
+      "Un conseiller vient de vous dispenser de la double authentification, à votre demande. " +
+        "Vous vous connectez désormais avec votre seul " +
+        (user.loginCodeHash ? "code à 6 chiffres" : "mot de passe") +
+        " : aucune application d'authentification ne vous sera plus demandée. Toutes vos " +
+        "sessions ouvertes ont été fermées. Votre compte est de ce fait MOINS protégé — vous " +
+        "pouvez réactiver la double authentification vous-même, à tout moment, depuis votre " +
+        "profil. Si vous n'êtes pas à l'origine de cette demande, contactez immédiatement votre " +
+        "conseiller : quelqu'un cherche peut-être à entrer sur votre compte.",
+      "/app/profile.html"
+    );
+
+    /**
+     * ALERTE PAR E-MAIL — indispensable ici, exactement comme pour la
+     * réinitialisation du mot de passe. La notification ci-dessus ne se lit
+     * qu'une fois connecté ; l'e-mail part à l'adresse ENREGISTRÉE, la seule
+     * que le titulaire contrôle, et c'est le seul canal qui puisse l'avertir
+     * AVANT qu'un intrus n'utilise la protection qu'on vient de retirer.
+     * Non attendu : un courrier perdu ne remet rien en cause, la dispense est
+     * déjà écrite.
+     */
+    alerterSecuriteParEmail(
+      user.email,
+      user.firstName,
+      "Double authentification désactivée par un conseiller",
+      { appareil: request.headers["user-agent"], adresseIp: request.ip }
+    );
+
+    notifierTelegram("securite", "Double authentification DÉSACTIVÉE pour un client", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: `${user.firstName} ${user.lastName} (${user.email})` },
+      { label: "Motif", valeur: reason },
+      { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+      "Ce compte se connecte désormais avec un SEUL secret. Les virements restent soumis à " +
+        "validation manuelle et les nouveaux bénéficiaires au gel de 24 h.",
     ]);
 
     return reply.send({
       ok: true,
       message:
-        "Double authentification réinitialisée et sessions fermées. À sa prochaine connexion, le " +
-        "client enrôlera une nouvelle application d'authentification avant d'accéder à son espace.",
+        "Double authentification désactivée et sessions fermées. Le client se connecte " +
+        "désormais avec son seul " +
+        (user.loginCodeHash ? "code à 6 chiffres" : "mot de passe") +
+        ". Il en est notifié, et peut la réactiver lui-même depuis son profil.",
+    });
+  });
+
+  /* ═════════════════════════════════════════════════════════════════════════
+     RETIRER LA DISPENSE — remettre l'obligation
+
+     La moitié indispensable de la route précédente : sans elle, la dispense
+     serait un aller simple, et « réversible » ne serait qu'un mot. Elle sert
+     aussi de bouton d'urgence — un dossier dispensé qu'on soupçonne d'être
+     visé se remet sous double authentification en un geste.
+
+     CE QU'ELLE FAIT : elle remet `totpExemptedAt` à null et ferme les sessions.
+     Elle ne touche NI au mot de passe, NI au code à six chiffres, NI au PIN, NI
+     aux comptes — et elle n'enrôle rien : à sa connexion suivante, le titulaire
+     retombe sur l'ENRÔLEMENT FORCÉ (routes/auth.ts), c'est-à-dire le parcours
+     normal de tout client sans second facteur.
+
+     AUCUN ÉTAT MORT, vérifié état par état :
+       · dispensé sans second facteur (le cas normal) → enrôlement forcé à la
+         connexion suivante. Il entre avec son premier facteur, pose son
+         application, obtient sa session. Aucune porte fermée ;
+       · dispensé avec un enrôlement commencé → idem, le secret provisoire est
+         simplement écrasé par /enroll/start ;
+       · dispensé ET second facteur actif → n'existe pas : l'activation éteint
+         la dispense (routes/security.ts). Si l'invariant venait à casser, cette
+         route resterait sans danger : elle rendrait un compte protégé par son
+         application, ce qui est le contraire d'un enfermement.
+
+     CE QU'IL FAUT DIRE AU CONSEILLER AVANT QU'IL RACCROCHE : le titulaire devra
+     installer une application d'authentification à sa prochaine connexion. Un
+     client qui n'en a pas — c'est souvent la raison de sa dispense — se
+     retrouvera devant un écran qu'il ne peut pas franchir seul. Ce n'est pas un
+     enfermement (il rappelle, on le dispense de nouveau), mais c'est une
+     matinée perdue si personne ne l'a prévenu.
+     ═════════════════════════════════════════════════════════════════════════ */
+  app.post("/api/admin/users/:id/security/2fa/require", async (request, reply) => {
+    const parsed = resetSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const { reason } = parsed.data;
+
+    const { id } = request.params as { id: string };
+    const user = await prisma.user.findUnique({ where: { id }, select: CHAMPS });
+    if (!user) return reply.code(404).send({ error: "Client introuvable" });
+
+    if (user.totpExemptedAt === null) {
+      // Rien à retirer : ce compte est déjà soumis à l'obligation. On refuse
+      // plutôt que de fermer ses sessions pour rien.
+      return reply.code(409).send({
+        error:
+          "Ce client n'est pas dispensé de double authentification : elle lui est déjà exigée à " +
+          "chaque connexion. Il n'y a rien à retirer.",
+      });
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        totpExemptedAt: null,
+        // Sinon la session ouverte du titulaire continuerait de vivre sans
+        // second facteur jusqu'à son expiration : l'obligation ne reprendrait
+        // qu'un jour plus tard, et le bouton d'urgence n'urgerait rien.
+        tokenVersion: { increment: 1 },
+      },
+    });
+
+    await logAdminAction(request.auth!.sub, "CLIENT_2FA_EXEMPTION_REVOKED", "User", user.id, {
+      motif: reason,
+      dispenseeDepuis: user.totpExemptedAt,
+      sessionsInvalidees: true,
+    });
+
+    await notify(
+      user.id,
+      "SECURITY",
+      "Double authentification de nouveau exigée",
+      "La dispense de double authentification dont bénéficiait votre compte vient d'être " +
+        "retirée par un conseiller. Toutes vos sessions ouvertes ont été fermées. À votre " +
+        "prochaine connexion, vous devrez enrôler une application d'authentification " +
+        "(Google Authenticator, Authy, FreeOTP…) et noter vos codes de secours avant " +
+        "d'accéder à votre espace. Si vous n'êtes pas à l'origine de cette demande, contactez " +
+        "votre conseiller.",
+      "/app/profile.html"
+    );
+
+    notifierTelegram("securite", "Dispense de double authentification retirée", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: `${user.firstName} ${user.lastName} (${user.email})` },
+      { label: "Motif", valeur: reason },
+      { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+      "Le client repassera par l'enrôlement obligatoire à sa prochaine connexion.",
+    ]);
+
+    return reply.send({
+      ok: true,
+      message:
+        "Dispense retirée et sessions fermées. À sa prochaine connexion, le client devra " +
+        "enrôler une application d'authentification avant d'accéder à son espace : prévenez-le " +
+        "s'il n'en a pas encore installé une.",
     });
   });
 }

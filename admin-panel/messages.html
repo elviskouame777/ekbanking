@@ -149,6 +149,11 @@
             <button type="button" class="secondary ek-msg-retour" id="retour-liste">&larr; Liste</button>
             <button type="button" class="secondary ek-msg-action" id="plus-anciens" hidden>Plus anciens</button>
             <button type="button" class="secondary ek-msg-action" id="classer" hidden>Classer</button>
+            <!-- Masquage de l'historique. « Vider » est en `danger` parce qu'il
+                 change AUSSI l'écran du titulaire ; « Rétablir » ne l'est pas,
+                 c'est le geste qui répare. -->
+            <button type="button" class="danger ek-msg-action" id="vider" hidden>Vider</button>
+            <button type="button" class="secondary ek-msg-action" id="retablir" hidden>Rétablir</button>
             <a class="btn secondary ek-msg-action" id="lien-fiche" href="clients.html" hidden>Fiche client</a>
           </div>
         </div>
@@ -264,9 +269,13 @@
          POST /api/admin/users/:id/messages { corps }        → 201 { message, conversation }
          POST /api/admin/users/:id/messages/read             → { ok, marques }
          POST /api/admin/users/:id/messages/status { statut } → { ok, statut, message }
+         POST /api/admin/users/:id/messages/clear { motif }   → { ok, masques, conversation, message }
+         POST /api/admin/users/:id/messages/restore { motif } → { ok, retablis, conversation, message }
 
        Un message : { id, seq, auteur: "CLIENT"|"BANQUE", auteurNom, corps,
                       envoyeAt, luAt }.
+       Une conversation porte en plus `masqueeJusqua` (rang jusqu'auquel
+       l'historique est masqué, 0 = rien) et `masqueeAt` (date).
        ------------------------------------------------------------------ */
     var ROUTES = {
       corbeille: function (filtre) {
@@ -275,6 +284,8 @@
       fil: function (clientId) { return "/api/admin/users/" + encodeURIComponent(clientId) + "/messages"; },
       lu: function (clientId) { return "/api/admin/users/" + encodeURIComponent(clientId) + "/messages/read"; },
       statut: function (clientId) { return "/api/admin/users/" + encodeURIComponent(clientId) + "/messages/status"; },
+      vider: function (clientId) { return "/api/admin/users/" + encodeURIComponent(clientId) + "/messages/clear"; },
+      retablir: function (clientId) { return "/api/admin/users/" + encodeURIComponent(clientId) + "/messages/restore"; },
     };
 
     var MAX = (window.EKMessagerie && window.EKMessagerie.MAX_CARACTERES) || 4000;
@@ -296,6 +307,8 @@
     var retourBtn = document.getElementById("retour-liste");
     var plusAnciensBtn = document.getElementById("plus-anciens");
     var classerBtn = document.getElementById("classer");
+    var viderBtn = document.getElementById("vider");
+    var retablirBtn = document.getElementById("retablir");
 
     var form = document.getElementById("compose");
     var champ = document.getElementById("reponse");
@@ -311,6 +324,20 @@
     var filExiste = false;
     var fil = null;              // instance de EKMessagerie.creerFil
     var envoiEnCours = false;
+
+    /* ── MASQUAGE DE L'HISTORIQUE : l'état et le SIGNAL ────────────────────
+       `masqueeAt` sert l'affichage ; `masqueeJusqua` sert de SIGNAL.
+
+       Le sondage ne demande que « la suite » (?apres=<seq>) : une disparition
+       lui est structurellement invisible, et cet écran continuerait d'afficher
+       des bulles que le serveur ne sert plus — y compris chez le conseiller
+       d'à côté, qui n'a pas cliqué. On mémorise donc le rang de masquage vu au
+       tour précédent : dès qu'il bouge, le fil est reconstruit au lieu d'être
+       complété. `null` = pas encore de valeur de référence (fil qui s'ouvre),
+       pour ne pas déclencher une reconstruction au tout premier tour. */
+    var masqueeAt = null;
+    var masqueeJusqua = 0;
+    var masqueeJusquaVu = null;
 
     /* ------------------------------------------------------------------
        GARDE D'IDENTITÉ (règle B — confidentialité)
@@ -350,6 +377,120 @@
     function flash(t, type) { showMsg(msgEl, t, type || "info"); }
 
     /* ------------------------------------------------------------------
+       DIALOGUE « CONFIRMER + MOTIF », en un seul écran
+
+       Deux boîtes successives (confirmer, puis saisir la raison) font cliquer
+       « Continuer » avant d'avoir lu quoi que ce soit : la première fenêtre
+       devient un réflexe. Ici, les conséquences sont écrites AU-DESSUS du champ
+       que le conseiller doit remplir — il les a sous les yeux au moment où il
+       formule son motif.
+
+       Le motif est OBLIGATOIRE et vérifié ici comme il l'est côté serveur
+       (3 caractères) : le bouton ne ferme pas la fenêtre tant qu'il est vide,
+       et l'écran dit pourquoi. C'est le même filet que les trois routes
+       d'administration existantes (adminSecurity.ts).
+
+       ⚠️ Aucun innerHTML : la fenêtre est bâtie en createElement +
+       textContent, comme tout le reste de ce fichier.
+       ------------------------------------------------------------------ */
+    function dialogueMotif(titre, lignes, etiquetteBouton, aideMotif) {
+      return new Promise(function (resolve) {
+        var backdrop = document.createElement("div");
+        backdrop.className = "modal-backdrop";
+
+        var modal = document.createElement("div");
+        modal.className = "modal";
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        modal.setAttribute("aria-label", titre);
+
+        var h = document.createElement("h3");
+        texte(h, titre);
+        modal.appendChild(h);
+
+        lignes.forEach(function (ligne) {
+          var p = document.createElement("p");
+          p.className = ligne.fort ? "zone-note" : "hint";
+          texte(p, ligne.texte === undefined ? String(ligne) : ligne.texte);
+          modal.appendChild(p);
+        });
+
+        var label = document.createElement("label");
+        label.setAttribute("for", "motif-champ");
+        texte(label, "Motif (obligatoire)");
+        modal.appendChild(label);
+
+        var champMotif = document.createElement("textarea");
+        champMotif.id = "motif-champ";
+        champMotif.rows = 3;
+        champMotif.maxLength = 500;
+        modal.appendChild(champMotif);
+
+        var aide = document.createElement("p");
+        aide.className = "hint";
+        texte(aide, aideMotif);
+        modal.appendChild(aide);
+
+        /* Réponse à l'action : role="status" + .msg, jamais replié derrière
+           le « ? » (shared/aide.js, catégorie 1). */
+        var erreur = document.createElement("div");
+        erreur.className = "msg error";
+        erreur.setAttribute("role", "status");
+        erreur.setAttribute("aria-live", "polite");
+        erreur.style.display = "none";
+        modal.appendChild(erreur);
+
+        var actions = document.createElement("div");
+        actions.className = "actions";
+        actions.style.marginTop = "var(--ek-sp-5)";
+        actions.style.justifyContent = "flex-end";
+
+        var annuler = document.createElement("button");
+        annuler.type = "button";
+        annuler.className = "secondary";
+        texte(annuler, "Annuler");
+
+        var valider = document.createElement("button");
+        valider.type = "button";
+        texte(valider, etiquetteBouton);
+
+        actions.appendChild(annuler);
+        actions.appendChild(valider);
+        modal.appendChild(actions);
+        backdrop.appendChild(modal);
+        document.body.appendChild(backdrop);
+
+        var origine = document.activeElement;
+        function fermer(valeur) {
+          document.removeEventListener("keydown", surTouche, true);
+          if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+          try { if (origine && origine.focus) origine.focus(); } catch (e) { /* ignoré */ }
+          resolve(valeur);
+        }
+        function surTouche(e) {
+          if (e.key === "Escape") { e.preventDefault(); fermer(null); }
+        }
+        document.addEventListener("keydown", surTouche, true);
+
+        annuler.addEventListener("click", function () { fermer(null); });
+        backdrop.addEventListener("mousedown", function (e) { if (e.target === backdrop) fermer(null); });
+        valider.addEventListener("click", function () {
+          var v = champMotif.value.trim();
+          if (v.length < 3) {
+            showMsg(erreur, "Écrivez le motif : il est enregistré dans le journal d'audit.", "error");
+            try { champMotif.focus(); } catch (e) { /* ignoré */ }
+            return;
+          }
+          fermer(v);
+        });
+
+        /* Le focus va au CHAMP, pas au bouton d'action : la touche Entrée y
+           fait un retour à la ligne, elle ne déclenche rien. */
+        try { champMotif.focus(); } catch (e) { /* ignoré */ }
+      });
+    }
+
+    /* ------------------------------------------------------------------
        LA CORBEILLE
        ------------------------------------------------------------------ */
     function filtrer(liste) {
@@ -362,14 +503,37 @@
       });
     }
 
-    /** Badge « Classée » posé dans la liste. Libellé écrit ici, pas reçu. */
+    /**
+     * Badges de la ligne : « Classée » et « Vidée ». Libellés écrits ici, pas
+     * reçus du serveur.
+     *
+     * « Vidée » n'est pas décoratif. Un fil sans aperçu peut vouloir dire deux
+     * choses opposées — personne n'a jamais écrit, ou la banque a masqué
+     * l'historique. Sans ce badge, un conseiller qui reprend le dossier croit
+     * avoir perdu une conversation que son collègue a simplement rangée.
+     */
     function marqueurStatut(conv) {
-      if (conv.statut !== "CLOSED") return null;
-      var b = document.createElement("span");
-      b.className = "badge";
-      b.style.flex = "none";
-      texte(b, "Classée");
-      return b;
+      var classee = conv.statut === "CLOSED";
+      var videe = !!conv.masqueeAt;
+      if (!classee && !videe) return null;
+
+      var enveloppe = document.createElement("span");
+      enveloppe.style.display = "inline-flex";
+      enveloppe.style.flex = "none";
+      enveloppe.style.gap = "4px";
+      if (classee) {
+        var b1 = document.createElement("span");
+        b1.className = "badge";
+        texte(b1, "Classée");
+        enveloppe.appendChild(b1);
+      }
+      if (videe) {
+        var b2 = document.createElement("span");
+        b2.className = "badge";
+        texte(b2, "Vidée");
+        enveloppe.appendChild(b2);
+      }
+      return enveloppe;
     }
 
     function majResume(affichees, totaux) {
@@ -472,12 +636,20 @@
       clientNom = (client && client.nom) || "Client";
       statutFil = conversation && conversation.existe ? conversation.statut : null;
       filExiste = !!(conversation && conversation.existe);
+      masqueeAt = conversation ? conversation.masqueeAt || null : null;
+      masqueeJusqua = conversation ? Number(conversation.masqueeJusqua) || 0 : 0;
       majTitreFil();
 
       var bouts = [];
       if (client && client.customerNumber) bouts.push("n° client " + client.customerNumber);
       if (conversation && conversation.dernierMessageAt) {
         bouts.push("dernier message " + EKMessagerie.horodatageComplet(conversation.dernierMessageAt));
+      }
+      /* Dit à quoi tient un fil vide. Sans cette mention, l'écran affirme
+         « aucun échange » alors que la banque a masqué la correspondance —
+         et le conseiller suivant part chercher un dossier qui n'a pas bougé. */
+      if (masqueeAt) {
+        bouts.push("historique masqué le " + EKMessagerie.horodatageComplet(masqueeAt));
       }
       texte(sousEl, bouts.join(" · ") || "Aucun échange pour l'instant.");
 
@@ -493,6 +665,39 @@
 
       classerBtn.hidden = !filExiste;
       texte(classerBtn, statutFil === "CLOSED" ? "Rouvrir" : "Classer");
+      majBoutonsMasquage();
+    }
+
+    /** « Rétablir » n'a d'objet que s'il y a quelque chose à rétablir. */
+    function majBoutonsMasquage() {
+      viderBtn.hidden = !filExiste;
+      retablirBtn.hidden = !filExiste || masqueeJusqua <= 0;
+    }
+
+    /**
+     * Écran d'un fil qui n'affiche aucun message — et qui doit DIRE lequel des
+     * deux cas c'est. Appelée après chaque rendu complet, y compris après un
+     * masquage : `fil.reinitialiser()` vide la pile sans y remettre de texte.
+     */
+    function montrerVideSiBesoin() {
+      if (!fil || fil.taille()) return;
+      if (masqueeAt) {
+        fil.montrerVide(
+          "Historique masqué",
+          "Les messages de cette conversation ont été retirés de cet écran ET de celui du " +
+            "titulaire, le " + EKMessagerie.horodatageComplet(masqueeAt) + ". Rien n'a été " +
+            "supprimé : les messages sont conservés en base, ils restent dans l'export des " +
+            "données du client, et le bouton « Rétablir » les remet en place. Vous pouvez " +
+            "écrire ci-dessous : la conversation repart à la suite, sans ramener l'historique.",
+          "mail"
+        );
+      } else {
+        fil.montrerVide(
+          "Aucun message pour l'instant",
+          "Ce titulaire n'a encore rien écrit, et rien ne lui a été écrit. Vous pouvez ouvrir l'échange ci-dessous : votre message apparaîtra dans sa messagerie sécurisée, et il en sera averti par une notification.",
+          "mail"
+        );
+      }
     }
 
     /* ------------------------------------------------------------------
@@ -520,6 +725,16 @@
       showMsg(envoiMsgEl, "", "info");
       plusAnciensBtn.hidden = true;
 
+      if (change) {
+        /* Le signal de masquage est PROPRE À UN FIL : le garder en changeant de
+           client ferait comparer le rang d'une conversation à celui d'une
+           autre, et déclencherait une reconstruction sans objet. */
+        masqueeAt = null;
+        masqueeJusqua = 0;
+        masqueeJusquaVu = null;
+        majBoutonsMasquage();
+      }
+
       if (change || !fil) {
         /* Le nom vient de la corbeille quand on clique une ligne ; il manque
            quand on arrive par un lien profond depuis une fiche client. Dans ce
@@ -541,13 +756,7 @@
       sondageFil.arreter();
 
       rafraichirFil(true).then(function () {
-        if (fil && !fil.taille()) {
-          fil.montrerVide(
-            "Aucun message pour l'instant",
-            "Ce titulaire n'a encore rien écrit, et rien ne lui a été écrit. Vous pouvez ouvrir l'échange ci-dessous : votre message apparaîtra dans sa messagerie sécurisée, et il en sera averti par une notification.",
-            "mail"
-          );
-        }
+        montrerVideSiBesoin();
         /* Pas de marquerLu() ici : rafraichirFil() l'a déclenché si des
            messages sont arrivés. Un fil vide n'a rien à marquer. */
         sondageFil.demarrer();
@@ -583,6 +792,29 @@
           majCompteur();
         }
 
+        /* ── L'HISTORIQUE A-T-IL ÉTÉ MASQUÉ SOUS CET ÉCRAN ? ───────────────
+           Le sondage ne demande que la SUITE : il ne peut pas voir une
+           disparition. Sans cette comparaison, un conseiller resté sur le fil
+           pendant qu'un collègue le vide continue de lire — et de citer au
+           téléphone — des bulles que le serveur ne sert plus.
+           On RECONSTRUIT plutôt que de retirer bulle à bulle : le moteur de fil
+           n'a délibérément aucune API de retrait (shared/messagerie.js), et
+           une reconstruction complète est la seule opération dont le résultat
+           soit exactement ce que le serveur affirme. */
+        var conv = charge && charge.conversation;
+        var rangMasque = conv ? Number(conv.masqueeJusqua) || 0 : 0;
+        if (masqueeJusquaVu !== null && rangMasque !== masqueeJusquaVu) {
+          masqueeJusquaVu = rangMasque;
+          fil.reinitialiser();
+          plusAnciensBtn.hidden = true;
+          /* Le curseur du fil vient de repartir de zéro : une réponse
+             INCRÉMENTALE ne contient pas l'historique restant. On redemande la
+             fenêtre complète — un seul appel de plus, non récursif (le rang
+             comparé est déjà à jour). */
+          if (!complet) return rafraichirFil(true).then(function (n) { montrerVideSiBesoin(); return n; });
+        }
+        masqueeJusquaVu = rangMasque;
+
         if (charge && !charge.incrementiel) {
           majEnTete(charge.client, charge.conversation);
           plusAnciensBtn.hidden = !charge.plusAnciens;
@@ -591,6 +823,11 @@
         }
 
         var ajoutes = fil.ajouter(EKMessagerie.extraireListe(charge));
+        /* Une fenêtre complète qui ne rend rien laisse une pile VIDE — et
+           `reinitialiser()` a retiré le texte d'accueil au passage. Sans cette
+           ligne, un fil masqué deux fois de suite deviendrait une zone
+           parfaitement blanche, sans un mot pour l'expliquer. */
+        if (charge && !charge.incrementiel) montrerVideSiBesoin();
         if (ajoutes && !document.hidden) marquerLu(id);
         return ajoutes;
       });
@@ -714,6 +951,11 @@
           classerBtn.hidden = false;
           texte(classerBtn, statutFil === "CLOSED" ? "Rouvrir" : "Classer");
           majTitreFil();
+          /* Répondre CRÉE le fil s'il n'existait pas : les commandes de
+             masquage n'avaient alors rien à piloter, elles apparaissent ici. */
+          masqueeAt = reponse.conversation.masqueeAt || null;
+          masqueeJusqua = Number(reponse.conversation.masqueeJusqua) || 0;
+          majBoutonsMasquage();
         }
 
         champ.value = "";
@@ -762,6 +1004,133 @@
         flash(errText(err), "error");
       }).then(function () {
         classerBtn.disabled = false;
+      });
+    });
+
+    /* ------------------------------------------------------------------
+       VIDER / RÉTABLIR L'HISTORIQUE
+
+       « Vider » retire les messages des DEUX écrans — celui du conseiller ET
+       celui du titulaire. RIEN N'EST SUPPRIMÉ : le serveur pose une date de
+       masquage, les lignes restent en base, elles restent dans l'export des
+       données du client, et « Rétablir » les remet en place
+       (backend/src/routes/messages.ts, § MASQUER PLUTÔT QU'EFFACER).
+
+       Motif écrit obligatoire, journal d'audit, et le titulaire est notifié
+       dans son espace : la banque ne fait pas disparaître la correspondance de
+       quelqu'un en silence.
+       ------------------------------------------------------------------ */
+
+    /**
+     * Après un masquage ou un rétablissement, l'écran ne peut pas se contenter
+     * d'ajouter : ce qui a changé, c'est ce qui n'est PLUS là. On repart donc
+     * d'un fil vide et d'une fenêtre complète.
+     */
+    function reconstruireFil(id, retour) {
+      if (!fil || String(clientId) !== String(id)) return Promise.resolve();
+      fil.reinitialiser();
+      plusAnciensBtn.hidden = true;
+      /* Réaligné sur la valeur que le serveur vient de renvoyer : sans cela, le
+         prochain tour de sondage verrait « ça a changé » et reconstruirait une
+         seconde fois pour rien. */
+      var conv = retour && retour.conversation;
+      masqueeJusquaVu = conv ? Number(conv.masqueeJusqua) || 0 : masqueeJusquaVu;
+      return rafraichirFil(true).then(function () {
+        montrerVideSiBesoin();
+        return chargerListe().catch(function () { /* la corbeille garde son état */ });
+      });
+    }
+
+    viderBtn.addEventListener("click", function () {
+      if (!clientId || !filExiste) return;
+      var id = clientId;
+      var nom = clientNom || "ce titulaire";
+
+      dialogueMotif(
+        "Vider la conversation ?",
+        [
+          {
+            fort: true,
+            texte:
+              "Les messages échangés jusqu'ici disparaîtront de CET écran et de celui de " +
+              nom + ". Il en sera informé par une notification dans son espace.",
+          },
+          "Rien n'est supprimé : les messages restent enregistrés, ils figurent toujours dans " +
+            "l'export des données du client, et le bouton « Rétablir » les remet en place.",
+          "La conversation n'est pas fermée pour autant : le titulaire peut écrire, vous pouvez " +
+            "répondre, et l'échange reprend à la suite sans ramener l'historique.",
+          "Un message que le titulaire enverrait à l'instant même ne sera pas emporté : le " +
+            "masquage s'arrête au dernier message déjà enregistré.",
+        ],
+        "Vider la conversation",
+        "Cette mention est enregistrée dans le journal d'audit avec votre identifiant. " +
+          "Elle n'est pas communiquée au client."
+      ).then(function (motif) {
+        if (!motif) return;
+
+        viderBtn.disabled = true;
+        retablirBtn.disabled = true;
+        flash("", "info");
+
+        return api(ROUTES.vider(id), { method: "POST", body: { motif: motif } }).then(function (r) {
+          flash((r && r.message) || "Conversation vidée.", "success");
+          if (String(clientId) !== String(id)) return;
+          if (r && r.conversation) {
+            masqueeAt = r.conversation.masqueeAt || null;
+            masqueeJusqua = Number(r.conversation.masqueeJusqua) || 0;
+            majBoutonsMasquage();
+          }
+          return reconstruireFil(id, r);
+        }, function (err) {
+          flash(errText(err), "error");
+        }).then(function () {
+          viderBtn.disabled = false;
+          retablirBtn.disabled = false;
+        });
+      });
+    });
+
+    retablirBtn.addEventListener("click", function () {
+      if (!clientId || !filExiste || masqueeJusqua <= 0) return;
+      var id = clientId;
+      var nom = clientNom || "ce titulaire";
+
+      dialogueMotif(
+        "Rétablir l'historique masqué ?",
+        [
+          {
+            fort: true,
+            texte:
+              "Tous les messages masqués de cette conversation réapparaîtront ici ET dans " +
+              "l'espace de " + nom + ", qui en sera informé.",
+          },
+          "Les compteurs de messages non lus sont recalculés : un message masqué qui n'avait " +
+            "jamais été relevé redevient un message en attente des deux côtés.",
+        ],
+        "Rétablir l'historique",
+        "Cette mention est enregistrée dans le journal d'audit avec votre identifiant."
+      ).then(function (motif) {
+        if (!motif) return;
+
+        viderBtn.disabled = true;
+        retablirBtn.disabled = true;
+        flash("", "info");
+
+        return api(ROUTES.retablir(id), { method: "POST", body: { motif: motif } }).then(function (r) {
+          flash((r && r.message) || "Historique rétabli.", "success");
+          if (String(clientId) !== String(id)) return;
+          if (r && r.conversation) {
+            masqueeAt = r.conversation.masqueeAt || null;
+            masqueeJusqua = Number(r.conversation.masqueeJusqua) || 0;
+            majBoutonsMasquage();
+          }
+          return reconstruireFil(id, r);
+        }, function (err) {
+          flash(errText(err), "error");
+        }).then(function () {
+          viderBtn.disabled = false;
+          retablirBtn.disabled = false;
+        });
       });
     });
 
