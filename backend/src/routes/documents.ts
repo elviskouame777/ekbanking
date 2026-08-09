@@ -1,9 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { requireClient } from "../lib/auth.js";
+import { requireClient, requireAdmin } from "../lib/auth.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
 import { notify } from "../lib/notifications.js";
+import { logAdminAction } from "../lib/audit.js";
+import { composerExportClient } from "../lib/exportDonnees.js";
 import {
   genererReleve,
   genererAttestationIban,
@@ -204,6 +206,33 @@ export async function documentRoutes(app: FastifyInstance) {
     });
     if (!account) return reply.code(404).send({ error: "Compte introuvable" });
 
+    /* PAS D'ATTESTATION SUR UN COMPTE CLÔTURÉ.
+       C'est la seule exception à la règle « le titulaire garde ses documents »
+       de routes/closure.ts, et elle se justifie par la NATURE du document.
+       Le relevé regarde le PASSÉ : il reste éditable des années après, et il
+       l'est ici même, quelques lignes plus haut. L'attestation d'IBAN regarde
+       l'AVENIR — c'est le papier qu'on remet à un employeur ou à un organisme
+       POUR ÊTRE PAYÉ — et son texte affirme que le compte « est ouvert dans nos
+       livres ». Or routes/transfers.ts refuse déjà tout crédit vers un compte
+       clos : la banque écrirait donc, sur un document officiel destiné à un
+       tiers, l'exact contraire de ce qu'elle applique. Le tiers paierait, le
+       virement serait rejeté, et le titulaire perdrait des jours.
+       Le message DIT la clôture et sa date : un refus muet enverrait le
+       titulaire chercher une panne qui n'existe pas. */
+    if (account.status === "CLOSED") {
+      const quand = account.closedAt
+        ? ` depuis le ${account.closedAt.toLocaleDateString("fr-FR")}`
+        : "";
+      return reply.code(409).send({
+        error:
+          `Le compte ${account.accountNumber} est clôturé${quand} : ses coordonnées ne peuvent ` +
+          `plus servir à recevoir un paiement, l'attestation d'IBAN n'est donc plus délivrée. ` +
+          `Son relevé, lui, reste éditable : c'est le document qui retrace vos opérations. ` +
+          `Si un tiers vous demande des coordonnées bancaires, communiquez-lui celles d'un ` +
+          `compte ouvert.`,
+      });
+    }
+
     if (!account.iban) {
       return reply.code(409).send({
         error:
@@ -385,5 +414,185 @@ export async function documentRoutes(app: FastifyInstance) {
       .header("Content-Length", String(pdf.length))
       .header("Cache-Control", "no-store")
       .send(pdf);
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CÔTÉ BANQUE — DÉLIVRER LES DOCUMENTS D'UN TITULAIRE DONT L'ESPACE EST FERMÉ
+
+   POURQUOI CES ROUTES EXISTENT.
+   La clôture de la RELATION met User.status à CLOSED : requireClient répond
+   alors 401 sur tout /api/client/*, et c'est voulu — l'espace est fermé, et on
+   n'assouplit pas le verrou qui fait qu'une suspension arrête vraiment un
+   client. Mais le produit PROMET par écrit, au refus de connexion
+   (routes/auth.ts) comme dans la notification de clôture (routes/closure.ts),
+   que « vos relevés, vos opérations et les pièces de votre dossier […] peuvent
+   vous être délivrés sur demande — contactez votre conseiller ». Sans ces deux
+   routes, ce conseiller n'avait littéralement RIEN à envoyer : genererReleve et
+   composerExportClient n'étaient atteignables que derrière requireClient. Une
+   banque ne peut pas répondre à une demande de relevé en lisant sa base à la
+   main.
+
+   CE QU'ELLES NE SONT PAS.
+   Ce n'est pas une seconde porte vers le dossier : un administrateur voit DÉJÀ
+   tout ce qu'elles rendent, dans la fiche client (GET /api/admin/users/:id et
+   GET /api/admin/accounts/:id/ledger, `omit: SECRETS_CLIENT`). Elles ne font
+   que le METTRE EN FORME — un PDF qu'on transmet, un JSON lisible par machine —
+   avec les MÊMES générateurs que côté client, jamais une projection recopiée :
+   le jour où lib/exportDonnees.ts se resserrera, ces routes se resserreront du
+   même coup.
+
+   CE QUI LES ENCADRE.
+    · requireAdmin, comme toutes les routes /api/admin/*.
+    · logAdminAction à CHAQUE appel, avec le titulaire visé : éditer le dossier
+      d'un client au nom de la banque doit laisser une trace nominative, au même
+      titre que la révélation d'un numéro de carte (routes/admin.ts).
+    · AUCUNE notification au titulaire : sa relation est close, la notification
+      n'atteindrait personne — et sur un dossier ACTIF, elle lui ferait croire
+      qu'il a lui-même téléchargé le document. Le journal d'audit est la trace,
+      et c'est le bon endroit.
+    · AUCUNE ÉCRITURE : lecture seule du grand livre, comme le relevé client.
+   ═══════════════════════════════════════════════════════════════════════════ */
+export async function adminDocumentRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", requireAdmin);
+
+  /** Relevé PDF d'un compte, quel que soit l'état du compte et du titulaire. */
+  app.get("/api/admin/accounts/:id/statement", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!idSchema.safeParse(id).success) {
+      return reply.code(404).send({ error: "Compte introuvable" });
+    }
+
+    const parsed = periodeSchema.safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const defaut = periodeParDefaut();
+    const du = parsed.data.from ? debutDeJour(parsed.data.from) : defaut.du;
+    const au = parsed.data.to ? finDeJour(parsed.data.to) : defaut.au;
+    if (du > au) {
+      return reply.code(400).send({ error: "La date de début doit précéder la date de fin." });
+    }
+
+    /* Pas de couple (id, request.auth.sub) ici : c'est la BANQUE qui édite, et
+       elle édite le compte qu'on lui désigne. C'est requireAdmin qui autorise,
+       et logAdminAction qui rend l'acte imputable. */
+    const account = await prisma.account.findUnique({
+      where: { id },
+      include: {
+        user: { select: { firstName: true, lastName: true, email: true, customerNumber: true } },
+      },
+    });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    const ecritures = await prisma.ledgerEntry.findMany({
+      where: { accountId: account.id, createdAt: { gte: du, lte: au } },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true, type: true, amount: true, balanceAfter: true, note: true },
+    });
+
+    const pdf = await genererReleve({
+      marque: await marqueBanque(),
+      titulaire: {
+        nom: `${account.user.firstName} ${account.user.lastName}`,
+        email: account.user.email,
+        numeroClient: formatCustomerNumber(account.user.customerNumber),
+      },
+      compte: {
+        accountNumber: account.accountNumber,
+        iban: account.iban,
+        type: account.type,
+        currency: account.currency,
+        balance: account.balance,
+      },
+      periode: { du, au },
+      ecritures,
+    });
+
+    await logAdminAction(request.auth!.sub, "ISSUE_CLIENT_STATEMENT", "Account", id, {
+      clientId: account.userId,
+      numeroCompte: account.accountNumber,
+      statutCompte: account.status,
+      du: du.toISOString(),
+      au: au.toISOString(),
+      lignes: ecritures.length,
+    });
+
+    const fichier = nomFichier(`releve-${account.accountNumber}-${moisIso(au)}.pdf`);
+    return reply
+      .header("Content-Type", "application/pdf")
+      .header("Content-Disposition", `attachment; filename="${fichier}"`)
+      .header("Content-Length", String(pdf.length))
+      .header("Cache-Control", "no-store")
+      .send(pdf);
+  });
+
+  /**
+   * Export RGPD d'un titulaire, édité PAR LA BANQUE.
+   *
+   * Même composition, mêmes exclusions, même format que GET /api/client/export :
+   * composerExportClient est appelée telle quelle. Aucun secret n'en sort, aucune
+   * coordonnée de tiers en clair — la démonstration est dans lib/exportDonnees.ts
+   * et elle vaut ici sans changement.
+   *
+   * `exposeHeadRoute: false` pour la même raison que la route cliente : une
+   * requête HEAD composerait tout le dossier pour ne rien transmettre.
+   */
+  app.get("/api/admin/users/:id/export", { exposeHeadRoute: false }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!idSchema.safeParse(id).success) {
+      return reply.code(404).send({ error: "Client introuvable" });
+    }
+
+    const reglages = await getSiteSetting();
+
+    /* Les exports que le TITULAIRE a demandés lui-même. Ceux édités par la
+       banque portent une action d'audit distincte et ne sont pas mêlés aux
+       siens : le fichier ne doit pas lui faire croire qu'il a téléchargé ce
+       qu'un conseiller a édité. */
+    const precedents = await prisma.auditLog.findMany({
+      where: {
+        actorType: "SYSTEM",
+        entityType: "User",
+        entityId: id,
+        action: "CLIENT_DATA_EXPORTED",
+      },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { createdAt: true },
+    });
+
+    const donnees = await composerExportClient(id, {
+      nomBanque: `${reglages.brandPrefix}${reglages.brandSuffix}`,
+      contactEmail: reglages.contactEmail ?? null,
+      exportsPrecedents: precedents.map((p) => p.createdAt),
+    });
+    if (!donnees) return reply.code(404).send({ error: "Client introuvable" });
+
+    const corps = Buffer.from(JSON.stringify(donnees, null, 2), "utf8");
+
+    await logAdminAction(request.auth!.sub, "ISSUE_CLIENT_DATA_EXPORT", "User", id, {
+      statutTitulaire: donnees.titulaire.statutDuCompte,
+      octets: corps.length,
+      ip: request.ip,
+    });
+
+    const jour = new Date().toISOString().slice(0, 10);
+    const numero = (formatCustomerNumber(donnees.titulaire.numeroClient) ?? "client").replace(
+      /\s+/g,
+      ""
+    );
+    const fichier = nomFichier(`export-donnees-${numero}-${jour}.json`);
+
+    return reply
+      .header("Content-Type", "application/json; charset=utf-8")
+      .header(
+        "Content-Disposition",
+        `attachment; filename="${fichier}"; filename*=UTF-8''${encodeURIComponent(fichier)}`
+      )
+      .header("Content-Length", String(corps.length))
+      .header("Cache-Control", "no-store")
+      .header("Content-Security-Policy", "default-src 'none'; sandbox")
+      .header("X-Content-Type-Options", "nosniff")
+      .send(corps);
   });
 }

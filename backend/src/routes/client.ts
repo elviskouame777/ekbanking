@@ -133,6 +133,14 @@ export async function clientRoutes(app: FastifyInstance) {
       where: { id: parsed.data.accountId, userId: request.auth!.sub },
     });
     if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+    /* Un compte clôturé ne porte plus de carte : la clôture vient précisément
+       de désactiver les siennes (routes/closure.ts). Sans ce refus, la demande
+       partait en file d'attente et un conseiller aurait pu l'activer. */
+    if (account.status === "CLOSED") {
+      return reply.code(409).send({
+        error: "Ce compte est clôturé : aucune carte ne peut plus y être rattachée.",
+      });
+    }
 
     const card = await prisma.card.create({
       data: { accountId: account.id },

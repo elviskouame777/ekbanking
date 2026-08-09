@@ -1,4 +1,4 @@
-import { isValidIban, normalizeIban } from "./iban.js";
+import { controlerIban, longueurIbanAttendue, normalizeIban, paysUtiliseIban } from "./iban.js";
 
 /**
  * COORDONNÉES BANCAIRES PAR PAYS — quel canal, quels champs, quelles clés.
@@ -22,7 +22,11 @@ import { isValidIban, normalizeIban } from "./iban.js";
  * une faute de frappe AVANT l'envoi, grâce à une clé de contrôle. Mais toutes
  * n'en portent pas, et prétendre le contraire serait mentir au client.
  *
- *   • IBAN            → clé mod-97 RÉELLE. Une faute de frappe est refusée.
+ *   • IBAN            → TROIS contrôles, et pas seulement la clé : le pays de
+ *                       l'IBAN doit être celui qui a été choisi, sa longueur
+ *                       doit être exactement celle du registre (lib/iban.ts),
+ *                       et la clé mod-97 doit tomber. Une faute de frappe est
+ *                       refusée, un IBAN d'un autre pays aussi.
  *   • Routing ABA (US)→ clé RÉELLE (somme pondérée 3-7-1, modulo 10).
  *                       Une faute de frappe est refusée.
  *   • Transit (CA)    → AUCUNE clé de contrôle. Seule sa FORME (5 chiffres) est
@@ -31,6 +35,13 @@ import { isValidIban, normalizeIban } from "./iban.js";
  *   • Institution (CA)→ 3 chiffres, forme seulement.
  *   • BIC/SWIFT       → format normalisé (8 ou 11 caractères), pas de clé.
  *   • Numéro de compte→ forme seulement, partout dans le monde.
+ *
+ * ── UN PAYS ABSENT DU REGISTRE D'IBAN ───────────────────────────────────────
+ * La majorité du monde n'utilise pas l'IBAN. Pour ces pays — et pour ceux dont
+ * nous ne connaissons pas la longueur avec certitude — le champ IBAN est REFUSÉ
+ * et le numéro de compte demandé à la place. Ce n'est pas une restriction : le
+ * virement part exactement comme avant, avec le BIC et le numéro de compte.
+ * Ce qui disparaît, c'est un IBAN que personne n'aurait su contrôler.
  */
 
 // ─────────────────────────────────────────────────────────────
@@ -194,6 +205,16 @@ export interface PaysBeneficiaire {
   code: string;
   nom: string;
   canal: CanalVirement;
+  /**
+   * Ce pays accepte-t-il un IBAN ? (registre de lib/iban.ts)
+   *
+   * Publié avec la table par GET /api/client/transfer-countries, pour la même
+   * raison que le canal : le formulaire doit pouvoir cesser de demander un IBAN
+   * là où il n'en existe pas, SANS tenir une seconde liste qui divergerait. La
+   * décision reste au serveur — validerCoordonnees refuse un IBAN sur un pays à
+   * false, que le navigateur ait affiché le champ ou non.
+   */
+  utiliseIban: boolean;
 }
 
 /** Table complète, triée par nom français (l'ordre d'affichage du sélecteur). */
@@ -201,7 +222,9 @@ export const PAYS_BENEFICIAIRES: PaysBeneficiaire[] = [
   ...PAYS_SEPA.map(([code, nom]) => ({ code, nom, canal: "SEPA" as CanalVirement })),
   ...PAYS_LOCAUX.map(([code, nom, canal]) => ({ code, nom, canal })),
   ...PAYS_SWIFT.map(([code, nom]) => ({ code, nom, canal: "SWIFT" as CanalVirement })),
-].sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+]
+  .map((p) => ({ ...p, utiliseIban: paysUtiliseIban(p.code) }))
+  .sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 
 const INDEX_PAYS = new Map<string, PaysBeneficiaire>(
   PAYS_BENEFICIAIRES.map((p) => [p.code, p])
@@ -353,6 +376,104 @@ function texte(valeur: string | null | undefined): string | null {
 }
 
 /**
+ * IBAN SAISI POUR UN PAYS DONNÉ — LA MÊME RÈGLE SUR TOUS LES CANAUX.
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Écrit UNE fois et appelé par la branche SEPA comme par la branche SWIFT.
+ * Auparavant, seule la branche SEPA comparait le pays choisi au pays de l'IBAN :
+ * on pouvait choisir « Maroc », coller un IBAN français, et l'ordre partait sur
+ * le canal international avec une coordonnée qui n'a rien à y faire. Deux
+ * branches, deux règles, c'était la faille elle-même : il n'y en a plus qu'une.
+ *
+ * L'ordre des contrôles suit celui des corrections possibles :
+ *   1. le pays CHOISI utilise-t-il seulement l'IBAN ? (sinon, aucune saisie ne
+ *      pourra convenir : c'est le numéro de compte qu'il faut) ;
+ *   2. la forme générale est-elle celle d'un IBAN ? ;
+ *   3. le pays de l'IBAN est-il celui qui a été choisi ? ;
+ *   4. la longueur est-elle celle du pays ? ;
+ *   5. la clé mod-97 tombe-t-elle ?
+ *
+ * ⚠️ Le « pays » d'un bénéficiaire est ici le pays de sa BANQUE, pas celui de
+ * sa résidence : un résident japonais titulaire d'un compte allemand se saisit
+ * avec « Allemagne » et son IBAN DE. Les libellés de l'écran client doivent
+ * dire cela, sinon le refus paraîtra arbitraire.
+ */
+function controlerIbanDuPays(
+  ibanSaisi: string,
+  pays: PaysBeneficiaire
+): { ok: true; iban: string } | { ok: false; erreur: string; champ: string } {
+  // 1. Le pays choisi est-il seulement un pays à IBAN ?
+  if (!paysUtiliseIban(pays.code)) {
+    if (pays.canal === "SEPA") {
+      /* Un pays SEPA sans longueur au registre est une INCOHÉRENCE INTERNE (les
+         37 y figurent). Le dire franchement plutôt que d'accuser le client. */
+      return {
+        ok: false,
+        champ: "iban",
+        erreur:
+          `La longueur des IBAN du pays choisi (${pays.nom}) ne figure pas dans le référentiel de ` +
+          `la banque : nous ne pouvons pas contrôler cet IBAN. Contactez votre conseiller.`,
+      };
+    }
+    return {
+      ok: false,
+      champ: "iban",
+      erreur:
+        `Le pays choisi (${pays.nom}) n'utilise pas l'IBAN. Laissez ce champ vide et indiquez le ` +
+        `NUMÉRO DE COMPTE du bénéficiaire, avec le BIC de sa banque : le virement part de la même façon.`,
+    };
+  }
+
+  const verdict = controlerIban(ibanSaisi);
+
+  // 2. Forme générale — inutile de parler du pays si ce n'est pas un IBAN.
+  if (!verdict.ok && verdict.motif === "FORME") {
+    return {
+      ok: false,
+      champ: "iban",
+      erreur:
+        "Cette saisie n'a pas la forme d'un IBAN : deux lettres de pays, deux chiffres de clé, " +
+        "puis le numéro de compte. Recopiez-le depuis le relevé du bénéficiaire.",
+    };
+  }
+
+  // 3. Cohérence du pays — le contrôle qui manquait à la branche SWIFT.
+  const iban = normalizeIban(ibanSaisi);
+  const codeIban = iban.slice(0, 2);
+  if (codeIban !== pays.code) {
+    return {
+      ok: false,
+      champ: "iban",
+      erreur:
+        `Cet IBAN est un IBAN ${nomDuPays(codeIban) ?? codeIban}, alors que le pays choisi est ` +
+        `${pays.nom}. Corrigez l'un ou l'autre : le pays attendu est celui de la BANQUE du ` +
+        `bénéficiaire, pas celui de sa résidence.`,
+    };
+  }
+
+  // 4. Longueur exacte du pays — un IBAN trop court ou trop long n'arrivera pas.
+  if (!verdict.ok && verdict.motif === "LONGUEUR") {
+    return {
+      ok: false,
+      champ: "iban",
+      erreur:
+        `Un IBAN de ce pays (${pays.nom}) compte exactement ${verdict.longueurAttendue} caractères ; ` +
+        `celui que vous avez saisi en compte ${verdict.longueurSaisie}. ` +
+        `Vérifiez qu'il ne manque ni ne traîne aucun caractère.`,
+    };
+  }
+
+  // 5. Clé de contrôle.
+  if (!verdict.ok) {
+    return {
+      ok: false,
+      champ: "iban",
+      erreur: "IBAN invalide (clé de contrôle incorrecte). Vérifiez votre saisie.",
+    };
+  }
+  return { ok: true, iban: verdict.iban };
+}
+
+/**
  * Valide les coordonnées d'un bénéficiaire EXTERNE en fonction de son pays.
  *
  * Les champs qui n'appartiennent pas au canal retenu sont ÉCARTÉS (mis à null)
@@ -409,25 +530,17 @@ export function validerCoordonnees(saisie: CoordonneesSaisies): ResultatCoordonn
         champ: "iban",
       };
     }
-    if (!isValidIban(ibanSaisi)) {
-      return {
-        ok: false,
-        erreur: "IBAN invalide (clé de contrôle incorrecte). Vérifiez votre saisie.",
-        champ: "iban",
-      };
+    /* Forme, pays, longueur et clé : le même contrôle qu'en SWIFT, au même
+       endroit. Le pays de l'IBAN doit être celui qui a été choisi, sinon l'ordre
+       partirait sur un canal déduit d'un pays qui n'est pas celui du compte. */
+    const controle = controlerIbanDuPays(ibanSaisi, pays);
+    if (!controle.ok) {
+      return { ok: false, erreur: controle.erreur, champ: controle.champ };
     }
-    const iban = normalizeIban(ibanSaisi);
-    // Le pays choisi et le pays de l'IBAN doivent concorder : sinon l'ordre
-    // partirait sur un canal déduit d'un pays qui n'est pas celui du compte.
-    if (iban.slice(0, 2) !== pays.code) {
-      const paysIban = INDEX_PAYS.get(iban.slice(0, 2));
-      return {
-        ok: false,
-        erreur: `Cet IBAN est un IBAN ${paysIban ? paysIban.nom : iban.slice(0, 2)}, alors que le pays choisi est ${pays.nom}. Corrigez l'un ou l'autre.`,
-        champ: "iban",
-      };
-    }
-    return { ok: true, valeur: { ...base, iban, bic: bicSaisi ? normaliserBic(bicSaisi) : null } };
+    return {
+      ok: true,
+      valeur: { ...base, iban: controle.iban, bic: bicSaisi ? normaliserBic(bicSaisi) : null },
+    };
   }
 
   // ── Canada : transit + institution + numéro de compte ───────────────
@@ -514,27 +627,36 @@ export function validerCoordonnees(saisie: CoordonneesSaisies): ResultatCoordonn
   }
   const compteSwift = texte(saisie.foreignAccountNumber);
   if (ibanSaisi) {
-    if (!isValidIban(ibanSaisi)) {
-      return {
-        ok: false,
-        erreur: "IBAN invalide (clé de contrôle incorrecte). Vérifiez votre saisie.",
-        champ: "iban",
-      };
+    /* MÊME contrôle qu'en SEPA, cohérence du pays comprise. C'est ici que se
+       refermait le trou : la branche ne vérifiait que la clé mod-97, si bien
+       qu'un IBAN français s'enregistrait sous le pays « Maroc ». */
+    const controle = controlerIbanDuPays(ibanSaisi, pays);
+    if (!controle.ok) {
+      return { ok: false, erreur: controle.erreur, champ: controle.champ };
     }
     return {
       ok: true,
       valeur: {
         ...base,
-        iban: normalizeIban(ibanSaisi),
+        iban: controle.iban,
         bic: normaliserBic(bicSaisi),
+        /* L'IBAN identifie le compte à lui seul. Un numéro de compte saisi en
+           plus est ÉCARTÉ — comme le dit l'écran de saisie — plutôt que gardé :
+           deux coordonnées pour un même bénéficiaire finiraient par diverger, et
+           le contrôle de doublon du carnet ne saurait plus laquelle regarder. */
         foreignAccountNumber: null,
       },
     };
   }
   if (!estNumeroCompteEtrangerValide(compteSwift)) {
+    /* Le message dit ce que le pays permet, au lieu de renvoyer le client à un
+       « si le pays n'utilise pas l'IBAN » qu'il n'a aucun moyen de trancher. */
+    const longueur = longueurIbanAttendue(pays.code);
     return {
       ok: false,
-      erreur: `Indiquez l'IBAN du bénéficiaire ou, si ${pays.nom} n'utilise pas l'IBAN, son numéro de compte (4 à 34 caractères).`,
+      erreur: longueur
+        ? `Indiquez l'IBAN du bénéficiaire (un IBAN de ce pays compte ${longueur} caractères) ou, à défaut, son numéro de compte (4 à 34 caractères).`
+        : `Le pays choisi (${pays.nom}) n'utilise pas l'IBAN : indiquez le numéro de compte du bénéficiaire (4 à 34 caractères), avec le BIC de sa banque.`,
       champ: "foreignAccountNumber",
     };
   }

@@ -17,11 +17,13 @@ import { adminConfigRoutes } from "./routes/adminConfig.js";
 import { profileRoutes } from "./routes/profile.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { messageRoutes } from "./routes/messages.js";
-import { documentRoutes } from "./routes/documents.js";
+import { documentRoutes, adminDocumentRoutes } from "./routes/documents.js";
+import { clientExportRoutes } from "./routes/clientExport.js";
 import { clientDocumentRoutesPlugin } from "./routes/clientDocuments.js";
 import { securityRoutes } from "./routes/security.js";
 import { adminSecurityRoutes } from "./routes/adminSecurity.js";
 import { qrLoginRoutes } from "./routes/qrLogin.js";
+import { closureRoutes } from "./routes/closure.js";
 import { UPLOADS_DIR, ensureUploadsDir, MAX_UPLOAD_BYTES } from "./lib/uploads.js";
 import { CODE_ROOT } from "./lib/storage.js";
 
@@ -214,6 +216,17 @@ await app.register(notificationRoutes);
 // requêtes face au quota de 300/min posé plus haut.
 await app.register(messageRoutes);
 await app.register(documentRoutes);
+// Même fichier, contexte SÉPARÉ : les deux routes par lesquelles la BANQUE édite
+// le relevé et l'export d'un titulaire dont l'espace est fermé (clôture de la
+// relation). Sans elles, la phrase « ils peuvent vous être délivrés sur demande »
+// du refus de connexion n'avait aucun moyen d'être honorée. requireAdmin +
+// logAdminAction — jamais un assouplissement de requireClient.
+await app.register(adminDocumentRoutes);
+// Portabilité RGPD : GET /api/client/export rend au titulaire une copie de ses
+// données en JSON. Le fichier est composé en mémoire et n'atterrit JAMAIS dans
+// uploads/ (servi en statique plus bas) ; le tri — secrets écartés, coordonnées
+// des tiers masquées — est justifié dans lib/exportDonnees.ts.
+await app.register(clientExportRoutes);
 // Dossier client : pièces justificatives du titulaire (carte d'identité,
 // justificatif de domicile…). Les fichiers vivent dans PRIVATE_DIR, qui n'est
 // enregistré dans AUCUN fastifyStatic ci-dessous — c'est ce qui sépare une
@@ -232,6 +245,12 @@ await app.register(adminSecurityRoutes);
 // Connexion par QR code : l'ordinateur affiche un QR éphémère, le téléphone déjà
 // connecté le scanne et confirme avec le code PIN défini ci-dessus.
 await app.register(qrLoginRoutes);
+
+// Clôture de compte : le titulaire DEMANDE, la banque DÉCIDE. Deux plugins dans
+// un seul fichier (client sous requireClient, banque sous requireAdmin).
+// Aucune écriture comptable, aucune suppression : une clôture est une transition
+// d'état, et rien d'autre. Voir l'en-tête de routes/closure.ts.
+await app.register(closureRoutes);
 
 // Médias téléversés depuis l'admin. Servis sous CSP verrouillée : un SVG de logo
 // s'affiche normalement via <img>, mais ne peut exécuter aucun script s'il est

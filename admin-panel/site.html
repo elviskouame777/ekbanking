@@ -8,6 +8,29 @@
 <link rel="stylesheet" href="style.css" />
 <script src="/shared/site-config.js" defer></script>
 <script src="/shared/icons.js"></script>
+<style>
+  /* Signalement d'un visuel introuvable — posé SOUS l'aperçu du champ concerné,
+     pour que l'administrateur voie lequel des trois est en cause. Reprend les
+     jetons d'état du socle : aucune couleur inventée ici. */
+  .media-probleme {
+    margin: var(--ek-sp-3) 0 0;
+    padding: 8px 12px;
+    border: 1px solid var(--ek-bad-line);
+    border-left: 3px solid var(--ek-red);
+    border-radius: var(--ek-r-field);
+    background: var(--ek-bad-bg);
+    color: var(--ek-bad-ink);
+    font-size: var(--ek-fs-xs);
+    line-height: 1.5;
+  }
+  /* L'aperçu d'une image qui ne charge pas : le cadre lui-même le dit, plutôt
+     que de laisser l'icône cassée du navigateur passer pour un détail. */
+  .media-preview.absent {
+    border-color: var(--ek-bad-line);
+    background: var(--ek-bad-bg);
+  }
+  .media-preview.absent .media-none { color: var(--ek-bad-ink); font-weight: 600; }
+</style>
 </head>
 <body class="admin">
   <div class="topbar">
@@ -85,6 +108,10 @@
           Trois visuels indépendants. Chacun est facultatif : sans image, le nom écrit reste affiché,
           le site reste parfaitement utilisable.
         </p>
+        <!-- Alerte des visuels introuvables. role="alert" : ce n'est pas une
+             explication, c'est un constat sur l'état du serveur — le composant
+             d'aide « ? » ne doit jamais le replier. -->
+        <div id="media-alert" class="msg error" role="alert" aria-live="assertive" style="display:none;"></div>
         <div class="media-fields">
           <div id="field-logo"></div>
           <div id="field-card-logo"></div>
@@ -101,6 +128,14 @@
           Deux réglages indépendants : ce que montre le <strong>site</strong>, et ce que montrent les
           <strong>documents PDF</strong> (relevé de compte et attestation d'IBAN).
         </p>
+
+        <!-- « L'interrupteur est allumé mais aucun logo n'est imprimable » : le
+             cas qui trompe. Il se dit ICI, à côté de l'interrupteur. -->
+        <div id="logo-docs-alert" class="msg error" role="alert" aria-live="assertive" style="display:none;"></div>
+        <!-- Précision secondaire (le fichier est bon, c'est l'adresse publique
+             qui manque). data-aide="non" : texte écrit par le script, il ne se
+             replie pas derrière le « ? ». -->
+        <p id="logo-docs-detail" class="hint" data-aide="non" style="display:none;"></p>
 
         <fieldset>
           <legend>Logo du site</legend>
@@ -686,6 +721,13 @@
       var preview = el("div", { class: "media-preview" });
       var urlLine = el("p", { class: "hint media-url" });
 
+      /* Constat sur l'état du serveur, pas une explication : role="status" pour
+         qu'il soit annoncé, et jamais replié derrière le « ? » (shared/aide.js). */
+      var problemeLine = el("p", {
+        class: "media-probleme", role: "status", "aria-live": "polite", style: "display:none;"
+      });
+      var probleme = null;
+
       var clearBtn = el("button", {
         type: "button", class: "secondary", text: "Retirer",
         onclick: function () { value = ""; paint(); if (opts.onChange) opts.onChange(value); }
@@ -703,11 +745,38 @@
         }
       });
 
-      function paint() {
+      /* Le fichier peut avoir disparu du disque : l'aperçu affichait alors
+         l'icône cassée du navigateur, avec l'URL juste en dessous — tout avait
+         l'air configuré. Le cadre le dit désormais lui-même, sans attendre la
+         réponse du serveur (elle vient s'y ajouter, via setProbleme). */
+      function paintPreview() {
         clear(preview);
+        preview.className = "media-preview";
         var url = safeUrl(value);
-        if (url) preview.appendChild(el("img", { src: url, alt: "" }));
-        else preview.appendChild(el("span", { class: "media-none", text: "Aucune image" }));
+        if (!url) {
+          preview.appendChild(el("span", { class: "media-none", text: "Aucune image" }));
+          return;
+        }
+        var img = el("img", {
+          src: url, alt: "",
+          onerror: function () {
+            clear(preview);
+            preview.className = "media-preview absent";
+            preview.appendChild(el("span", { class: "media-none", text: "Image introuvable" }));
+          }
+        });
+        preview.appendChild(img);
+      }
+
+      function paintProbleme() {
+        clear(problemeLine);
+        if (!probleme) { problemeLine.style.display = "none"; return; }
+        problemeLine.appendChild(txt(probleme));
+        problemeLine.style.display = "block";
+      }
+
+      function paint() {
+        paintPreview();
         urlLine.textContent = value ? value : "Aucun fichier sélectionné.";
         clearBtn.disabled = !value;
       }
@@ -717,6 +786,7 @@
         preview,
         el("div", { class: "actions" }, [chooseBtn, clearBtn]),
         urlLine,
+        problemeLine,
         opts.hint ? el("p", { class: "hint", text: opts.hint }) : null
       ]);
 
@@ -724,7 +794,10 @@
       return {
         root: root,
         get: function () { return value; },
-        set: function (v) { value = v || ""; paint(); }
+        set: function (v) { value = v || ""; paint(); },
+        /* Verdict du serveur sur CE visuel (fichier absent, adresse hors
+           médiathèque), ou null quand tout va bien. */
+        setProbleme: function (message) { probleme = message || null; paintProbleme(); }
       };
     }
 
@@ -785,10 +858,65 @@
     byId("field-card-logo").appendChild(cardLogoField.root);
     byId("field-favicon").appendChild(faviconField.root);
 
+    /* ---------------- diagnostic des visuels ----------------
+       LE REPLI N'EST PAS LE PROBLÈME, LE SILENCE L'ÉTAIT.
+
+       Quand le fichier d'un logo manque, les e-mails et les PDF partent avec le
+       nom de la banque écrit en toutes lettres : c'est le bon comportement, et
+       il ne change pas. Mais l'écran montrait une URL renseignée et un
+       interrupteur allumé — l'administrateur croyait imprimer un logo.
+
+       Les phrases viennent du serveur (routes/adminSite.ts), qui est le seul à
+       savoir ce qu'il y a réellement sur le disque ; la page ne les réécrit pas.
+       Aucune n'est repliée derrière le « ? » : role="alert" et role="status"
+       sont exclus par shared/aide.js, et le détail porte data-aide="non". */
+
+    var mediaAlert = byId("media-alert");
+    var logoDocsAlert = byId("logo-docs-alert");
+    var logoDocsDetail = byId("logo-docs-detail");
+
+    var CHAMPS_VISUELS = {
+      logoUrl: logoField,
+      cardLogoUrl: cardLogoField,
+      faviconUrl: faviconField
+    };
+
+    function afficherBloc(node, message) {
+      clear(node);
+      if (!message) { node.style.display = "none"; return; }
+      node.appendChild(txt(message));
+      node.style.display = "block";
+    }
+
+    function paintDiagnostic(d) {
+      var visuels = d && Array.isArray(d.visuels) ? d.visuels : [];
+      var vus = {};
+      visuels.forEach(function (v) {
+        var field = CHAMPS_VISUELS[v && v.champ];
+        if (!field) return;
+        vus[v.champ] = true;
+        field.setProbleme(v.message || null);
+      });
+      /* Serveur antérieur à ce diagnostic, ou réponse partielle : on efface
+         plutôt que de laisser un avertissement périmé sous un champ corrigé. */
+      Object.keys(CHAMPS_VISUELS).forEach(function (champ) {
+        if (!vus[champ]) CHAMPS_VISUELS[champ].setProbleme(null);
+      });
+
+      afficherBloc(mediaAlert, d ? d.message : null);
+      var doc = d && d.documents ? d.documents : null;
+      afficherBloc(logoDocsAlert, doc ? doc.message : null);
+      afficherBloc(logoDocsDetail, doc ? doc.detail : null);
+    }
+
     function putSettings(patch, okText, btn) {
       return withBusy(btn, "Enregistrement…", function () {
         return api("/api/admin/site/settings", { method: "PUT", body: patch }).then(function (updated) {
           state.settings = updated;
+          /* Le diagnostic est recalculé par le serveur sur la ligne qui vient
+             d'être écrite : un logo enregistré vers un fichier absent se voit
+             immédiatement, sans recharger l'écran. */
+          paintDiagnostic(updated && updated.diagnosticVisuels);
           flash(okText, "success");
           return updated;
         });
@@ -1484,6 +1612,7 @@
       logoField.set(s.logoUrl || "");
       cardLogoField.set(s.cardLogoUrl || "");
       faviconField.set(s.faviconUrl || "");
+      paintDiagnostic(s.diagnosticVisuels);
 
       /* Les deux listes sont peuplées par loadReference(), qui peut répondre
          avant ou après les réglages : on repose la valeur dans les deux sens. */

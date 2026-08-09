@@ -14,7 +14,15 @@ import {
 import { applyManualAdjustment, updateLedgerEntry, deleteLedgerEntry } from "../lib/ledger.js";
 import { logAdminAction } from "../lib/audit.js";
 import { encryptSecret, decryptSecret, groupPan } from "../lib/crypto.js";
-import { generateUniqueIban, isValidIban, normalizeIban, formatIban } from "../lib/iban.js";
+import {
+  generateUniqueIban,
+  normalizeIban,
+  formatIban,
+  controlerIban,
+  longueurIbanAttendue,
+  SUPPORTED_IBAN_COUNTRIES,
+} from "../lib/iban.js";
+import { nomDuPays } from "../lib/coordonneesBancaires.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
 import { notify, notifyAccountOwner } from "../lib/notifications.js";
 import {
@@ -54,6 +62,42 @@ export async function notifyAccountCreated(
   // /app/accounts.html n'existe pas : c'est le tableau de bord qui liste les comptes.
   await notify(userId, "ACCOUNT_CREATED", "Votre compte est ouvert", corps, "/app/dashboard.html");
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   UN COMPTE CLÔTURÉ NE SE MODIFIE PLUS — UN SEUL TEXTE, PLUSIEURS ROUTES
+
+   POST /api/admin/accounts/:id/adjustment portait ce refus tout seul. Quatre
+   routes voisines, écrites avant la clôture, ne le portaient pas — et le trou
+   était réel, mesuré :
+     · POST et DELETE /api/admin/accounts/:id/iban : un IBAN neuf et @unique
+       était consommé par un compte mort, et le retrait libérait un IBAN que le
+       titulaire avait déjà communiqué à des tiers, réattribuable à un autre ;
+     · PUT /api/admin/accounts/:id/currency : l'étiquette de devise d'un compte
+       clos changeait encore ;
+     · PUT et DELETE /api/admin/ledger/:entryId : les plus graves. Ces deux-là
+       RECALCULENT ET RÉÉCRIVENT Account.balance (lib/ledger.ts). Sur un compte
+       dont la clôture avait précisément exigé un solde NUL, une correction
+       d'historique y remettait de l'argent — mesuré : solde 0 → 160 sur un
+       compte CLOSED — et cet argent n'avait plus AUCUNE sortie : le titulaire
+       ne peut plus se connecter, aucun virement ne part d'un compte non ACTIVE,
+       /adjustment répond 409, et aucune route ne rouvre un compte.
+
+   Le contrôle est dans la ROUTE, jamais seulement dans l'écran : c'est la règle
+   posée par routes/closure.ts pour ses trois gardes d'origine.
+
+   ⚠️ Ce refus n'est pas un « on verra plus tard » : corriger l'historique d'un
+   compte clos reste possible, mais cela doit passer par une décision explicite
+   — rouvrir, corriger, refermer — et non par le même bouton que sur un compte
+   vivant. Rien n'est détruit par la clôture, la correction reste donc faisable.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const REFUS_COMPTE_CLOTURE =
+  "Ce compte est clôturé : aucune écriture ne peut plus y être portée. " +
+  "Un ajustement y remettrait un solde que son titulaire ne peut plus utiliser.";
+
+const REFUS_COMPTE_CLOTURE_COORDONNEES =
+  "Ce compte est clôturé : ses coordonnées ne se modifient plus. " +
+  "Son IBAN reste attaché au dossier — le libérer le rendrait attribuable à un " +
+  "autre client alors que le titulaire l'a communiqué à des tiers.";
 
 const reasonSchema = z.object({ reason: z.string().min(1).max(280) });
 
@@ -501,6 +545,22 @@ export async function adminRoutes(app: FastifyInstance) {
     const account = await prisma.account.findUnique({ where: { id } });
     if (!account) return reply.code(404).send({ error: "Compte introuvable" });
 
+    /* UN COMPTE CLÔTURÉ NE SE ROUVRE PAS PAR CE BOUTON.
+       `nextStatus` ci-dessous est un BASCULEMENT : « tout ce qui n'est pas
+       ACTIVE redevient ACTIVE ». Sur un compte CLOSED, un simple clic sur
+       « Débloquer » l'aurait donc rouvert — en contournant le motif écrit, le
+       contrôle du solde, celui des virements en cours et toute la journalisation
+       de la clôture. Le refus est ici, dans la route, et pas seulement dans
+       l'écran : un bouton caché n'est pas un contrôle d'accès.
+       Voir routes/closure.ts pour la clôture et l'absence assumée de réouverture. */
+    if (account.status === "CLOSED") {
+      return reply.code(409).send({
+        error:
+          "Ce compte est clôturé : son état ne se bascule plus. La clôture est définitive — " +
+          "aucune route ne la défait.",
+      });
+    }
+
     const nextStatus = account.status === "ACTIVE" ? "BLOCKED" : "ACTIVE";
     await prisma.account.update({ where: { id }, data: { status: nextStatus } });
     await logAdminAction(request.auth!.sub, "TOGGLE_ACCOUNT_BLOCK", "Account", id, { nextStatus });
@@ -530,6 +590,16 @@ export async function adminRoutes(app: FastifyInstance) {
 
     const account = await prisma.account.findUnique({ where: { id } });
     if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    /* PAS D'ÉCRITURE SUR UN COMPTE CLÔTURÉ.
+       La clôture exige un solde à zéro ; un ajustement manuel remettrait de
+       l'argent — ou une dette — sur un compte que la banque a déclaré clos, et
+       le titulaire ne peut plus ni le voir ni le vider. C'est le pendant, côté
+       banque, du refus de créditer un compte clos par virement interne
+       (routes/transfers.ts). Voir routes/closure.ts. */
+    if (account.status === "CLOSED") {
+      return reply.code(409).send({ error: REFUS_COMPTE_CLOTURE });
+    }
 
     try {
       await applyManualAdjustment(id, parsed.data.amount, parsed.data.reason);
@@ -562,18 +632,77 @@ export async function adminRoutes(app: FastifyInstance) {
     const account = await prisma.account.findUnique({ where: { id } });
     if (!account) return reply.code(404).send({ error: "Compte introuvable" });
 
+    if (account.status === "CLOSED") {
+      return reply.code(409).send({ error: REFUS_COMPTE_CLOTURE_COORDONNEES });
+    }
+
+    // Lu pour les DEUX modes : c'est le pays d'émission de la banque, et il
+    // gouverne autant la fabrication automatique que la saisie manuelle.
+    const setting = await getSiteSetting();
+
     let iban: string;
     if (parsed.data.mode === "manual") {
       iban = normalizeIban(parsed.data.iban);
-      if (!isValidIban(iban)) {
-        return reply.code(400).send({ error: "IBAN invalide (structure ou clé de contrôle mod-97)" });
+
+      /* ── L'IBAN D'UN COMPTE EKBANKING EST UN IBAN QUE LA BANQUE ÉMET ──────
+         isValidIban s'appuie sur le REGISTRE (61 pays) : il sert à ACCEPTER
+         l'IBAN d'un TIERS, jamais à choisir celui d'un compte de la maison.
+         Sans le contrôle ci-dessous, un administrateur posait à la main
+         « GB29NWBK60161331926819 » ou un IBAN maltais sur un compte d'une
+         banque dont SiteSetting.ibanCountry vaut « FR » — deux pays que
+         buildIban REFUSE de fabriquer (« Pays IBAN non pris en charge »). Cet
+         IBAN-là s'imprime ensuite sur l'attestation que le titulaire remet à
+         un tiers pour être payé : il ne désigne aucun compte joignable.
+         Deux barrières, de la plus large à la plus étroite :
+          1. le pays doit être un pays d'ÉMISSION (SUPPORTED_IBAN_COUNTRIES) ;
+          2. il doit être CELUI DE LA BANQUE (setting.ibanCountry), le même que
+             celui du mode automatique — un compte n'a pas à sortir du pays
+             d'établissement de la banque qui le tient.
+         Le motif exact vient de controlerIban, comme le fait déjà
+         controlerIbanDuPays dans lib/coordonneesBancaires.ts : « il vous manque
+         quatre caractères » et « ce pays n'est pas le nôtre » ne se corrigent
+         pas de la même façon. */
+      const verdict = controlerIban(iban);
+      if (!verdict.ok) {
+        const attendu = longueurIbanAttendue(verdict.pays);
+        const message =
+          verdict.motif === "LONGUEUR"
+            ? `Un IBAN ${nomDuPays(verdict.pays) ?? verdict.pays} compte exactement ${attendu} ` +
+              `caractères ; celui-ci en compte ${verdict.longueurSaisie}.`
+            : verdict.motif === "PAYS_SANS_IBAN"
+              ? `Le pays « ${verdict.pays} » ne figure pas au référentiel IBAN de la banque : ` +
+                `cet IBAN ne peut pas être contrôlé, il est donc refusé.`
+              : verdict.motif === "CLE"
+                ? "IBAN invalide : la clé de contrôle mod-97 ne tombe pas juste. Recopiez-le caractère par caractère."
+                : "Cette saisie n'a pas la forme d'un IBAN : deux lettres de pays, deux chiffres de clé, puis le numéro de compte.";
+        return reply.code(400).send({ error: message });
       }
+
+      const paysBanque = setting.ibanCountry.toUpperCase();
+      if (!SUPPORTED_IBAN_COUNTRIES.includes(verdict.pays)) {
+        return reply.code(400).send({
+          error:
+            `EKBANKING n'émet pas d'IBAN ${nomDuPays(verdict.pays) ?? verdict.pays} : cet IBAN ne ` +
+            `désignerait aucun compte joignable, et il serait pourtant imprimé sur l'attestation ` +
+            `que le titulaire remet à ses payeurs. Le pays attendu est ` +
+            `${nomDuPays(paysBanque) ?? paysBanque} (${paysBanque}).`,
+        });
+      }
+      if (verdict.pays !== paysBanque) {
+        return reply.code(400).send({
+          error:
+            `Cet IBAN est un IBAN ${nomDuPays(verdict.pays) ?? verdict.pays}, alors que la banque ` +
+            `émet ses IBAN en ${nomDuPays(paysBanque) ?? paysBanque} (${paysBanque}, réglage ` +
+            `« Pays de l'IBAN » du site). Corrigez l'IBAN, ou changez ce réglage si la banque a ` +
+            `réellement changé de pays d'établissement.`,
+        });
+      }
+
       const taken = await prisma.account.findUnique({ where: { iban } });
       if (taken && taken.id !== id) {
         return reply.code(409).send({ error: "Cet IBAN est déjà attribué à un autre compte" });
       }
     } else {
-      const setting = await getSiteSetting();
       try {
         iban = await generateUniqueIban(setting.ibanCountry);
       } catch (err) {
@@ -605,6 +734,9 @@ export async function adminRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string };
     const account = await prisma.account.findUnique({ where: { id } });
     if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+    if (account.status === "CLOSED") {
+      return reply.code(409).send({ error: REFUS_COMPTE_CLOTURE_COORDONNEES });
+    }
     if (!account.iban) return reply.code(409).send({ error: "Ce compte n'a pas d'IBAN" });
 
     await prisma.account.update({ where: { id }, data: { iban: null } });
@@ -622,6 +754,14 @@ export async function adminRoutes(app: FastifyInstance) {
 
     const account = await prisma.account.findUnique({ where: { id } });
     if (!account) return reply.code(404).send({ error: "Compte introuvable" });
+
+    if (account.status === "CLOSED") {
+      return reply.code(409).send({
+        error:
+          "Ce compte est clôturé : sa devise ne se change plus. L'étiquette de devise figure sur " +
+          "son relevé et sur son historique, tous deux définitivement arrêtés à la clôture.",
+      });
+    }
 
     const nouvelleDevise = parsed.data.currency;
     if (nouvelleDevise === account.currency) {
@@ -665,6 +805,18 @@ export async function adminRoutes(app: FastifyInstance) {
     const before = await prisma.ledgerEntry.findUnique({ where: { id: entryId } });
     if (!before) return reply.code(404).send({ error: "Écriture introuvable" });
 
+    /* On remonte de l'ÉCRITURE au COMPTE : le garde ne peut pas se poser sur
+       l'écriture seule, elle ne porte aucun statut. updateLedgerEntry recalcule
+       et RÉÉCRIT Account.balance — sur un compte clos, cela y remettrait un
+       solde sans issue. Voir REFUS_COMPTE_CLOTURE. */
+    const compteDeLEcriture = await prisma.account.findUnique({
+      where: { id: before.accountId },
+      select: { status: true },
+    });
+    if (compteDeLEcriture?.status === "CLOSED") {
+      return reply.code(409).send({ error: REFUS_COMPTE_CLOTURE });
+    }
+
     let result: { accountId: string; balance: Prisma.Decimal };
     try {
       result = await updateLedgerEntry(entryId, parsed.data);
@@ -692,6 +844,17 @@ export async function adminRoutes(app: FastifyInstance) {
     const { entryId } = request.params as { entryId: string };
     const before = await prisma.ledgerEntry.findUnique({ where: { id: entryId } });
     if (!before) return reply.code(404).send({ error: "Écriture introuvable" });
+
+    /* Même garde que la modification : deleteLedgerEntry recalcule et RÉÉCRIT
+       Account.balance. Supprimer une écriture d'un compte clos y rend un solde
+       non nul, que plus personne ne peut faire sortir. */
+    const compteDeLEcriture = await prisma.account.findUnique({
+      where: { id: before.accountId },
+      select: { status: true },
+    });
+    if (compteDeLEcriture?.status === "CLOSED") {
+      return reply.code(409).send({ error: REFUS_COMPTE_CLOTURE });
+    }
 
     let result: { accountId: string; balance: Prisma.Decimal };
     try {
@@ -798,6 +961,26 @@ export async function adminRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: "Cette carte n'est pas en attente de validation" });
     }
 
+    /* AUCUNE CARTE N'EST ÉMISE SUR UN DOSSIER CLÔTURÉ.
+       La file des cartes est à validation manuelle : une demande déposée avant
+       la clôture peut y dormir et être approuvée APRÈS, par un conseiller qui
+       vide sa file. Sans ce refus, l'approbation faisait naître un PAN complet,
+       un CVV et un courriel « carte activée » sur un compte que la banque a
+       déclaré clos — et le titulaire pouvait ensuite les lire par POST
+       /api/client/cards/:id/reveal. C'est le même garde que POST
+       /api/admin/cards/:id/toggle-block quelques lignes plus bas, et que POST
+       /api/client/cards (routes/client.ts). La clôture, elle, ferme désormais
+       ces demandes dormantes en les passant à REJECTED (routes/closure.ts) :
+       ce contrôle-ci reste le filet pour toute demande créée entre-temps. */
+    if (card.account.status === "CLOSED" || card.account.user.status === "CLOSED") {
+      return reply.code(409).send({
+        error:
+          card.account.status === "CLOSED"
+            ? "Le compte de cette carte est clôturé : aucune carte ne peut plus y être émise."
+            : "La relation de ce titulaire est clôturée : aucune carte ne peut plus être émise.",
+      });
+    }
+
     const cardNumber = generateCardNumber();
     const cvv = generateCvv();
     const now = new Date();
@@ -883,10 +1066,26 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.post("/api/admin/cards/:id/toggle-block", async (request, reply) => {
     const { id } = request.params as { id: string };
-    const card = await prisma.card.findUnique({ where: { id } });
+    const card = await prisma.card.findUnique({
+      where: { id },
+      include: { account: { select: { status: true, user: { select: { status: true } } } } },
+    });
     if (!card) return reply.code(404).send({ error: "Carte introuvable" });
     if (card.status !== "ACTIVE" && card.status !== "BLOCKED") {
       return reply.code(409).send({ error: "Seule une carte active ou bloquée peut changer d'état" });
+    }
+
+    /* La clôture DÉSACTIVE les cartes en POSANT l'état BLOCKED (routes/
+       closure.ts). Ce bouton, lui, BASCULE : un second clic les aurait toutes
+       réactivées sur un compte — ou un titulaire — clos. Le refus est dans la
+       route, pas seulement dans l'écran. */
+    if (card.account.status === "CLOSED" || card.account.user.status === "CLOSED") {
+      return reply.code(409).send({
+        error:
+          card.account.status === "CLOSED"
+            ? "Le compte de cette carte est clôturé : la carte reste désactivée."
+            : "La relation de ce titulaire est clôturée : ses cartes restent désactivées.",
+      });
     }
 
     const nextStatus = card.status === "ACTIVE" ? "BLOCKED" : "ACTIVE";

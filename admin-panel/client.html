@@ -54,6 +54,17 @@
       <span class="hint" style="margin:0;">Gel de 24 h à l'ajout — vous pouvez débloquer sans attendre</span>
     </div>
     <div id="beneficiaries" class="card"><div class="empty">Chargement du carnet…</div></div>
+
+    <!-- CLÔTURE — en DERNIER, et c'est délibéré : c'est la décision la plus
+         lourde de cet écran. Le client DEMANDE, la banque DÉCIDE.
+         Le retour d'action (#cloture-msg) porte role="status" : il n'est jamais
+         replié derrière le bouton d'aide « ? » (voir shared/aide.js). -->
+    <div class="section-title">
+      <h2>Clôture</h2>
+      <span class="hint" style="margin:0;">Solde nul et aucun virement en cours exigés — rien n'est effacé, aucune écriture comptable n'est touchée</span>
+    </div>
+    <div id="cloture-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+    <div id="cloture" class="card"><div class="empty">Chargement du dossier de clôture…</div></div>
   </div>
 
   <script src="app.js"></script>
@@ -151,7 +162,7 @@
     /* ---------------- libellés ---------------- */
 
     function statusLabel(s) {
-      return { PENDING: "En attente", ACTIVE: "Actif", REJECTED: "Rejeté", SUSPENDED: "Suspendu", BLOCKED: "Bloqué" }[s] || s;
+      return { PENDING: "En attente", ACTIVE: "Actif", REJECTED: "Rejeté", SUSPENDED: "Suspendu", BLOCKED: "Bloqué", CLOSED: "Clôturé" }[s] || s;
     }
     function accountStatusLabel(s) {
       return { ACTIVE: "Actif", BLOCKED: "Bloqué", CLOSED: "Clôturé" }[s] || s;
@@ -930,6 +941,26 @@
         el("legend", { text: "IBAN du compte" })
       ]);
 
+      /* COMPTE CLÔTURÉ : on AFFICHE l'IBAN, on ne le modifie plus.
+         Le serveur refuse désormais l'attribution comme le retrait (409,
+         routes/admin.ts) : laisser les boutons ne produirait qu'une erreur
+         incompréhensible. Retirer l'IBAN d'un compte clos libérerait surtout une
+         valeur @unique que le titulaire a déjà communiquée à des tiers — elle
+         redeviendrait attribuable à un autre client. */
+      if (account.status === "CLOSED") {
+        box.appendChild(el("div", { class: "iban-row" }, [
+          account.iban
+            ? el("span", { class: "iban-value", text: formatIban(account.iban) })
+            : el("span", { class: "iban-none", text: "Aucun IBAN n'était attribué à ce compte." })
+        ]));
+        box.appendChild(el("p", {
+          class: "zone-note soft",
+          "data-aide": "non",
+          text: "Compte clôturé : ses coordonnées ne se modifient plus. L'IBAN reste attaché au dossier — le libérer le rendrait attribuable à un autre client alors que le titulaire l'a communiqué à des tiers."
+        }));
+        return box;
+      }
+
       var valueLine = el("div", { class: "iban-row", style: "margin-bottom:var(--ek-sp-3);" });
       if (account.iban) {
         valueLine.appendChild(el("span", { class: "iban-value", text: formatIban(account.iban) }));
@@ -1037,6 +1068,19 @@
        ====================================================================== */
 
     function currencyBlock(account) {
+      /* Compte clôturé : la devise est figée. Elle étiquette un relevé et un
+         historique définitivement arrêtés ; la route répond 409. */
+      if (account.status === "CLOSED") {
+        return el("fieldset", { class: "zone-warn", style: "margin:var(--ek-sp-5) 0 0;" }, [
+          el("legend", { text: "Devise de ce compte" }),
+          el("p", {
+            class: "zone-note soft",
+            "data-aide": "non",
+            text: "Compte clôturé en " + account.currency + " : la devise ne se change plus. Elle étiquette un relevé et un historique définitivement arrêtés."
+          })
+        ]);
+      }
+
       var select = currencySelect(account.currency);
       var applyBtn = el("button", { type: "button", text: "Changer la devise" });
 
@@ -1146,7 +1190,10 @@
       var tbody = el("tbody");
       cards.forEach(function (c) {
         var actions = el("td", { class: "actions" });
-        if (c.status === "ACTIVE" || c.status === "BLOCKED") {
+        /* Compte clôturé : pas de bascule. Le bouton « Débloquer » réactiverait
+           une carte que la clôture vient de désactiver — la route le refuse
+           désormais (routes/admin.ts), l'écran ne la propose plus. */
+        if (account.status !== "CLOSED" && (c.status === "ACTIVE" || c.status === "BLOCKED")) {
           var toggle = el("button", {
             class: "secondary",
             text: c.status === "ACTIVE" ? "Bloquer" : "Débloquer"
@@ -1264,9 +1311,21 @@
       var wrap = el("div", {});
       wrap.setAttribute("data-ledger", account.id);
 
+      /* HISTORIQUE EN LECTURE SEULE SUR UN COMPTE CLÔTURÉ.
+         Modifier ou supprimer une écriture RECALCULE ET RÉÉCRIT le solde du
+         compte (lib/ledger.ts). Sur un compte dont la clôture avait exigé un
+         solde nul, cela y remettrait de l'argent que plus personne ne peut faire
+         sortir : le titulaire ne se connecte plus, aucun virement ne part d'un
+         compte non ACTIVE, l'ajustement répond 409, et rien ne rouvre un compte.
+         Le serveur refuse les deux routes (409) — l'écran ne fait que cesser de
+         proposer un bouton qui ne peut plus aboutir. */
+      var clos = account.status === "CLOSED";
+
       wrap.appendChild(el("p", {
         class: "zone-note",
-        text: "Modifier ou supprimer une écriture est IRRÉVERSIBLE et ne laisse aucune trace dans l'historique du client : la ligne d'origine disparaît vraiment. Après chaque opération, les soldes de toutes les lignes suivantes et le solde du compte sont recalculés."
+        text: clos
+          ? "Compte clôturé : l'historique est en LECTURE SEULE. Modifier ou supprimer une écriture recalculerait le solde d'un compte fermé, et le titulaire ne pourrait plus en faire sortir l'argent. Rien n'a été effacé — tout reste consultable ci-dessous."
+          : "Modifier ou supprimer une écriture est IRRÉVERSIBLE et ne laisse aucune trace dans l'historique du client : la ligne d'origine disparaît vraiment. Après chaque opération, les soldes de toutes les lignes suivantes et le solde du compte sont recalculés."
       }));
 
       if (!entries.length) {
@@ -1326,7 +1385,7 @@
           }),
           el("td", { class: "num", text: money(entry.balanceAfter, account.currency) }),
           el("td", { class: "note-cell", text: entry.note || "" }),
-          el("td", { class: "actions" }, [editBtn, delBtn])
+          el("td", { class: "actions" }, clos ? [] : [editBtn, delBtn])
         ]));
       });
 
@@ -1349,18 +1408,35 @@
        ====================================================================== */
 
     function accountCard(account) {
-      var toggle = el("button", {
-        class: "secondary",
-        text: account.status === "ACTIVE" ? "Bloquer le compte" : "Débloquer le compte"
-      });
-      toggle.setAttribute("data-toggle-account", account.id);
-      toggle.addEventListener("click", function () {
-        clearFlash();
-        withBusy(toggle, "…", function () {
-          return api("/api/admin/accounts/" + account.id + "/toggle-block", { method: "POST" });
-        }).then(function () { load(); })
-          .catch(function (e) { flash(errText(e), "error"); });
-      });
+      var clos = account.status === "CLOSED";
+
+      /* UN COMPTE CLÔTURÉ N'A PLUS DE BASCULE.
+         Le bouton « Débloquer » appelle un TOGGLE : sur un compte clos, il
+         l'aurait rouvert d'un clic, sans motif ni contrôle. La route le refuse
+         désormais (routes/admin.ts) ; ici on n'affiche même plus la commande, et
+         on dit à sa place ce qui s'est passé. */
+      var toggle = clos
+        ? el("span", {
+            class: "hint",
+            style: "margin:0;",
+            "data-aide": "non",
+            text: "Compte clôturé" + (account.closedAt ? " le " + formatDate(account.closedAt) : "") +
+                  (account.closureReason ? " — « " + account.closureReason + " »" : "")
+          })
+        : el("button", {
+            class: "secondary",
+            text: account.status === "ACTIVE" ? "Bloquer le compte" : "Débloquer le compte"
+          });
+      if (!clos) {
+        toggle.setAttribute("data-toggle-account", account.id);
+        toggle.addEventListener("click", function () {
+          clearFlash();
+          withBusy(toggle, "…", function () {
+            return api("/api/admin/accounts/" + account.id + "/toggle-block", { method: "POST" });
+          }).then(function () { load(); })
+            .catch(function (e) { flash(errText(e), "error"); });
+        });
+      }
 
       /* La carte n'est plus focalisable : ce sont ses DEUX tableaux (cartes et
          historique) qui portent chacun leur propre conteneur de défilement.
@@ -1391,7 +1467,17 @@
 
         ibanBlock(account),
         currencyBlock(account),
-        adjustmentBlock(account),
+        /* Pas d'ajustement manuel sur un compte clos : la clôture a exigé un
+           solde nul, et une écriture y remettrait un montant que le titulaire
+           ne peut plus utiliser. La route le refuse aussi (routes/admin.ts). */
+        clos
+          ? el("p", {
+              class: "hint",
+              style: "margin-top:var(--ek-sp-5);",
+              "data-aide": "non",
+              text: "Compte clôturé : plus aucune écriture ne peut y être portée. L'historique ci-dessous reste intégralement conservé."
+            })
+          : adjustmentBlock(account),
 
         el("h3", { style: "margin:var(--ek-sp-6) 0 var(--ek-sp-4);", text: "Cartes" }),
         cardsBlock(account),
@@ -1581,6 +1667,49 @@
           setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
           flash("Pièce « " + (piece.libelle || piece.kind) + " » téléchargée sous le nom « " + nomSur +
                 " ». Cette consultation a été journalisée.", "success");
+        });
+      }).catch(function (e) { flash(errText(e), "error"); });
+    }
+
+    /**
+     * Télécharge un document édité PAR LA BANQUE pour le titulaire (relevé PDF,
+     * export RGPD JSON) et le remet au conseiller sous forme de fichier.
+     *
+     * Même mécanique que ouvrirPiece() : fetch + blob, parce que la route exige
+     * l'en-tête Authorization, et nom de fichier lu dans le Content-Disposition
+     * posé par le SERVEUR — jamais composé ici.
+     *
+     * ⚠️ Ces deux routes existent pour honorer une phrase que le produit envoie
+     * déjà au titulaire clos : « ils peuvent vous être délivrés sur demande —
+     * contactez votre conseiller ». Chaque appel est journalisé côté serveur
+     * (ISSUE_CLIENT_STATEMENT / ISSUE_CLIENT_DATA_EXPORT).
+     */
+    function telechargerDocumentBanque(url, replis, bouton, libelle) {
+      clearFlash();
+      return withBusy(bouton, "Édition…", function () {
+        return fetch(url, {
+          headers: getToken() ? { Authorization: "Bearer " + getToken() } : {},
+          cache: "no-store"
+        }).then(function (res) {
+          if (!res.ok) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+              throw new Error((data && data.error) || "Document indisponible (erreur " + res.status + ").");
+            });
+          }
+          var entete = res.headers.get("Content-Disposition");
+          return res.blob().then(function (blob) { return { blob: blob, entete: entete }; });
+        }).then(function (recu) {
+          var nomSur = ekNomDepuisEntete(recu.entete, replis);
+          var objectUrl = URL.createObjectURL(recu.blob);
+          var a = document.createElement("a");
+          a.href = objectUrl;
+          a.download = nomSur;
+          a.rel = "noopener";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 4000);
+          flash(libelle + " édité sous le nom « " + nomSur + " ». Cette édition a été journalisée.", "success");
         });
       }).catch(function (e) { flash(errText(e), "error"); });
     }
@@ -1801,6 +1930,276 @@
     }
 
     /* ======================================================================
+       CLÔTURE — le client DEMANDE, la banque DÉCIDE
+
+       Cet écran ne calcule RIEN : les blocages (solde, virements en cours) et
+       le verdict « cloturable » viennent de GET /api/admin/users/:id/closure,
+       c'est-à-dire du MÊME code que celui qui refusera la clôture. Recalculer
+       ici produirait tôt ou tard un écran qui dit « clôturable » sur une route
+       qui répond 409.
+
+       Le retour d'action passe par #cloture-msg (role="status"), jamais par un
+       texte replié derrière le bouton d'aide « ? ».
+       ====================================================================== */
+
+    var clotureEl = document.getElementById("cloture");
+    var clotureMsgEl = document.getElementById("cloture-msg");
+
+    function clotureFlash(text, type) {
+      showMsg(clotureMsgEl, text, type || "info");
+      try { clotureMsgEl.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* ignoré */ }
+    }
+
+    function ligneBlocage(b) {
+      return el("li", { style: "margin-bottom:var(--ek-sp-2);", text: b && b.message ? b.message : String(b) });
+    }
+
+    function renderCloture(dossier) {
+      clear(clotureEl);
+
+      var clos = dossier.statut === "CLOSED";
+
+      /* 1. État de la relation */
+      var entete = el("div", { style: "display:flex;flex-wrap:wrap;gap:var(--ek-sp-3);align-items:center;" }, [
+        el("strong", { text: "Relation : " }),
+        el("span", { class: "badge " + String(dossier.statut).toLowerCase(), text: statusLabel(dossier.statut) })
+      ]);
+      clotureEl.appendChild(entete);
+
+      if (clos) {
+        clotureEl.appendChild(el("p", { class: "zone-note", "data-aide": "non", text:
+          "Relation clôturée" + (dossier.closLe ? " le " + formatDate(dossier.closLe) : "") +
+          (dossier.motifCloture ? " — motif : « " + dossier.motifCloture + " »" : "") + ". " +
+          "Le titulaire ne peut plus se connecter. Rien n'a été effacé : comptes, écritures, " +
+          "virements, cartes et pièces du dossier restent consultables depuis cet écran. " +
+          "Aucune route ne rouvre une relation clôturée."
+        }));
+      }
+
+      /* 2. Demande du titulaire */
+      clotureEl.appendChild(el("div", { class: "section-title", style: "margin-top:var(--ek-sp-6);" }, [
+        el("h3", { style: "margin:0;border:0;padding:0;", text: "Demande du titulaire" })
+      ]));
+
+      if (!dossier.demandeeLe) {
+        clotureEl.appendChild(el("p", { class: "hint", text:
+          "Aucune demande de clôture en cours. La banque peut clôturer de sa propre initiative, " +
+          "mais la démarche normale est que le titulaire demande depuis son espace."
+        }));
+      } else {
+        clotureEl.appendChild(el("p", { class: "zone-note", "data-aide": "non", text:
+          "Demande déposée le " + formatDate(dossier.demandeeLe) +
+          (dossier.motifDemande ? " — motif du client : « " + dossier.motifDemande + " »" : " — sans motif précisé.")
+        }));
+
+        if (!clos) {
+          var refuser = el("button", { class: "secondary", text: "Refuser la demande" });
+          refuser.addEventListener("click", function () {
+            promptReason("Refuser la demande de clôture", "Pourquoi la demande n'est-elle pas retenue ?")
+              .then(function (raison) {
+                if (!raison) return;
+                showMsg(clotureMsgEl, "", "info");
+                withBusy(refuser, "Envoi…", function () {
+                  return api("/api/admin/users/" + encodeURIComponent(userId) + "/closure-request/decline", {
+                    method: "POST", body: { reason: raison }
+                  });
+                }).then(function (r) {
+                  clotureFlash((r && r.message) || "Demande refusée.", "success");
+                  loadCloture();
+                }).catch(function (e) { clotureFlash(errText(e), "error"); });
+              });
+          });
+          clotureEl.appendChild(el("div", { class: "actions", style: "margin-top:var(--ek-sp-3);" }, [refuser]));
+        }
+      }
+
+      /* 3. Comptes : un par un, avec ce qui bloque */
+      clotureEl.appendChild(el("div", { class: "section-title", style: "margin-top:var(--ek-sp-6);" }, [
+        el("h3", { style: "margin:0;border:0;padding:0;", text: "Comptes" })
+      ]));
+
+      var comptes = Array.isArray(dossier.comptes) ? dossier.comptes : [];
+      if (!comptes.length) {
+        clotureEl.appendChild(el("p", { class: "hint", text: "Ce client n'a aucun compte." }));
+      }
+
+      comptes.forEach(function (c) {
+        var bloc = el("div", {
+          style: "border:1px solid var(--ek-line);border-radius:var(--ek-r-2);padding:var(--ek-sp-4);margin-bottom:var(--ek-sp-4);"
+        });
+        bloc.appendChild(el("div", {
+          style: "display:flex;flex-wrap:wrap;gap:var(--ek-sp-3);align-items:center;"
+        }, [
+          el("code", { text: c.accountNumber }),
+          el("span", { class: "badge " + String(c.status).toLowerCase(), text: accountStatusLabel(c.status) }),
+          el("span", { class: "hint", style: "margin:0;", "data-aide": "non", text: money(c.balance, c.currency) })
+        ]));
+
+        if (c.status === "CLOSED") {
+          bloc.appendChild(el("p", { class: "hint", "data-aide": "non", text:
+            "Clôturé" + (c.closedAt ? " le " + formatDate(c.closedAt) : "") +
+            (c.closureReason ? " — « " + c.closureReason + " »" : "") +
+            ". Aucune écriture n'a été créée ni supprimée."
+          }));
+          clotureEl.appendChild(bloc);
+          return;
+        }
+
+        if (Array.isArray(c.blocages) && c.blocages.length) {
+          bloc.appendChild(el("ul", { class: "hint", "data-aide": "non", style: "margin:var(--ek-sp-3) 0 0;padding-left:1.2em;" },
+            c.blocages.map(ligneBlocage)));
+        }
+
+        var btn = el("button", { class: "danger", text: "Clôturer ce compte" });
+        btn.disabled = !c.cloturable;
+        btn.addEventListener("click", function () {
+          confirmDialog("Clôturer le compte " + c.accountNumber + " ?", [
+            {
+              text: "Plus aucun virement ne partira de ce compte, et plus aucun n'y arrivera. " +
+                    "Les cartes qui y sont rattachées seront désactivées.",
+              strong: true
+            },
+            "RIEN N'EST EFFACÉ : les écritures, les virements et les cartes restent en base. " +
+              "Aucune écriture comptable n'est créée ni supprimée par la clôture.",
+            "Le titulaire GARDE l'accès à son espace : c'est sa fenêtre pour éditer ses relevés " +
+              "et ses attestations. Son accès ne se ferme qu'à la clôture de la RELATION, plus bas.",
+            "Aucune route ne rouvre un compte clôturé."
+          ], { confirmLabel: "Continuer" }).then(function (yes) {
+            if (!yes) return;
+            return promptReason("Motif de la clôture du compte " + c.accountNumber,
+              "Pourquoi ce compte est-il clôturé ?").then(function (raison) {
+              if (!raison) return;
+              showMsg(clotureMsgEl, "", "info");
+              return withBusy(btn, "Clôture…", function () {
+                return api("/api/admin/accounts/" + encodeURIComponent(c.id) + "/close", {
+                  method: "POST", body: { reason: raison }
+                });
+              }).then(function (r) {
+                clotureFlash((r && r.message) || "Compte clôturé.", "success");
+                return load().then(loadCloture);
+              }).catch(function (e) { clotureFlash(errText(e), "error"); });
+            });
+          });
+        });
+        bloc.appendChild(el("div", { class: "actions", style: "margin-top:var(--ek-sp-3);" }, [btn]));
+        clotureEl.appendChild(bloc);
+      });
+
+      /* 4. Documents que la BANQUE délivre au titulaire.
+         Utile AVANT la clôture de la relation (le conseiller prépare l'envoi) et
+         surtout APRÈS : l'espace client est alors fermé, et ces deux routes sont
+         le SEUL moyen d'honorer la phrase envoyée au titulaire (« ils peuvent
+         vous être délivrés sur demande — contactez votre conseiller »). */
+      clotureEl.appendChild(el("div", { class: "section-title", style: "margin-top:var(--ek-sp-6);" }, [
+        el("h3", { style: "margin:0;border:0;padding:0;", text: "Documents à délivrer au titulaire" })
+      ]));
+      clotureEl.appendChild(el("p", { class: "hint", "data-aide": "non", text:
+        "À utiliser quand le titulaire ne peut plus accéder à son espace. Chaque édition est " +
+        "journalisée à votre nom. Le relevé couvre les 3 derniers mois ; l'export reprend " +
+        "l'intégralité du dossier, sans aucun secret ni numéro de carte."
+      }));
+
+      var actionsDocs = el("div", { class: "actions", style: "margin-top:var(--ek-sp-3);flex-wrap:wrap;" });
+      var btnExport = el("button", { type: "button", class: "secondary", text: "Export de données (JSON)" });
+      btnExport.addEventListener("click", function () {
+        telechargerDocumentBanque(
+          "/api/admin/users/" + encodeURIComponent(userId) + "/export",
+          "export-donnees.json", btnExport, "Export de données"
+        );
+      });
+      actionsDocs.appendChild(btnExport);
+
+      comptes.forEach(function (c) {
+        var b = el("button", { type: "button", class: "secondary", text: "Relevé " + c.accountNumber + " (PDF)" });
+        b.addEventListener("click", function () {
+          telechargerDocumentBanque(
+            "/api/admin/accounts/" + encodeURIComponent(c.id) + "/statement",
+            "releve.pdf", b, "Relevé du compte " + c.accountNumber
+          );
+        });
+        actionsDocs.appendChild(b);
+      });
+      clotureEl.appendChild(actionsDocs);
+
+      /* 5. Clôture de la relation — le second acte */
+      clotureEl.appendChild(el("div", { class: "section-title", style: "margin-top:var(--ek-sp-6);" }, [
+        el("h3", { style: "margin:0;border:0;padding:0;", text: "Clôture de la relation" })
+      ]));
+
+      if (clos) {
+        clotureEl.appendChild(el("p", { class: "hint", text: "Déjà clôturée." }));
+        return;
+      }
+
+      var ouverts = Array.isArray(dossier.comptesOuverts) ? dossier.comptesOuverts : [];
+      if (ouverts.length) {
+        clotureEl.appendChild(el("p", { class: "hint", "data-aide": "non", text:
+          "Clôturez d'abord " + (ouverts.length === 1 ? "le compte " : "les comptes ") + ouverts.join(", ") +
+          ". C'est cette étape qui vérifie le solde et les virements en cours, et c'est elle qui " +
+          "laisse au titulaire le temps de récupérer ses documents."
+        }));
+      } else {
+        clotureEl.appendChild(el("p", { class: "zone-note", "data-aide": "non", text:
+          "AVANT DE CONTINUER : la clôture de la relation FERME l'accès à l'espace client. " +
+          "Assurez-vous que le titulaire a édité les relevés, les avis de virement et son export " +
+          "de données personnelles dont il aura besoin. Après, ils ne s'obtiennent plus que par " +
+          "la banque — c'est exactement ce que font les deux boutons « Documents à délivrer au " +
+          "titulaire » ci-dessus, et ce que la banque lui a promis par écrit. " +
+          "L'attestation d'IBAN, elle, n'est plus délivrée dès la clôture d'un compte : ses " +
+          "coordonnées ne reçoivent plus de virement."
+        }));
+      }
+
+      var btnRelation = el("button", { class: "danger", text: "Clôturer la relation bancaire" });
+      btnRelation.disabled = !dossier.relationCloturable;
+      btnRelation.addEventListener("click", function () {
+        confirmDialog("Clôturer la relation bancaire ?", [
+          {
+            text: "Le titulaire ne pourra PLUS se connecter à son espace. Ses sessions ouvertes " +
+                  "seront fermées immédiatement, ses cartes restantes et son carnet de " +
+                  "bénéficiaires seront bloqués.",
+            strong: true
+          },
+          "RIEN N'EST EFFACÉ : la fiche, les comptes, le grand livre, les virements et les pièces " +
+            "du dossier sont conservés et restent consultables ici.",
+          "Il n'existe AUCUNE route de réouverture : la décision est définitive.",
+          "L'action est journalisée avec le motif que vous allez saisir."
+        ], { confirmLabel: "Continuer" }).then(function (yes) {
+          if (!yes) return;
+          return promptReason("Motif de la clôture de la relation",
+            "Pourquoi la relation est-elle clôturée ?").then(function (raison) {
+            if (!raison) return;
+            showMsg(clotureMsgEl, "", "info");
+            return withBusy(btnRelation, "Clôture…", function () {
+              return api("/api/admin/users/" + encodeURIComponent(userId) + "/close", {
+                method: "POST", body: { reason: raison }
+              });
+            }).then(function (r) {
+              clotureFlash((r && r.message) || "Relation clôturée.", "success");
+              return load().then(loadCloture);
+            }).catch(function (e) { clotureFlash(errText(e), "error"); });
+          });
+        });
+      });
+      clotureEl.appendChild(el("div", { class: "actions", style: "margin-top:var(--ek-sp-3);" }, [btnRelation]));
+    }
+
+    /* Chargement ISOLÉ, comme le carnet et les pièces : l'indisponibilité du
+       dossier de clôture n'emporte pas le reste de la fiche. */
+    function loadCloture() {
+      if (!userId) return Promise.resolve();
+      return api("/api/admin/users/" + encodeURIComponent(userId) + "/closure")
+        .then(renderCloture)
+        .catch(function (e) {
+          clear(clotureEl);
+          clotureEl.appendChild(el("div", {
+            class: "empty",
+            text: "Dossier de clôture indisponible : " + errText(e)
+          }));
+        });
+    }
+
+    /* ======================================================================
        CHARGEMENT
        ====================================================================== */
 
@@ -1847,7 +2246,9 @@
          arrivent par leur propre appel, et leur indisponibilité n'emporte ni
          la fiche, ni le carnet, ni l'état de sécurité. */
       .then(loadPieces)
-      .then(function () { return loadSecurity(); });
+      .then(function () { return loadSecurity(); })
+      /* Dossier de clôture : dernier appel, isolé comme les précédents. */
+      .then(loadCloture);
   })();
   </script>
   <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en

@@ -24,5 +24,18 @@ export const SECRETS_CLIENT = {
   totpSecretEncrypted: true,
   totpBackupCodesHashed: true,
   pinHash: true,
+  /**
+   * Empreinte bcrypt du code de CONNEXION à six chiffres.
+   *
+   * Elle manquait à cette liste et sortait donc par tous les `omit:
+   * SECRETS_CLIENT` — dont la LISTE de tous les clients du back-office. C'est
+   * exactement l'argument développé plus haut pour pinHash (six chiffres, 10^6
+   * candidats, cassable hors ligne), en plus grave : pinHash ne fait
+   * qu'APPROUVER une session ouverte ailleurs, loginCodeHash en OUVRE une
+   * (routes/auth.ts). Aucune route n'en a besoin en VALEUR — celles qui le
+   * lisent (adminSecurity.ts, auth.ts) le font par un `select` explicite, que
+   * l'omit ne touche pas.
+   */
+  loginCodeHash: true,
   verificationTokenHash: true,
 } as const;

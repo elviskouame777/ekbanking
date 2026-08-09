@@ -12,6 +12,15 @@ enum UserStatus {
   ACTIVE
   REJECTED
   SUSPENDED
+  /// RELATION CLÔTURÉE — état TERMINAL, et une TRANSITION D'ÉTAT, jamais une
+  /// suppression : la ligne User, ses comptes, son grand livre, ses virements et
+  /// ses pièces restent en base (un établissement conserve ses écritures).
+  /// Aucune route ne supprime un titulaire, et Account_userId_fkey est
+  /// ON DELETE RESTRICT : le SGBD refuserait de toute façon l'effacement.
+  /// Conséquence gratuite : lib/auth.ts requireClient et les deux portes de
+  /// connexion testent déjà `status !== "ACTIVE"` — rien n'est affaibli pour
+  /// fermer l'accès, seul le MESSAGE de refus a été complété.
+  CLOSED
 }
 
 enum AdminRole {
@@ -27,6 +36,14 @@ enum AccountType {
 enum AccountStatus {
   ACTIVE
   BLOCKED
+  /// COMPTE CLÔTURÉ — état TERMINAL (aucune route ne le rouvre), à effet
+  /// comptable NUL : la clôture n'écrit RIEN au grand livre, elle exige au
+  /// contraire un solde déjà à zéro. Les deux barrages à virement
+  /// (routes/transfers.ts:709 et :1086) testent `status !== "ACTIVE"` : ils
+  /// refusent donc CLOSED sans une ligne de code — ne JAMAIS les réécrire en
+  /// `=== "BLOCKED"`, ce serait rouvrir le compte clos aux virements.
+  /// Le libellé « Clôturé » existait déjà côté écran (admin-panel/client.html).
+  CLOSED
 }
 
 enum LedgerEntryType {
@@ -300,6 +317,35 @@ model User {
   /// Instant de la dernière définition ou modification du code. Sert à la fiche
   /// de sécurité du titulaire ; ne porte aucun secret.
   loginCodeUpdatedAt DateTime?
+
+  // ── CLÔTURE DE LA RELATION ───────────────────────────────────────────────
+  // Le client DEMANDE, la banque DÉCIDE : c'est la règle de tout le produit
+  // (inscription, virement, carte, bénéficiaire, pièce du dossier). Ces cinq
+  // colonnes séparent donc strictement les deux actes.
+  //
+  // TOUTES NULLABLES ET SANS DÉFAUT : la table est peuplée, et `null` dit
+  // exactement « ce titulaire n'a rien demandé / n'est pas clos ». Aucune
+  // clientèle existante n'est touchée par la migration.
+  //
+  /// Instant de la DEMANDE du titulaire. Poser cette date ne change AUCUN
+  /// état : ce n'est pas une clôture, c'est une demande d'examen. Le titulaire
+  /// peut la retirer tant que la banque n'a pas tranché (retour à null).
+  closureRequestedAt DateTime?
+  /// Motif écrit par le TITULAIRE, facultatif (280 caractères comme les motifs
+  /// administrateurs). Purement informatif pour le conseiller.
+  closureRequestNote String?
+
+  /// Instant de la DÉCISION DE CLÔTURE de la banque. Non nul ⇔ status = CLOSED.
+  /// Sert au message de refus de connexion (« clôturé le … ») et à la fiche.
+  closedAt      DateTime?
+  /// Motif écrit par la banque, OBLIGATOIRE côté route (jamais de clôture muette).
+  closureReason String?
+  /// Administrateur qui a prononcé la clôture. Colonne SIMPLE, SANS relation
+  /// Prisma vers AdminUser : déclarer la relation obligerait à ajouter un champ
+  /// inverse dans le modèle AdminUser, que d'autres chantiers modifient au même
+  /// moment. La trace faisant foi reste AuditLog (action CLOSE_USER, actorId) ;
+  /// cette colonne n'est qu'un raccourci d'affichage.
+  closedByAdminId String?
 
   accounts      Account[]
   beneficiaries Beneficiary[]
@@ -658,6 +704,19 @@ model Account {
   balance       Decimal       @default(0) @db.Decimal(18, 2)
   status        AccountStatus @default(ACTIVE)
   createdAt     DateTime      @default(now())
+
+  // ── CLÔTURE DU COMPTE ────────────────────────────────────────────────────
+  // Nullables et sans défaut : la table est peuplée. `null` = compte jamais clos.
+  // La clôture n'écrit AUCUNE écriture comptable — elle exige au contraire un
+  // solde déjà à zéro (voir routes/closure.ts pour la justification complète).
+  /// Instant de la clôture. Non nul ⇔ status = CLOSED.
+  closedAt        DateTime?
+  /// Motif écrit par la banque, OBLIGATOIRE côté route.
+  closureReason   String?
+  /// Administrateur ayant clos. Colonne simple, sans relation Prisma : même
+  /// raison que User.closedByAdminId (ne pas toucher au modèle AdminUser).
+  /// La trace faisant foi est AuditLog (action CLOSE_ACCOUNT, actorId).
+  closedByAdminId String?
 
   ledgerEntries     LedgerEntry[]
   outgoingTransfers Transfer[]    @relation("FromAccount")

@@ -9,6 +9,9 @@ import { storeUpload, deleteUploadFile, UploadError, MAX_UPLOAD_BYTES } from "..
 import { SUPPORTED_IBAN_COUNTRIES } from "../lib/iban.js";
 import { encryptSecret, decryptSecret } from "../lib/crypto.js";
 import { TELEGRAM_EVENEMENTS, estEvenementConnu, testerTelegram } from "../lib/telegram.js";
+import { situerMedia, mediaExiste } from "../lib/logoFichier.js";
+import { diagnosticLogoEmail } from "../lib/mailer.js";
+import { diagnosticLogoPdf } from "../lib/pdf.js";
 
 /**
  * Ligne de configuration débarrassée de ses SECRETS.
@@ -128,6 +131,158 @@ const settingsSchema = z.object({
   logoDisplayMode: z.enum(["logo_seul", "logo_et_nom"]).optional(),
 });
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   DIAGNOSTIC DES VISUELS — DIRE QUE LE REPLI EST EN TRAIN DE JOUER
+
+   Un logo se configure en écrivant une URL dans une colonne de texte. Rien, ni
+   à l'enregistrement ni à l'usage, ne vérifiait que le fichier existe. Quand il
+   manque, les e-mails et les documents PDF retombent — correctement — sur leur
+   repli TEXTE : le courrier part, le relevé s'imprime, le nom de la banque est
+   écrit à la place de l'image. Personne ne le dit à l'administrateur, qui voit
+   une URL renseignée, un interrupteur « logo sur les PDF » allumé, et en conclut
+   que ses documents portent un logo.
+
+   Ce diagnostic répond à cette question-là, et à elle seule. Il ne change AUCUN
+   repli — ils sont bons et restent intacts — il les rend visibles.
+
+   Précédent de rédaction déjà dans ce fichier : `jetonIllisible`, plus bas,
+   écrit exactement pour ce motif — « sinon l'admin croit la fonction branchée
+   alors que rien ne partira jamais ».
+
+   Calculé à la lecture, jamais stocké : aucune colonne, aucune migration. Le
+   coût est de trois `fs.access` par ouverture de l'écran.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+type EtatVisuel = "AUCUN" | "OK" | "FICHIER_ABSENT" | "HORS_MEDIATHEQUE";
+
+interface VisuelDiagnostique {
+  champ: "logoUrl" | "cardLogoUrl" | "faviconUrl";
+  libelle: string;
+  url: string | null;
+  etat: EtatVisuel;
+  /** Phrase prête à afficher, ou null quand tout va bien. */
+  message: string | null;
+}
+
+const VISUELS: ReadonlyArray<{
+  champ: VisuelDiagnostique["champ"];
+  libelle: string;
+  /** Où ce visuel apparaît — cité tel quel dans le message. */
+  emplois: string;
+}> = [
+  {
+    champ: "logoUrl",
+    libelle: "Logo du site",
+    emplois: "l'en-tête des pages, le bandeau des e-mails et les documents PDF",
+  },
+  {
+    champ: "cardLogoUrl",
+    libelle: "Logo imprimé sur les cartes bancaires",
+    emplois: "le visuel des cartes dans l'espace client",
+  },
+  { champ: "faviconUrl", libelle: "Favicon", emplois: "l'onglet du navigateur" },
+];
+
+async function diagnostiquerVisuel(
+  definition: (typeof VISUELS)[number],
+  url: string | null
+): Promise<VisuelDiagnostique> {
+  const brut = (url ?? "").trim();
+  const socle = { champ: definition.champ, libelle: definition.libelle, url: brut || null };
+  if (!brut) return { ...socle, etat: "AUCUN", message: null };
+
+  const place = situerMedia(brut);
+  if (!place) {
+    /* URL externe ou chemin inattendu : ce n'est pas « manquant », c'est
+       « hors de portée ». Le site peut l'afficher ; les e-mails et les PDF, non,
+       et c'est délibéré (une image hébergée ailleurs révélerait à ce tiers
+       l'adresse IP et l'heure d'ouverture de chaque client de la banque). */
+    return {
+      ...socle,
+      etat: "HORS_MEDIATHEQUE",
+      message:
+        `${definition.libelle} : l'adresse « ${brut} » ne désigne pas un fichier de la médiathèque. ` +
+        `Les e-mails et les documents PDF ne l'utiliseront pas — ils écriront le nom de la banque à la place.`,
+    };
+  }
+  if (!(await mediaExiste(place.fichier))) {
+    return {
+      ...socle,
+      etat: "FICHIER_ABSENT",
+      message:
+        `${definition.libelle} : le fichier « ${brut} » est enregistré, mais il est ABSENT du serveur. ` +
+        `Aucune image n'apparaît donc dans ${definition.emplois}. ` +
+        `Choisissez une image de la médiathèque ci-dessous, ou téléversez-en une.`,
+    };
+  }
+  return { ...socle, etat: "OK", message: null };
+}
+
+/**
+ * État réel des trois visuels + ce qui part vraiment dans les courriers et les
+ * documents. Les phrases sont composées ICI, au serveur : l'écran les affiche
+ * telles quelles, et un exploitant qui lit l'API voit le même diagnostic.
+ */
+async function diagnosticVisuels(setting: {
+  logoUrl: string | null;
+  cardLogoUrl: string | null;
+  faviconUrl: string | null;
+  pdfLogoEnabled: boolean;
+}) {
+  const visuels = await Promise.all(
+    VISUELS.map((d) => diagnostiquerVisuel(d, setting[d.champ]))
+  );
+  const enDefaut = visuels.filter((v) => v.etat === "FICHIER_ABSENT" || v.etat === "HORS_MEDIATHEQUE");
+
+  const [email, pdf] = await Promise.all([
+    diagnosticLogoEmail(setting.logoUrl),
+    diagnosticLogoPdf(setting.logoUrl, setting.pdfLogoEnabled),
+  ]);
+
+  /* Le bloc « Affichage du logo » a son propre message : l'interrupteur peut
+     être allumé alors qu'aucun logo n'est imprimable, et c'est précisément le
+     cas qui trompe. */
+  let messageDocuments: string | null = null;
+  if (email.configure && !pdf.fichierUtilisable) {
+    messageDocuments =
+      pdf.motif === "SVG"
+        ? "Le logo enregistré est au format SVG : les documents PDF ne savent pas le dessiner et les " +
+          "e-mails le suppriment. Les deux retombent sur le rendu TEXTE — le nom de la banque écrit en " +
+          "toutes lettres. Rien n'est bloqué, mais l'interrupteur ci-dessous ne changera rien tant que " +
+          "le logo n'est pas remplacé par un PNG ou un JPEG."
+        : "Le logo enregistré n'est pas utilisable (fichier absent ou hors médiathèque) : les e-mails et " +
+          "les documents PDF partent avec le NOM de la banque écrit en toutes lettres, sans image. Ce " +
+          "repli est voulu et rien n'est bloqué — mais l'interrupteur ci-dessous ne changera rien tant " +
+          "que le fichier manquera.";
+  }
+
+  /* Précision SECONDAIRE, pas une alerte : le fichier est bon, c'est l'adresse
+     publique qui manque. C'est le cas NORMAL en développement, et c'est
+     exactement ce qui faisait croire à un administrateur ayant corrigé
+     PUBLIC_BASE_URL qu'il avait réglé un logo manquant. */
+  const detailDocuments =
+    email.configure && email.fichierUtilisable && !email.racinePublique
+      ? "Les documents PDF impriment bien ce logo. Les e-mails, eux, partent sans image tant que " +
+        "PUBLIC_BASE_URL n'est pas une adresse https publique : une adresse locale afficherait une " +
+        "image cassée dans les boîtes de réception."
+      : null;
+
+  return {
+    visuels,
+    fichiersManquants: enDefaut.length,
+    /** Alerte posée au-dessus des trois champs d'image. */
+    message: enDefaut.length ? enDefaut.map((v) => v.message).join(" ") : null,
+    documents: {
+      pdfLogoEnabled: setting.pdfLogoEnabled,
+      logoDansLesPdf: pdf.logoDansLesPdf,
+      logoDansLesEmails: email.logoDansLesEmails,
+      racinePubliqueEmail: email.racinePublique,
+      message: messageDocuments,
+      detail: detailDocuments,
+    },
+  };
+}
+
 const slideSchema = z.object({
   imageUrl: nullableText(300),
   eyebrow: nullableText(60),
@@ -152,7 +307,13 @@ export async function adminSiteRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAdmin);
 
   // ── Réglages généraux ──────────────────────────────────
-  app.get("/api/admin/site/settings", async () => sansSecrets(await getSiteSetting()));
+  /* Le diagnostic des visuels voyage AVEC les réglages : c'est la réponse déjà
+     lue au chargement de l'écran « Site web ». Un appel séparé finirait par ne
+     plus être fait, et l'écran retomberait dans le silence d'origine. */
+  app.get("/api/admin/site/settings", async () => {
+    const setting = await getSiteSetting();
+    return { ...sansSecrets(setting), diagnosticVisuels: await diagnosticVisuels(setting) };
+  });
 
   /** Référentiel pour les listes déroulantes de l'admin (devises + pays d'IBAN). */
   app.get("/api/admin/site/currencies", async () => ({
@@ -184,6 +345,12 @@ export async function adminSiteRoutes(app: FastifyInstance) {
 
     return {
       ...sansSecrets(updated),
+      /* Recalculé sur la ligne QUI VIENT D'ÊTRE ÉCRITE : c'est le moment où un
+         logoUrl inexistant est accepté, et donc le moment de le dire — sans
+         attendre un rechargement de l'écran. L'enregistrement n'est pas refusé
+         pour autant : le fichier peut être téléversé juste après, et un refus
+         empêcherait de corriger une adresse en deux temps. */
+      diagnosticVisuels: await diagnosticVisuels(updated),
       ...(prefixeChange
         ? {
             message:

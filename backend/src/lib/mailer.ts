@@ -1,11 +1,10 @@
-import path from "node:path";
 import fs from "node:fs/promises";
 import nodemailer, { type Transporter } from "nodemailer";
 import { env } from "./env.js";
 import { prisma } from "./prisma.js";
 import { decryptSecret } from "./crypto.js";
 import { SINGLETON_ID } from "./siteConfig.js";
-import { UPLOADS_DIR, SHARED_DIR } from "./storage.js";
+import { situerMedia, signalerVisuelIntrouvable } from "./logoFichier.js";
 
 /**
  * ENVOI D'E-MAILS — best effort, jamais bloquant.
@@ -765,29 +764,94 @@ function racineImagePublique(): string | null {
 }
 
 /**
- * Résout l'URL enregistrée en administration vers un fichier du disque.
- *
- * Même liste blanche que lib/pdf.ts : seuls /uploads/ et /shared/img/ sont
- * acceptés, et le nom doit être un nom de fichier simple (toute traversée « ../ »
- * ou tout sous-dossier est refusé). Conséquence VOULUE : une URL absolue vers un
- * tiers (« https://exemple.net/logo.png ») est refusée — elle ferait fuiter à ce
- * tiers l'adresse IP et l'heure d'ouverture de chaque client de la banque.
+ * Motif pour lequel le logo n'est pas parti en image. « OK » mis à part, chacun
+ * de ces motifs signifie que le bandeau TEXTE a joué — ce qui est le bon
+ * comportement, mais que personne ne voyait.
  */
-function situerLogo(url: string): { fichier: string; chemin: string } | null {
-  const table: ReadonlyArray<readonly [string, string]> = [
-    ["/uploads/", UPLOADS_DIR],
-    ["/shared/img/", path.join(SHARED_DIR, "img")],
-  ];
-  for (const [prefixe, racine] of table) {
-    if (!url.startsWith(prefixe)) continue;
-    const reste = url.slice(prefixe.length);
-    const nom = path.basename(reste);
-    if (nom !== reste || nom === "" || nom === "." || nom === "..") return null;
-    if (!EXTENSIONS_LOGO_EMAIL.has(path.extname(nom).toLowerCase())) return null;
-    // Le nom est encodé pour l'URL, jamais pour le disque.
-    return { fichier: path.join(racine, nom), chemin: `${prefixe}${encodeURIComponent(nom)}` };
+type MotifLogoEmail =
+  /** Aucun logo n'est configuré : cas normal, rien à signaler. */
+  | "AUCUN"
+  /** URL hors des dossiers autorisés (adresse externe, sous-dossier, traversée). */
+  | "HORS_DOSSIERS"
+  /** Format non retenu pour l'e-mail (SVG, WebP…). */
+  | "FORMAT"
+  /** Le fichier n'est pas sur le disque, ou son en-tête est illisible. */
+  | "FICHIER_ILLISIBLE"
+  | "OK";
+
+/**
+ * Côté DISQUE du logo d'e-mail : le fichier, son format, ses dimensions réelles.
+ *
+ * Volontairement SÉPARÉ de la question de la racine publique (règle 2), pour une
+ * raison qui a coûté cher : en développement, la racine n'est pas publique et la
+ * résolution s'arrêtait AVANT tout accès au disque. Un fichier manquant y était
+ * donc doublement invisible — et le seul avertissement émis parlait de
+ * PUBLIC_BASE_URL, si bien qu'un administrateur qui corrigeait cette variable
+ * croyait avoir réglé le problème. L'écran d'administration doit pouvoir poser
+ * les deux questions séparément : c'est ce que permet cette découpe.
+ */
+async function fichierLogoEmail(
+  logoUrl: string
+): Promise<{ chemin: string; width: number; height: number; motif: MotifLogoEmail }> {
+  const vide = { chemin: "", width: 0, height: 0 };
+  const place = situerMedia(logoUrl);
+  if (!place) return { ...vide, motif: "HORS_DOSSIERS" };
+  if (!EXTENSIONS_LOGO_EMAIL.has(place.extension)) return { ...vide, motif: "FORMAT" };
+
+  const entete = await lireEntete(place.fichier);
+  const taille = entete ? dimensionsImage(entete) : null;
+  if (!taille || taille.w <= 0 || taille.h <= 0) return { ...vide, motif: "FICHIER_ILLISIBLE" };
+
+  // Réduction proportionnelle, jamais d'agrandissement (un logo agrandi est flou).
+  const facteur = Math.min(1, LOGO_HAUTEUR_MAX / taille.h, LOGO_LARGEUR_MAX / taille.w);
+  return {
+    chemin: place.chemin,
+    width: Math.max(1, Math.round(taille.w * facteur)),
+    height: Math.max(1, Math.round(taille.h * facteur)),
+    motif: "OK",
+  };
+}
+
+/**
+ * Le logo configuré partira-t-il RÉELLEMENT dans les e-mails ?
+ *
+ * Écrit pour l'écran d'administration (routes/adminSite.ts). Il appelle la MÊME
+ * résolution que les envois — jamais une copie, sinon les deux finiraient par
+ * répondre deux choses différentes et l'écran mentirait — mais il court-circuite
+ * le cache : un administrateur qui vient de corriger son logo doit voir le
+ * résultat tout de suite, pas dans une minute.
+ */
+export async function diagnosticLogoEmail(logoUrl: string | null | undefined): Promise<{
+  /** Un logo est renseigné en administration. */
+  configure: boolean;
+  /** Le fichier a été trouvé et lu, dimensions comprises. */
+  fichierUtilisable: boolean;
+  /** PUBLIC_BASE_URL est une adresse https publique (sans quoi aucune image ne part). */
+  racinePublique: boolean;
+  /** Le logo part-il, pour de bon, dans le bandeau des courriers ? */
+  logoDansLesEmails: boolean;
+  motif: MotifLogoEmail;
+}> {
+  const brut = (logoUrl ?? "").trim();
+  const racinePublique = racineImagePublique() !== null;
+  if (!brut) {
+    return {
+      configure: false,
+      fichierUtilisable: false,
+      racinePublique,
+      logoDansLesEmails: false,
+      motif: "AUCUN",
+    };
   }
-  return null;
+  const resolu = await fichierLogoEmail(brut);
+  const fichierUtilisable = resolu.motif === "OK";
+  return {
+    configure: true,
+    fichierUtilisable,
+    racinePublique,
+    logoDansLesEmails: fichierUtilisable && racinePublique,
+    motif: resolu.motif,
+  };
 }
 
 /**
@@ -877,20 +941,24 @@ async function logoPourEmail(brut: string | null | undefined): Promise<LogoEmail
   const maintenant = Date.now();
   if (cacheLogo && cacheLogo.cle === cle && cacheLogo.expire > maintenant) return cacheLogo.valeur;
 
-  let valeur: LogoEmail | null = null;
-  const place = situerLogo(logoUrl);
-  if (place) {
-    const entete = await lireEntete(place.fichier);
-    const taille = entete ? dimensionsImage(entete) : null;
-    if (taille && taille.w > 0 && taille.h > 0) {
-      // Réduction proportionnelle, jamais d'agrandissement (un logo agrandi est flou).
-      const facteur = Math.min(1, LOGO_HAUTEUR_MAX / taille.h, LOGO_LARGEUR_MAX / taille.w);
-      valeur = {
-        src: `${base}${place.chemin}`,
-        width: Math.max(1, Math.round(taille.w * facteur)),
-        height: Math.max(1, Math.round(taille.h * facteur)),
-      };
-    }
+  const resolu = await fichierLogoEmail(logoUrl);
+  const valeur: LogoEmail | null =
+    resolu.motif === "OK"
+      ? { src: `${base}${resolu.chemin}`, width: resolu.width, height: resolu.height }
+      : null;
+
+  /* Le repli ne change pas — il est bon. Ce qui change, c'est qu'il ne joue plus
+     en silence : un logo configuré mais introuvable laisse désormais une trace. */
+  if (resolu.motif !== "OK") {
+    signalerVisuelIntrouvable(
+      "email",
+      logoUrl,
+      resolu.motif === "HORS_DOSSIERS"
+        ? "adresse hors des dossiers /uploads/ et /shared/img/"
+        : resolu.motif === "FORMAT"
+          ? "format non retenu pour l'e-mail (PNG, JPEG ou GIF attendu)"
+          : "fichier absent du disque ou en-tête illisible"
+    );
   }
 
   cacheLogo = { cle, valeur, expire: maintenant + TTL_LOGO_MS };

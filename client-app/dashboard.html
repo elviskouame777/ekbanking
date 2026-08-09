@@ -441,13 +441,22 @@
       btnReleve.setAttribute("data-icon", "download");
       btnReleve.appendChild(document.createTextNode("Relevé de compte (PDF)"));
 
-      const btnIban = el("button", "btn secondary");
-      btnIban.type = "button";
-      btnIban.setAttribute("data-icon", "download");
-      btnIban.appendChild(document.createTextNode("Attestation d'IBAN (PDF)"));
+      /* PAS D'ATTESTATION D'IBAN SUR UN COMPTE CLÔTURÉ.
+         Le relevé regarde le passé et reste éditable sans limite de durée ;
+         l'attestation regarde l'avenir — c'est le papier qu'on remet à un tiers
+         POUR ÊTRE PAYÉ — et plus aucun virement n'arrive sur ce compte. Le
+         serveur répond 409 (routes/documents.ts) : le bouton ne peut plus
+         aboutir, on l'enlève au lieu d'exposer le client à un refus. */
+      const compteClos = a.status === "CLOSED";
+      const btnIban = compteClos ? null : el("button", "btn secondary");
+      if (btnIban) {
+        btnIban.type = "button";
+        btnIban.setAttribute("data-icon", "download");
+        btnIban.appendChild(document.createTextNode("Attestation d'IBAN (PDF)"));
+      }
 
       actions.appendChild(btnReleve);
-      actions.appendChild(btnIban);
+      if (btnIban) actions.appendChild(btnIban);
       panel.appendChild(actions);
 
       const status = el("div", "msg doc-msg");
@@ -456,12 +465,16 @@
       status.style.display = "none";
       panel.appendChild(status);
 
-      if (!a.iban) {
+      if (compteClos) {
+        panel.appendChild(el("p", "hint doc-hint",
+          "Compte clôturé : son relevé reste éditable, sans limite de durée. L'attestation d'IBAN, " +
+          "elle, n'est plus délivrée — ces coordonnées ne peuvent plus recevoir de paiement."));
+      } else if (!a.iban) {
         panel.appendChild(el("p", "hint doc-hint",
           "L'attestation d'IBAN ne pourra être éditée qu'une fois l'IBAN attribué par votre conseiller."));
       }
 
-      const boutons = [btnReleve, btnIban];
+      const boutons = btnIban ? [btnReleve, btnIban] : [btnReleve];
 
       btnReleve.addEventListener("click", () => {
         const periode = periodeChoisie(select.value, fromInput, toInput);
@@ -474,10 +487,12 @@
         telechargerPdf(url, `releve-${a.accountNumber}.pdf`, status, boutons, "Relevé de compte téléchargé.");
       });
 
-      btnIban.addEventListener("click", () => {
-        const url = `/api/client/accounts/${encodeURIComponent(a.id)}/iban-certificate`;
-        telechargerPdf(url, `attestation-iban-${a.accountNumber}.pdf`, status, boutons, "Attestation d'IBAN téléchargée.");
-      });
+      if (btnIban) {
+        btnIban.addEventListener("click", () => {
+          const url = `/api/client/accounts/${encodeURIComponent(a.id)}/iban-certificate`;
+          telechargerPdf(url, `attestation-iban-${a.accountNumber}.pdf`, status, boutons, "Attestation d'IBAN téléchargée.");
+        });
+      }
 
       return panel;
     }
@@ -498,6 +513,10 @@
       head.appendChild(dot);
       head.appendChild(el("span", null, typeLabel(a.type)));
       if (a.status === "BLOCKED") head.appendChild(el("span", "badge blocked", "Bloqué"));
+      /* Un compte CLÔTURÉ doit se voir ici : c'est l'écran que le titulaire
+         ouvre en premier. Sans ce badge, un compte clos ressemblait à un compte
+         normal dont les virements échouent sans explication. */
+      if (a.status === "CLOSED") head.appendChild(el("span", "badge closed", "Clôturé"));
       box.appendChild(head);
 
       // --- IBAN, juste sous le numéro de compte -----------------------

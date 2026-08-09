@@ -81,6 +81,24 @@ type Comptage = "echecs" | "tout";
 interface Regle {
   /** Nom court, uniquement pour les journaux et pour préfixer les clés. */
   nom: string;
+  /**
+   * MÉTHODE VISÉE — et, pour une règle GET, la méthode HEAD avec elle.
+   *
+   * Fastify v5 auto-déclare une route HEAD pour chaque GET (`exposeHeadRoutes`,
+   * activé par défaut). Tant que la reconnaissance était un `r.methode ===
+   * request.method` strict, une requête HEAD ne rencontrait AUCUN compteur : le
+   * plafond d'une règle GET tombait entièrement pour qui remplaçait trois
+   * lettres dans sa requête. Le corps ne partait pas (HEAD n'en transmet
+   * jamais), donc pas d'exfiltration — mais tout ce que le plafond borne se
+   * produisait quand même : composition complète du dossier en mémoire, une
+   * ligne d'audit et une notification par appel, et un `Content-Length` lisible
+   * qui trahissait la taille du dossier.
+   *
+   * L'équivalence est traitée UNE FOIS, dans `regleDe()` ci-dessous, plutôt que
+   * règle par règle : toute règle GET future en hérite sans que personne ait à
+   * y penser. C'est le point qui manquait — la seule règle GET du tableau était
+   * aussi la plus sensible.
+   */
   methode: string;
   /**
    * MOTIF de la route tel que Fastify l'enregistre — pas l'URL reçue (voir le
@@ -511,6 +529,61 @@ const REGLES: Regle[] = [
     comptage: "tout",
     facteurIp: 1,
   },
+  {
+    /**
+     * EXPORT DES DONNÉES PERSONNELLES (portabilité RGPD, art. 20).
+     *
+     * C'est la réponse la plus dense du produit : état civil, numéro de pièce
+     * d'identité, comptes, IBAN, tout le grand livre, toute la correspondance
+     * avec la banque, en un seul fichier. Rien à y deviner — le demandeur est
+     * déjà authentifié — mais deux choses sont à borner : le COÛT (chaque appel
+     * lit et sérialise l'intégralité d'un dossier en mémoire) et
+     * l'EXFILTRATION (un jeton volé y trouve, en une requête, ce qu'il faudrait
+     * autrement des dizaines d'appels à rassembler).
+     *
+     * `comptage: "tout"` et NON « echecs », et c'est le point qui décide de la
+     * valeur de cette règle. Une règle « echecs » remet le seau à zéro sur
+     * toute réponse < 400 : or ici c'est précisément le SUCCÈS qui coûte et qui
+     * exfiltre. Elle laisserait donc un jeton volé exporter sans fin — le
+     * contraire exact de ce qu'on cherche. Même raisonnement que
+     * « clavier-connexion » et « code-connexion » plus haut.
+     *
+     * `portee: "utilisateur"` : la clé est le porteur du jeton, donc déjà
+     * indépendante de l'adresse IP — `cleParCompte` n'aurait rien à ajouter
+     * (il ne joue que sur les règles anonymes), et compter par IP ferait
+     * partager un compteur à tous les clients d'un même opérateur mobile.
+     *
+     * `max: 3` sur UNE HEURE. Ce qu'on achète : un titulaire légitime exporte
+     * ses données une fois, éventuellement deux s'il s'est trompé de dossier de
+     * téléchargement — trois par heure ne le gêne jamais. Un jeton volé, lui,
+     * ne peut plus faire de cette route un robinet. ⚠️ Qui relèverait ce seuil
+     * doit savoir qu'il achète, à chaque unité, une copie complète du dossier
+     * d'un client. La trace, elle, reste le second pilier : chaque export
+     * dépose une ligne CLIENT_DATA_EXPORTED au journal ET une notification chez
+     * le titulaire (routes/clientExport.ts), donc un abus se voit.
+     */
+    nom: "export-donnees",
+    methode: "GET",
+    chemin: /^\/api\/client\/export\/?$/,
+    max: 3,
+    fenetreMs: UNE_HEURE,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
+    /**
+     * 404 RENDU AU SEAU, en plus du 400 par défaut.
+     *
+     * Cette règle couvre désormais HEAD autant que GET (voir `methode`), et la
+     * route cliente refuse HEAD par `exposeHeadRoute: false` : une requête HEAD
+     * ressort donc en 404 SANS avoir rien composé, rien journalisé, rien
+     * notifié. La compter consommerait un des trois exports auxquels le
+     * titulaire a droit dans l'heure — un inconnu, ou un jeton volé, pourrait
+     * ainsi lui fermer l'exercice de son droit sans rien obtenir. Un 404 ne
+     * coûte rien au serveur : il est rendu.
+     * Le 429 n'a pas à figurer ici : le plugin ne se compte jamais lui-même.
+     */
+    statutsRendus: [400, 404],
+  },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -614,6 +687,22 @@ function identifiantDuCorps(request: FastifyRequest): string | null {
   const canonique = brut.trim().toLowerCase();
   // Borné : un « email » de 4 Ko ne doit pas devenir une clé de 4 Ko en mémoire.
   return canonique.length > 0 && canonique.length <= 254 ? `mail:${canonique}` : null;
+}
+
+/**
+ * Règle applicable à cette requête, HEAD compris.
+ *
+ * Une requête HEAD est traitée comme le GET dont Fastify l'a dérivée : même
+ * règle, même seau, même plafond. Sans cela, HEAD contournait intégralement le
+ * plafond de l'export (mesuré : GET → 429 pendant que HEAD → 200, avec une
+ * ligne d'audit et une notification produites à chaque appel).
+ */
+function regleDe(methodeRequete: string, chemin: string): Regle | undefined {
+  return REGLES.find(
+    (r) =>
+      (r.methode === methodeRequete || (r.methode === "GET" && methodeRequete === "HEAD")) &&
+      r.chemin.test(chemin)
+  );
 }
 
 interface CleComptee {
@@ -731,7 +820,7 @@ export async function authRateLimitPlugin(app: FastifyInstance) {
     // Sonde de disponibilité de l'hébergeur : jamais limitée, à aucun titre.
     if (chemin === "/health") return;
 
-    const regle = REGLES.find((r) => r.methode === request.method && r.chemin.test(chemin));
+    const regle = regleDe(request.method, chemin);
     if (!regle) return;
 
     const now = maintenant();

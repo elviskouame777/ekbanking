@@ -223,6 +223,19 @@
     text-align: center;
   }
   .backup-warn { font-weight: 600; }
+
+  /* ---------- Export des données (portabilité RGPD) ---------- */
+  .export-what { margin: var(--ek-sp-3) 0 var(--ek-sp-4); }
+  .export-lead {
+    margin: var(--ek-sp-3) 0 var(--ek-sp-1);
+    font-size: var(--ek-fs-xs);
+    font-weight: 500;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    color: var(--ek-gray);
+  }
+  .export-list { margin: 0; padding-left: 1.2em; }
+  .export-list li { margin: 2px 0; }
 </style>
 </head>
 <body>
@@ -476,6 +489,66 @@
             </div>
           </div>
         </div>
+
+        <!-- ============ Portabilité : export des données ============
+             La réponse à l'action (#export-msg) porte role="status" : elle
+             n'est JAMAIS repliée derrière le bouton d'aide « ? ». Les textes
+             explicatifs, eux, le sont — ce sont des explications, pas des
+             retours d'exécution. -->
+        <div class="card">
+          <div class="section-title"><h2>Mes données personnelles</h2></div>
+          <div id="export-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+          <p class="hint">
+            Vous pouvez obtenir à tout moment une copie de vos données dans un
+            fichier JSON, un format ouvert que vous pouvez conserver, relire ou
+            transmettre à un autre établissement. C'est le droit à la
+            portabilité prévu par l'article 20 du RGPD.
+          </p>
+
+          <div class="export-what">
+            <p class="export-lead">Le fichier contient :</p>
+            <ul class="hint export-list">
+              <li>votre état civil, votre adresse et votre dossier d'ouverture ;</li>
+              <li>vos comptes et l'intégralité de leurs écritures ;</li>
+              <li>vos virements, vos cartes (quatre derniers chiffres) et votre carnet de bénéficiaires ;</li>
+              <li>vos notifications, votre messagerie et vos événements de sécurité ;</li>
+              <li>la fiche de chaque pièce de votre dossier.</li>
+            </ul>
+            <p class="export-lead">Le fichier ne contient pas :</p>
+            <ul class="hint export-list">
+              <li>vos mots de passe, codes et clés de sécurité — ce sont des secrets, et un fichier se perd ;</li>
+              <li>le numéro complet ni le cryptogramme de vos cartes ;</li>
+              <li>les coordonnées bancaires complètes de vos bénéficiaires : elles appartiennent à ces personnes, pas à vous. Leur nom, lui, y figure ;</li>
+              <li>le contenu des pièces de votre dossier : elles se téléchargent une par une depuis votre espace.</li>
+            </ul>
+            <p class="hint">
+              Chaque téléchargement est enregistré et vous est notifié : si un
+              export apparaît sans que vous l'ayez demandé, changez votre mot de
+              passe puis contactez votre conseiller. Trois exports par heure au
+              maximum.
+            </p>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="btn" id="export-btn" data-icon="download">
+              Télécharger mes données (JSON)
+            </button>
+          </div>
+        </div>
+
+        <!-- ============ Clôture ============
+             Le titulaire DEMANDE, la banque DÉCIDE : aucun bouton de cette
+             carte ne ferme quoi que ce soit. La réponse à l'action
+             (#cloture-msg) porte role="status" et n'est donc jamais repliée
+             derrière le bouton d'aide « ? » (voir shared/aide.js). -->
+        <div class="card">
+          <div class="section-title"><h2>Clôture de mes comptes</h2></div>
+          <div id="cloture-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+          <div id="cloture-etat">
+            <p class="empty">Chargement…</p>
+          </div>
+        </div>
       </div>
 
     </div>
@@ -715,7 +788,11 @@
             `releve-${a.accountNumber || "compte"}.pdf`
           )
         );
-        if (a.iban) {
+        /* Compte clôturé : pas d'attestation d'IBAN. Elle est faite pour être
+           REMISE À UN TIERS afin d'être payé, et plus aucun virement n'arrive
+           sur ce compte — le serveur répond 409 (routes/documents.ts). Le
+           relevé, lui, reste éditable : c'est un document d'historique. */
+        if (a.iban && a.status !== "CLOSED") {
           actions.appendChild(
             docButton(
               "Attestation d'IBAN (PDF)",
@@ -1126,8 +1203,206 @@
       }
     });
 
+    // ---------------------------------------------------------------
+    // Export des données personnelles (portabilité RGPD)
+    //
+    // Le fichier ne transite JAMAIS par une URL devinable : il est demandé
+    // par fetch() avec le jeton en en-tête, reçu en mémoire, puis remis au
+    // navigateur par un objet blob. Le NOM du fichier vient du serveur
+    // (Content-Disposition), et n'est retenu que s'il ne contient rien
+    // d'autre que des lettres, chiffres, point, tiret ou souligné —
+    // filenameFromHeaders() est la même garde que pour les PDF.
+    // ---------------------------------------------------------------
+    const exportMsg = document.getElementById("export-msg");
+    document.getElementById("export-btn").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const libelle = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Préparation…";
+      showMsg(exportMsg, "Préparation de votre fichier…", "info");
+      try {
+        const res = await fetch("/api/client/export", {
+          headers: { Authorization: `Bearer ${getToken()}` },
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(
+            (data && typeof data.error === "string" && data.error) ||
+            `Export indisponible (erreur ${res.status}).`
+          );
+        }
+        const blob = await res.blob();
+        const href = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = href;
+        a.download = filenameFromHeaders(res) || "export-donnees.json";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 20000);
+        showMsg(
+          exportMsg,
+          "Fichier téléchargé : consultez vos téléchargements. Conservez-le en lieu sûr — il contient vos informations personnelles.",
+          "success"
+        );
+        // L'export dépose une notification de sécurité : la pastille suit.
+        refreshNotificationBadge();
+      } catch (err) {
+        showMsg(exportMsg, err && err.message ? err.message : "Export indisponible.", "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = libelle;
+      }
+    });
+    applyIcons(document.getElementById("export-btn").parentNode);
+
+    /* ===================================================================
+       CLÔTURE — je DEMANDE, la banque DÉCIDE
+
+       Aucun appel de ce bloc ne ferme un compte : la seule écriture possible
+       est la pose (ou le retrait) d'une DEMANDE. Ce qui BLOQUE une clôture —
+       un solde à virer, un virement en cours — n'est pas recalculé ici : il
+       vient de GET /api/client/closure, c'est-à-dire du même code que celui
+       qui décidera côté banque. Deux calculs auraient fini par dire deux
+       choses différentes au client et au conseiller.
+       =================================================================== */
+    const clotureMsg = document.getElementById("cloture-msg");
+    const clotureEtat = document.getElementById("cloture-etat");
+
+    function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+    function renderCloture(etat) {
+      clear(clotureEtat);
+
+      /* 1. Ce qu'est une clôture — dit avant de proposer le bouton. */
+      const intro = el("p", "hint",
+        "Vous pouvez demander à la banque de clôturer vos comptes. Votre demande est " +
+        "examinée par un conseiller : rien n'est fermé tant qu'il n'a pas décidé. " +
+        "Une clôture n'efface rien — vos relevés et vos opérations restent conservés."
+      );
+      clotureEtat.appendChild(intro);
+
+      /* 2. Ce qui empêche aujourd'hui : la vérité du serveur, pas une devinette. */
+      const blocages = Array.isArray(etat.blocages) ? etat.blocages : [];
+      if (blocages.length) {
+        const bloc = el("div", "notice");
+        const corps = el("div");
+        corps.appendChild(el("p", null, "Avant toute clôture, il reste à régler :"));
+        const ul = el("ul", "hint");
+        ul.setAttribute("data-aide", "non");
+        blocages.forEach((b) => ul.appendChild(el("li", null, b && b.message ? b.message : String(b))));
+        corps.appendChild(ul);
+        bloc.appendChild(corps);
+        clotureEtat.appendChild(bloc);
+      }
+
+      /* 3. L'état des comptes, clôturés compris. */
+      const comptes = Array.isArray(etat.comptes) ? etat.comptes : [];
+      comptes.forEach((c) => {
+        const ligne = el("div", "info-row");
+        ligne.appendChild(el("span", "info-key", c.accountNumber));
+        ligne.appendChild(el("span", "info-val",
+          statusLabel(c.status) +
+          (c.status === "CLOSED" && c.closedAt ? " le " + formatDay(c.closedAt) : "")
+        ));
+        clotureEtat.appendChild(ligne);
+      });
+
+      /* 4. La demande. */
+      const actions = el("div", "actions");
+
+      if (etat.demandeeLe) {
+        /* data-aide="non" : c'est l'état vivant de SA demande, pas une
+           explication. Le replier derrière un « ? » cacherait la seule phrase
+           qui lui dit où en est son dossier (voir shared/aide.js). */
+        const enCours = el("p", "hint",
+          "Demande de clôture transmise le " + formatDay(etat.demandeeLe) +
+          ". Elle est en cours d'examen : vos comptes, vos cartes et votre accès sont inchangés."
+        );
+        enCours.setAttribute("data-aide", "non");
+        clotureEtat.appendChild(enCours);
+        const retirer = document.createElement("button");
+        retirer.type = "button";
+        retirer.className = "btn secondary";
+        retirer.textContent = "Retirer ma demande";
+        retirer.addEventListener("click", async () => {
+          const libelle = retirer.textContent;
+          retirer.disabled = true;
+          retirer.textContent = "Envoi…";
+          try {
+            const r = await api("/api/client/closure/request", { method: "DELETE" });
+            showMsg(clotureMsg, r.message || "Demande retirée.", "success");
+            await chargerCloture();
+          } catch (e) {
+            showMsg(clotureMsg, e.message || "Retrait impossible.", "error");
+            retirer.disabled = false;
+            retirer.textContent = libelle;
+          }
+        });
+        actions.appendChild(retirer);
+      } else {
+        const motif = document.createElement("textarea");
+        motif.id = "cloture-motif";
+        motif.rows = 2;
+        motif.maxLength = 280;
+        const label = document.createElement("label");
+        label.setAttribute("for", "cloture-motif");
+        label.textContent = "Motif (facultatif)";
+        clotureEtat.appendChild(label);
+        clotureEtat.appendChild(motif);
+
+        const demander = document.createElement("button");
+        demander.type = "button";
+        demander.className = "btn secondary";
+        demander.textContent = "Demander la clôture";
+        demander.addEventListener("click", async () => {
+          const ok = window.confirm(
+            "Demander la clôture de vos comptes ?\n\n" +
+            "Votre demande sera examinée par un conseiller. Rien n'est fermé aujourd'hui : " +
+            "vos comptes, vos cartes et votre accès restent inchangés tant que la banque n'a " +
+            "pas décidé, et vous pouvez retirer votre demande à tout moment.\n\n" +
+            "Une fois la clôture prononcée, l'accès à cet espace sera fermé. Pensez à " +
+            "télécharger AVANT : vos relevés de compte, et votre export de données " +
+            "personnelles — rubrique « Mes données personnelles », plus haut sur cette " +
+            "page. C'est la seule copie lisible par machine de votre dossier.\n\n" +
+            "Rien n'est effacé pour autant : la banque conserve vos relevés et vos " +
+            "opérations, et peut vous les délivrer sur demande."
+          );
+          if (!ok) return;
+          const libelle = demander.textContent;
+          demander.disabled = true;
+          demander.textContent = "Envoi…";
+          try {
+            const corps = motif.value.trim() ? { reason: motif.value.trim() } : {};
+            const r = await api("/api/client/closure/request", { method: "POST", body: corps });
+            showMsg(clotureMsg, r.message || "Demande transmise.", "success");
+            await chargerCloture();
+          } catch (e) {
+            showMsg(clotureMsg, e.message || "Demande impossible.", "error");
+            demander.disabled = false;
+            demander.textContent = libelle;
+          }
+        });
+        actions.appendChild(demander);
+      }
+
+      clotureEtat.appendChild(actions);
+    }
+
+    async function chargerCloture() {
+      try {
+        renderCloture(await api("/api/client/closure"));
+      } catch (e) {
+        clear(clotureEtat);
+        clotureEtat.appendChild(el("p", "empty",
+          "État de clôture indisponible : " + (e && e.message ? e.message : "réessayez plus tard.")
+        ));
+      }
+    }
+
     load();
     loadSecurity();
+    chargerCloture();
   </script>
   <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
        DERNIER et en defer : les scripts de la page ont deja pose leurs

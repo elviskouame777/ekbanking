@@ -230,12 +230,19 @@
                SWIFT international, ou norme locale) et donc des champs
                demandés. La liste vient du serveur : la page n'en garde
                aucune copie, deux listes finiraient par diverger. -->
-          <label for="beneficiaryCountry">Pays du bénéficiaire</label>
+          <!-- « Pays de la BANQUE », pas « pays du bénéficiaire » : le serveur
+               refuse un IBAN dont les deux premières lettres ne sont pas celles
+               du pays choisi, et son message le dit (« le pays attendu est celui
+               de la BANQUE du bénéficiaire, pas celui de sa résidence »). Un
+               résident japonais titulaire d'un compte allemand était saisi en
+               « Japon » et refusé sans que le libellé l'ait prévenu. -->
+          <label for="beneficiaryCountry">Pays de la banque du bénéficiaire</label>
           <select id="beneficiaryCountry">
             <option value="">Chargement des pays…</option>
           </select>
           <p class="hint" id="canal-hint" data-aide="non">
-            Choisissez le pays : le type de virement et les coordonnées à fournir en découlent.
+            Choisissez le pays de la banque où le bénéficiaire tient son compte — pas son pays de
+            résidence : le type de virement et les coordonnées à fournir en découlent.
           </p>
 
           <!-- Blocs de coordonnées : un seul est visible à la fois, l'affichage
@@ -252,7 +259,10 @@
               </div>
             </div>
             <p class="hint" id="iban-hint" data-aide="non">
-              La clé de contrôle de l'IBAN est vérifiée avant l'enregistrement : une faute de frappe est refusée.
+              Trois contrôles avant l'enregistrement : le PAYS de l'IBAN doit être celui choisi
+              ci-dessus, sa LONGUEUR doit être exactement celle de ce pays, et sa CLÉ de contrôle
+              doit tomber juste. Un IBAN trop court n'est pas refusé par la banque du bénéficiaire
+              des jours plus tard : il l'est ici, tout de suite.
             </p>
           </div>
 
@@ -405,6 +415,15 @@
     /* Canal de chaque pays, tel que le serveur l'a annoncé. Vide tant que la
        table n'est pas chargée : appliquerCanal() ne montre alors aucun bloc. */
     var canalParPays = {};
+    /* Le pays utilise-t-il l'IBAN ? Publié par le serveur dans la MÊME réponse
+       que le canal (champ `utiliseIban`), et jusqu'ici jamais consommé : le bloc
+       IBAN s'affichait pour les 92 pays SEPA+SWIFT, dont les 31 qui n'ont pas
+       d'IBAN (États-Unis, Canada, Japon, Chine, Inde, Nigeria…), avec un exemple
+       français en filigrane. Le client saisissait un IBAN inventé et le serveur
+       le refusait — « Le pays choisi (Japon) n'utilise pas l'IBAN ». On indexe
+       donc cette valeur exactement comme canalParPays : aucune liste n'est
+       recopiée dans la page, deux listes finiraient par diverger. */
+    var utiliseIbanParPays = {};
     var descriptionCanal = {};
     /* Vrai si la table des pays n'a pas pu être chargée. On retombe alors sur
        la saisie d'héritage (IBAN ou nom de banque), que le serveur accepte
@@ -430,7 +449,21 @@
         piloté ici, comme #internal-fields / #external-fields. */
     function appliquerCanal() {
       var canal = canalCourant();
-      blocIban.style.display = (canal === "SEPA" || canal === "SWIFT" || canal === "HERITAGE") ? "block" : "none";
+      /* Un pays SANS IBAN ne montre pas de champ IBAN, même en canal SWIFT :
+         c'est la seule raison pour laquelle le bloc « numéro de compte » existe
+         juste en dessous. En canal HÉRITAGE (table des pays indisponible) on
+         garde l'IBAN visible : aucun pays n'est choisi, donc rien à masquer. */
+      var paysAIban = canal === "HERITAGE" || utiliseIbanParPays[countrySelect.value] !== false;
+      var montrerIban =
+        (canal === "SEPA" || canal === "SWIFT" || canal === "HERITAGE") && paysAIban;
+      /* Un IBAN saisi pour un pays PUIS masqué en changeant de pays partirait
+         quand même au serveur (le formulaire lit la valeur, pas la visibilité)
+         et se ferait refuser. On vide le champ en le masquant. */
+      if (!montrerIban && blocIban.style.display !== "none") {
+        var champIban = document.getElementById("beneficiaryIban");
+        if (champIban) champIban.value = "";
+      }
+      blocIban.style.display = montrerIban ? "block" : "none";
       blocSwiftCompte.style.display = canal === "SWIFT" ? "block" : "none";
       blocCanada.style.display = canal === "LOCAL_CA" ? "block" : "none";
       blocUsa.style.display = canal === "LOCAL_US" ? "block" : "none";
@@ -499,7 +532,11 @@
       var pays = (data && Array.isArray(data.pays)) ? data.pays : [];
       var canaux = (data && Array.isArray(data.canaux)) ? data.canaux : [];
       canalParPays = {};
-      for (var i = 0; i < pays.length; i++) canalParPays[pays[i].code] = pays[i].canal;
+      utiliseIbanParPays = {};
+      for (var i = 0; i < pays.length; i++) {
+        canalParPays[pays[i].code] = pays[i].canal;
+        utiliseIbanParPays[pays[i].code] = pays[i].utiliseIban !== false;
+      }
       descriptionCanal = {};
       for (var j = 0; j < canaux.length; j++) {
         descriptionCanal[canaux[j].code] = canaux[j].description;
@@ -853,8 +890,17 @@
           }
           var compteSwift = document.getElementById("swiftAccountNumber").value.trim();
           if (!iban && !compteSwift) {
-            showMsg(msgEl, "Indiquez l'IBAN du bénéficiaire ou, si son pays n'utilise pas l'IBAN, son numéro de compte.", "error");
-            document.getElementById("beneficiaryIban").focus();
+            /* Le champ IBAN est masqué pour les pays sans IBAN : y renvoyer le
+               curseur enverrait le client sur un champ invisible. */
+            var ibanVisible = blocIban.style.display !== "none";
+            showMsg(
+              msgEl,
+              ibanVisible
+                ? "Indiquez l'IBAN du bénéficiaire ou, si son pays n'utilise pas l'IBAN, son numéro de compte."
+                : "Ce pays n'utilise pas l'IBAN : indiquez le numéro de compte du bénéficiaire.",
+              "error"
+            );
+            document.getElementById(ibanVisible ? "beneficiaryIban" : "swiftAccountNumber").focus();
             return;
           }
           body.bic = bic;

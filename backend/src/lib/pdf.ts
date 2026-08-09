@@ -1,8 +1,6 @@
-import path from "node:path";
-import fs from "node:fs/promises";
 import PDFDocument from "pdfkit";
 import { Prisma } from "@prisma/client";
-import { UPLOADS_DIR, SHARED_DIR } from "./storage.js";
+import { situerMedia, mediaExiste, signalerVisuelIntrouvable } from "./logoFichier.js";
 import { formatIban } from "./iban.js";
 
 /**
@@ -152,34 +150,79 @@ function nomAvecLogo(marque: MarqueBanque): boolean {
 }
 
 /**
+ * Motif pour lequel le logo n'est pas imprimé. Hors « OK », chacun signifie que
+ * le repli TEXTE joue (filigrane du nom incliné, nom écrit en en-tête) — ce qui
+ * est le bon comportement, mais que rien ne disait.
+ */
+type MotifLogoPdf = "AUCUN" | "HORS_DOSSIERS" | "SVG" | "FICHIER_ABSENT" | "OK";
+
+/**
  * Résout une URL d'image du site vers un chemin disque lisible.
- * Renvoie null si l'image est hors des dossiers autorisés, absente, ou en SVG
- * (pdfkit ne sait pas dessiner du SVG — dans ce cas le document se rabat sur le texte).
+ *
+ * Renvoie le motif à côté du fichier : c'est ce qui permet à l'écran
+ * d'administration de dire POURQUOI un document sort sans logo, au lieu de
+ * laisser l'administrateur croire que son interrupteur suffit.
+ *
+ * La liste blanche des dossiers est PARTAGÉE avec lib/mailer.ts
+ * (lib/logoFichier.ts) ; la règle du SVG, elle, est propre au PDF : pdfkit ne
+ * sait pas dessiner du SVG.
+ */
+async function situerLogoPdf(
+  url?: string | null
+): Promise<{ fichier: string | null; motif: MotifLogoPdf }> {
+  if (!url || !url.trim()) return { fichier: null, motif: "AUCUN" };
+  const place = situerMedia(url);
+  if (!place) return { fichier: null, motif: "HORS_DOSSIERS" };
+  if (place.extension === ".svg") return { fichier: null, motif: "SVG" };
+  if (!(await mediaExiste(place.fichier))) return { fichier: null, motif: "FICHIER_ABSENT" };
+  return { fichier: place.fichier, motif: "OK" };
+}
+
+/**
+ * Chemin disque du logo, ou null — le document se rabat alors sur le texte.
+ * Le repli est INCHANGÉ ; seule s'y ajoute une trace au journal.
  */
 async function resoudreLogo(url?: string | null): Promise<string | null> {
-  if (!url) return null;
-  if (url.toLowerCase().endsWith(".svg")) return null;
-
-  let fichier: string | null = null;
-  if (url.startsWith("/uploads/")) {
-    const nom = path.basename(url);
-    if (nom !== url.slice("/uploads/".length)) return null; // refuse toute traversée
-    fichier = path.join(UPLOADS_DIR, nom);
-  } else if (url.startsWith("/shared/img/")) {
-    const nom = path.basename(url);
-    if (nom !== url.slice("/shared/img/".length)) return null;
-    // Résolu depuis l'emplacement du code, jamais depuis process.cwd() : en
-    // production le serveur est démarré depuis un dossier de travail arbitraire.
-    fichier = path.join(SHARED_DIR, "img", nom);
+  const resolu = await situerLogoPdf(url);
+  if (resolu.motif === "HORS_DOSSIERS" || resolu.motif === "FICHIER_ABSENT") {
+    signalerVisuelIntrouvable(
+      "pdf",
+      String(url),
+      resolu.motif === "HORS_DOSSIERS"
+        ? "adresse hors des dossiers /uploads/ et /shared/img/"
+        : "fichier absent du disque"
+    );
   }
-  if (!fichier) return null;
+  return resolu.fichier;
+}
 
-  try {
-    await fs.access(fichier);
-    return fichier;
-  } catch {
-    return null;
-  }
+/**
+ * Le logo configuré est-il RÉELLEMENT imprimable dans les documents ?
+ * Écrit pour l'écran d'administration (routes/adminSite.ts) : il appelle la
+ * même résolution que les documents, jamais une copie.
+ */
+export async function diagnosticLogoPdf(
+  logoUrl: string | null | undefined,
+  pdfLogoEnabled: boolean
+): Promise<{
+  configure: boolean;
+  /** L'interrupteur « logo sur les PDF » de l'administration. */
+  activeParReglage: boolean;
+  /** Le fichier est là et pdfkit saura le dessiner. */
+  fichierUtilisable: boolean;
+  /** Le logo sera-t-il imprimé, pour de bon ? */
+  logoDansLesPdf: boolean;
+  motif: MotifLogoPdf;
+}> {
+  const resolu = await situerLogoPdf(logoUrl);
+  const fichierUtilisable = resolu.motif === "OK";
+  return {
+    configure: resolu.motif !== "AUCUN",
+    activeParReglage: pdfLogoEnabled,
+    fichierUtilisable,
+    logoDansLesPdf: fichierUtilisable && pdfLogoEnabled,
+    motif: resolu.motif,
+  };
 }
 
 function euros(montant: Prisma.Decimal | string | number, devise: string) {

@@ -6,7 +6,7 @@ import type { Beneficiary, Transfer } from "@prisma/client";
 import { prisma, SECRETS_CLIENT } from "../lib/prisma.js";
 import { requireClient, requireAdmin } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
-import { isValidIban, normalizeIban } from "../lib/iban.js";
+import { controlerIban, normalizeIban } from "../lib/iban.js";
 /* Virement par pays : la table des pays, la déduction du canal (SEPA / SWIFT /
    norme locale) et les contrôles de clé vivent dans UN seul module, qui importe
    lib/iban.ts au lieu de le réécrire. */
@@ -552,8 +552,36 @@ async function clientTransferRoutes(app: FastifyInstance) {
          alors une ligne sans pays ni canal — exactement comme les lignes
          déjà en base, qui restent parfaitement utilisables. */
       if (data.iban) {
-        if (!isValidIban(data.iban)) {
-          return reply.code(400).send({ error: "IBAN invalide (clé de contrôle incorrecte)." });
+        /* LE REFUS ÉTAIT JUSTE, LE MOTIF ÉTAIT FAUX.
+           Depuis que le registre contrôle aussi le PAYS et la LONGUEUR,
+           isValidIban attrape trois défauts très différents — mais ce message
+           n'en nommait qu'un, et le plus rare : la clé de contrôle. Mesuré :
+           « GB5299999123459999 » (18 caractères au lieu de 22) et
+           « TD6399999123459999999999999 » (pays hors registre) recevaient tous
+           deux « clé de contrôle incorrecte », alors que leur clé mod-97 tombe
+           JUSTE dans les deux cas. Le client cherchait une faute de frappe qui
+           n'existait pas.
+           controlerIban rend le motif exact : on le compose, comme le fait déjà
+           controlerIbanDuPays pour la saisie AVEC pays. Aucun contrôle n'est
+           relâché — seul le texte change. */
+        const verdict = controlerIban(data.iban);
+        if (!verdict.ok) {
+          const message =
+            verdict.motif === "LONGUEUR"
+              ? `Un IBAN ${nomDuPays(verdict.pays) ?? verdict.pays} compte exactement ` +
+                `${verdict.longueurAttendue} caractères ; celui que vous avez saisi en compte ` +
+                `${verdict.longueurSaisie}. Recopiez-le depuis le relevé du bénéficiaire — la clé ` +
+                `de contrôle, elle, est correcte.`
+              : verdict.motif === "PAYS_SANS_IBAN"
+                ? `Le pays « ${verdict.pays} » de cet IBAN n'utilise pas l'IBAN, ou sa longueur ne ` +
+                  `figure pas au référentiel de la banque. Laissez ce champ vide et indiquez le ` +
+                  `NUMÉRO DE COMPTE du bénéficiaire avec le nom de sa banque : le virement part de ` +
+                  `la même façon.`
+                : verdict.motif === "CLE"
+                  ? "IBAN invalide (clé de contrôle incorrecte)."
+                  : "Cette saisie n'a pas la forme d'un IBAN : deux lettres de pays, deux chiffres " +
+                    "de clé, puis le numéro de compte.";
+          return reply.code(400).send({ error: message, champ: "iban" });
         }
         iban = normalizeIban(data.iban);
       }
@@ -707,6 +735,26 @@ async function clientTransferRoutes(app: FastifyInstance) {
       });
     }
     if (fromAccount.status !== "ACTIVE") {
+      /* « BLOQUÉ » ET « CLÔTURÉ » NE SE DISENT PAS PAREIL.
+         Chez ce produit, « bloqué » décrit un état TEMPORAIRE et réversible
+         (POST /api/admin/accounts/:id/toggle-block) ; la clôture est présentée
+         partout ailleurs comme définitive et aucune route ne la défait. Le
+         titulaire garde son accès pendant toute la fenêtre entre la clôture du
+         compte et celle de la relation : il lisait donc « ce compte est bloqué »
+         sur un compte fermé pour de bon, et en concluait qu'un appel à son
+         conseiller suffirait. Le refus symétrique du compte DESTINATAIRE, dix
+         lignes plus bas, dit déjà « clôturé » : les deux se rejoignent ici. */
+      if (fromAccount.status === "CLOSED") {
+        const quand = fromAccount.closedAt
+          ? ` le ${fromAccount.closedAt.toLocaleDateString("fr-FR")}`
+          : "";
+        return reply.code(403).send({
+          error:
+            `Le compte ${fromAccount.accountNumber} a été clôturé${quand} : plus aucun virement ne ` +
+            `peut en partir, et cette décision est définitive. Utilisez un compte ouvert. Votre ` +
+            `historique et vos relevés restent consultables.`,
+        });
+      }
       return reply.code(403).send({ error: "Ce compte est bloqué, virement impossible" });
     }
 
@@ -726,6 +774,21 @@ async function clientTransferRoutes(app: FastifyInstance) {
         where: { accountNumber: beneficiary.accountNumber },
       });
       if (!toAccount) return reply.code(404).send({ error: "Compte destinataire introuvable" });
+      /* UN COMPTE CLÔTURÉ NE REÇOIT PLUS RIEN.
+         Le contrôle du compte SOURCE (`status !== "ACTIVE"`, plus haut) ne dit
+         rien du compte crédité : sans cette ligne, un virement interne pouvait
+         remettre de l'argent sur un compte clos, dont la clôture avait
+         précisément exigé un solde nul. On vise CLOSED et lui seul : un compte
+         BLOCKED continue de recevoir, comme avant ce chantier — le blocage n'a
+         jamais empêché les crédits, et ce n'est pas ici qu'on change sa
+         définition. Voir routes/closure.ts. */
+      if (toAccount.status === "CLOSED") {
+        return reply.code(409).send({
+          error:
+            "Le compte destinataire est clôturé : il ne peut plus recevoir de virement. " +
+            "Vérifiez le numéro de compte auprès de son titulaire.",
+        });
+      }
       if (toAccount.id === fromAccount.id) {
         return reply
           .code(400)
@@ -1097,6 +1160,16 @@ async function adminTransferRoutes(app: FastifyInstance) {
         if (fresh.kind === "INTERNAL") {
           const toAccount = await tx.account.findUnique({ where: { id: fresh.toAccountId! } });
           if (!toAccount) throw new TransferRuleError("Compte destinataire introuvable");
+          /* Relu ICI, dans la transaction d'exécution, comme l'est déjà le
+             statut du compte SOURCE juste au-dessus : le compte destinataire a
+             pu être clôturé entre la demande et la validation, et c'est le
+             dernier instant où l'on peut encore refuser de créditer un compte
+             clos. Voir routes/closure.ts. */
+          if (toAccount.status === "CLOSED") {
+            throw new TransferRuleError(
+              "Le compte destinataire a été clôturé depuis la demande : il ne peut plus être crédité. Rejetez ce virement, ou faites-le corriger."
+            );
+          }
           if (fresh.currency !== toAccount.currency) {
             throw new TransferRuleError(
               `Le compte destinataire est libellé en ${toAccount.currency} alors que le virement est en ${fresh.currency}. Aucune conversion n'est appliquée : le virement ne peut pas être exécuté.`

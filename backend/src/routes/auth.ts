@@ -429,6 +429,49 @@ const REFUS_CONNEXION = "Numéro client ou mot de passe incorrect";
  */
 const HACHE_LEURRE = bcrypt.hashSync(crypto.randomBytes(24).toString("hex"), 12);
 
+/**
+ * POURQUOI LA CONNEXION EST REFUSÉE, EN CLAIR.
+ *
+ * Ce message n'est écrit qu'APRÈS que le secret a été vérifié : il ne renseigne
+ * donc personne sur l'existence d'un dossier — un numéro inconnu ou un mot de
+ * passe faux reçoit REFUS_CONNEXION, jamais ce texte-ci.
+ *
+ * CLÔTURE. Sans cette entrée, un titulaire dont la relation a été clôturée lisait
+ * le repli « Compte inactif » : un message qui ne dit ni ce qui s'est passé, ni
+ * quand, ni ce qu'il peut encore obtenir — et qui ressemble à une panne. La
+ * clôture ne fait DISPARAÎTRE aucune donnée : relevés, opérations, export de
+ * données et pièces du dossier sont conservés par la banque, et le message doit
+ * le dire, sinon le titulaire croit ses années d'historique perdues.
+ *
+ * ⚠️ CE TEXTE PROMET UNE DÉLIVRANCE « SUR DEMANDE » : elle est réellement
+ * outillée depuis que la banque édite le relevé et l'export d'un titulaire clos
+ * (GET /api/admin/accounts/:id/statement et GET /api/admin/users/:id/export,
+ * routes/documents.ts). Avant ces routes, le conseiller à qui le titulaire
+ * écrivait n'avait rien à lui envoyer. Ne pas retirer ces routes sans réécrire
+ * cette phrase.
+ *
+ * Aucun contrôle n'est assoupli ici : c'est `status !== "ACTIVE"` qui refuse, et
+ * il n'a pas bougé. Seule la phrase change.
+ */
+function messageCompteInactif(user: { status: string; closedAt?: Date | null }): string {
+  if (user.status === "CLOSED") {
+    const quand = user.closedAt ? ` le ${user.closedAt.toLocaleDateString("fr-FR")}` : "";
+    return (
+      `Votre compte a été clôturé${quand}. L'accès à votre espace client est définitivement ` +
+      `fermé. Vos relevés, vos opérations, votre export de données personnelles et les pièces ` +
+      `de votre dossier n'ont pas été effacés : ils sont conservés par la banque et peuvent ` +
+      `vous être délivrés sur demande — contactez votre conseiller aux coordonnées figurant ` +
+      `sur le site de la banque.`
+    );
+  }
+  const messages: Record<string, string> = {
+    PENDING: "Votre compte est en attente de validation par un administrateur.",
+    REJECTED: "Votre demande d'ouverture de compte a été refusée.",
+    SUSPENDED: "Votre compte a été suspendu. Contactez le support.",
+  };
+  return messages[user.status] ?? "Compte inactif";
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    PLAFOND PAR TITULAIRE SUR LE MOT DE PASSE — INDÉPENDANT DE L'ADRESSE IP
 
@@ -1398,12 +1441,11 @@ export async function authRoutes(app: FastifyInstance) {
     // Mot de passe correct : l'ardoise du numéro repart de zéro.
     if (customerNumber) effacerEchecsMotDePasse(customerNumber);
     if (user.status !== "ACTIVE") {
-      const messages: Record<string, string> = {
-        PENDING: "Votre compte est en attente de validation par un administrateur.",
-        REJECTED: "Votre demande d'ouverture de compte a été refusée.",
-        SUSPENDED: "Votre compte a été suspendu. Contactez le support.",
-      };
-      return reply.code(403).send({ error: messages[user.status] ?? "Compte inactif" });
+      // Le contrôle n'a pas changé : `status !== "ACTIVE"` refuse toujours tout.
+      // Seule la PHRASE est confiée à messageCompteInactif (voir son en-tête),
+      // pour qu'un titulaire clôturé lise sa date de clôture et la marche à
+      // suivre au lieu du repli muet « Compte inactif ».
+      return reply.code(403).send({ error: messageCompteInactif(user) });
     }
 
     /**
@@ -1738,12 +1780,9 @@ export async function authRoutes(app: FastifyInstance) {
     // Code correct : l'ardoise du numéro repart de zéro.
     if (customerNumber) effacerEchecsMotDePasse(customerNumber);
     if (user.status !== "ACTIVE") {
-      const messages: Record<string, string> = {
-        PENDING: "Votre compte est en attente de validation par un administrateur.",
-        REJECTED: "Votre demande d'ouverture de compte a été refusée.",
-        SUSPENDED: "Votre compte a été suspendu. Contactez le support.",
-      };
-      return reply.code(403).send({ error: messages[user.status] ?? "Compte inactif" });
+      // Deuxième porte de connexion, MÊME message que la première : deux textes
+      // différents pour le même refus feraient croire à deux causes différentes.
+      return reply.code(403).send({ error: messageCompteInactif(user) });
     }
 
     /**
