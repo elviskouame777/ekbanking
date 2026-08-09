@@ -389,6 +389,22 @@
       numeroLigne.appendChild(numeroRetour);
 
       var actions = el("div", { class: "actions" });
+
+      /* ── ACCÈS À LA CONVERSATION ──────────────────────────────────────────
+         Le conseiller qui vient de lire un dossier est exactement celui qui a
+         une question à poser au titulaire : la messagerie doit être à un clic
+         d'ici, pas à trois écrans.
+         L'identifiant part en PARAMÈTRE et n'est pas une promesse : la page de
+         messagerie le CHERCHE dans la liste des conversations que le serveur
+         lui sert, et affiche « conversation introuvable » s'il n'y est pas.
+         Elle n'ouvre donc jamais un fil sur la seule foi de l'URL. */
+      var lienMessagerie = el("a", {
+        class: "btn secondary",
+        href: "messages.html?client=" + encodeURIComponent(userId),
+        text: "Messagerie du client"
+      });
+      actions.appendChild(lienMessagerie);
+
       if (user.status === "ACTIVE") {
         var suspend = el("button", { class: "danger", id: "suspend-btn", text: "Suspendre ce client" });
         suspend.addEventListener("click", function () {

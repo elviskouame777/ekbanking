@@ -15,7 +15,17 @@ export type NotificationType =
   | "CARD_STATUS"
   | "BENEFICIARY_STATUS"
   | "PROFILE_UPDATED"
-  | "SECURITY";
+  | "SECURITY"
+  /**
+   * Réponse du conseiller dans la messagerie sécurisée.
+   *
+   * Le CORPS DU MESSAGE N'EST JAMAIS RECOPIÉ dans la notification : celle-ci dit
+   * qu'une réponse est arrivée et renvoie vers le fil, rien de plus. Une
+   * notification s'affiche dans une liste, dans une pastille, potentiellement
+   * sur un écran verrouillé — la correspondance, elle, ne se lit que dans la
+   * messagerie, après authentification.
+   */
+  | "MESSAGE";
 
 export async function notify(
   userId: string,

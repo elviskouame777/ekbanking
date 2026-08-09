@@ -16,6 +16,7 @@ import { adminSiteRoutes } from "./routes/adminSite.js";
 import { adminConfigRoutes } from "./routes/adminConfig.js";
 import { profileRoutes } from "./routes/profile.js";
 import { notificationRoutes } from "./routes/notifications.js";
+import { messageRoutes } from "./routes/messages.js";
 import { documentRoutes } from "./routes/documents.js";
 import { clientDocumentRoutesPlugin } from "./routes/clientDocuments.js";
 import { securityRoutes } from "./routes/security.js";
@@ -93,7 +94,47 @@ const app = Fastify({
       : { serializers: { req: reqSansQuery } },
 });
 
-await app.register(cors, { origin: true });
+/**
+ * CORS — une origine NOMMÉE en production, jamais reflétée.
+ *
+ * `{ origin: true }` renvoie en miroir N'IMPORTE QUELLE origine appelante dans
+ * `Access-Control-Allow-Origin`, et autorise l'en-tête `authorization` au
+ * prévol. Rien ne fuit par là AUJOURD'HUI, et c'est mesuré, pas supposé :
+ * `Access-Control-Allow-Credentials` est absent, et l'authentification est un
+ * jeton porté à la main depuis localStorage — qu'un script tiers ne peut pas
+ * lire. Le navigateur n'attache donc rien tout seul et une page malveillante
+ * reçoit 401.
+ *
+ * C'est un défaut de POSTURE, et c'est précisément la porte par laquelle les
+ * conversations partiraient le jour où l'authentification passerait par un
+ * cookie, ou où un endpoint deviendrait lisible sans en-tête. Sur une API
+ * bancaire, l'origine se nomme.
+ *
+ * ⚠️ La liste est construite sur `env.publicBaseUrl` — la MÊME source que
+ * baseUrlPublique(), donc une variable d'environnement, JAMAIS un en-tête de
+ * requête : un `Host` ou un `X-Forwarded-Host` est écrit par l'appelant, et
+ * s'en servir reviendrait à laisser l'attaquant nommer l'origine de confiance.
+ *
+ * `credentials` reste à false : rien ici n'a besoin d'un cookie.
+ *
+ * Hors production, on laisse permissif — le développement local sert les trois
+ * frontends depuis ce même serveur (voir fastifyStatic plus bas), et un
+ * verrouillage y compliquerait sans rien protéger.
+ */
+const originesAutorisees = [env.publicBaseUrl].filter(
+  (valeur): valeur is string => typeof valeur === "string" && valeur.length > 0
+);
+if (env.isProduction && originesAutorisees.length === 0) {
+  app.log.warn(
+    "PUBLIC_BASE_URL n'est pas défini : aucune origine n'est autorisée en CORS. " +
+      "Les frontends servis par ce même serveur continuent de fonctionner (même origine, " +
+      "donc pas de prévol) ; un appel depuis un autre domaine sera refusé."
+  );
+}
+await app.register(cors, {
+  origin: env.isProduction ? originesAutorisees : true,
+  credentials: false,
+});
 
 /**
  * Le quota ne doit peser QUE sur l'API.
@@ -166,6 +207,12 @@ await app.register(adminConfigRoutes);
 // et documents PDF (relevé de compte, attestation d'IBAN).
 await app.register(profileRoutes);
 await app.register(notificationRoutes);
+// Messagerie sécurisée : le titulaire écrit à son conseiller, la banque répond.
+// UN fil par titulaire, et AUCUNE route cliente n'accepte d'identifiant — le
+// fil se déduit du porteur du jeton. Voir l'en-tête de routes/messages.ts pour
+// le choix du mécanisme de temps réel (sondage adaptatif) et son coût en
+// requêtes face au quota de 300/min posé plus haut.
+await app.register(messageRoutes);
 await app.register(documentRoutes);
 // Dossier client : pièces justificatives du titulaire (carte d'identité,
 // justificatif de domicile…). Les fichiers vivent dans PRIVATE_DIR, qui n'est

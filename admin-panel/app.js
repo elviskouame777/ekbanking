@@ -270,6 +270,11 @@ function renderNav(active) {
     ["transfers.html", "Virements", "transfer"],
     ["beneficiaries.html", "Bénéficiaires", "users"],
     ["cards.html", "Cartes", "card"],
+    // Messagerie clients. Placée après les files de validation et avant les
+    // écrans de paramétrage : c'est un poste de travail quotidien, pas un
+    // réglage. Elle porte une pastille de messages non lus (voir
+    // refreshAdminMessagesBadge plus bas).
+    ["messages.html", "Messages", "mail"],
     ["site.html", "Site web", "globe"],
     ["config.html", "Configuration", "settings"],
   ];
@@ -283,11 +288,15 @@ function renderNav(active) {
      le SVG reste décoratif (aria-hidden posé par défaut par EKIcons) et le nom
      n'est annoncé qu'une fois. Le title reste l'infobulle à la souris. */
   const adminName = admin && admin.name ? admin.name : "Administrateur";
+  /* La pastille des messages non lus est du balisage CONSTANT, écrit ici :
+     aucune donnée d'API n'entre dans cette chaîne. Son contenu, lui, est
+     posé en textContent par refreshAdminMessagesBadge(). */
+  const PASTILLE_MESSAGES = '<i id="nav-messages-count" class="nav-count" aria-hidden="true" hidden></i>';
   el.innerHTML =
     items
       .map(
         ([href, label, icon]) =>
-          `<a href="${href}" class="${active === href ? "active" : ""}"${active === href ? ' aria-current="page"' : ""} data-icon="${icon}">${esc(label)}</a>`
+          `<a href="${href}"${href === "messages.html" ? ' id="nav-messages"' : ""} class="${active === href ? "active" : ""}"${active === href ? ' aria-current="page"' : ""} data-icon="${icon}">${esc(label)}${href === "messages.html" ? PASTILLE_MESSAGES : ""}</a>`
       )
       .join("") +
     `<button type="button" class="icon-btn" id="admin-profile-btn" data-icon="user" data-icon-size="20"` +
@@ -306,6 +315,97 @@ function renderNav(active) {
   if (window.EKIcons && typeof window.EKIcons.apply === "function") {
     try { window.EKIcons.apply(el); } catch { /* nav sans icônes plutôt que nav cassée */ }
   }
+
+  refreshAdminMessagesBadge();
+}
+
+/* =====================================================================
+   PASTILLE « MESSAGES NON LUS » DE LA BARRE D'ADMINISTRATION
+
+   Pourquoi elle existe : un client peut écrire à sa banque à tout moment,
+   et un conseiller ne va pas ouvrir l'écran de messagerie « au cas où ».
+   Sans ce point rouge, un message resterait sans réponse jusqu'à ce que
+   quelqu'un pense à regarder — c'est-à-dire, en pratique, trop tard.
+
+   POURQUOI ELLE S'AUTO-DÉSACTIVE. Le compteur n'a qu'un seul point
+   d'appel possible côté serveur, et son chemin exact n'est pas figé au
+   moment où cet écran est écrit. Plutôt que de tenir un appel qui échoue
+   à chaque chargement de page — un 404 par page, dans les journaux de
+   production, pour une pastille — on essaie les deux noms plausibles UNE
+   SEULE FOIS PAR SESSION : au premier échec des deux, le drapeau se pose
+   dans sessionStorage et plus rien n'est demandé jusqu'à la prochaine
+   connexion. La barre reste parfaitement fonctionnelle sans la pastille.
+
+   Si le serveur expose le compteur sous un troisième nom, il n'y a qu'une
+   ligne à corriger : la constante ci-dessous.
+
+   Volontairement silencieuse, comme la pastille du client : une pastille
+   absente ne doit jamais afficher d'erreur ni casser un écran de travail.
+   ===================================================================== */
+const ROUTES_COMPTEUR_MESSAGES = [
+  "/api/admin/messages/count",
+  "/api/admin/conversations/count",
+];
+const CLE_COMPTEUR_HS = "ek_admin_messages_count_hs";
+
+/**
+ * Pose une valeur sur la pastille SANS appel réseau.
+ *
+ * L'écran de messagerie connaît déjà le total : il voyage dans la réponse de
+ * la corbeille (`totalNonLus`), qu'il relève toutes les 30 s. Le faire
+ * redemander au serveur juste pour peindre un point rouge doublerait le coût
+ * de cet écran — 4 req/min au lieu de 2, sur un budget de 300 partagé par IP.
+ */
+function setAdminMessagesBadge(n) {
+  const badge = document.getElementById("nav-messages-count");
+  const lien = document.getElementById("nav-messages");
+  if (!badge) return;
+  const compte = Number(n) || 0;
+
+  if (compte > 0) {
+    badge.textContent = compte > 99 ? "99+" : String(compte);
+    badge.hidden = false;
+    /* Le libellé accessible CONTIENT le mot visible « Messages » (WCAG 2.5.3) :
+       une commande vocale « clique sur Messages » continue de fonctionner. */
+    const libelle = `Messages — ${compte} non lu${compte > 1 ? "s" : ""}`;
+    if (lien) { lien.title = libelle; lien.setAttribute("aria-label", libelle); }
+  } else {
+    badge.textContent = "";
+    badge.hidden = true;
+    if (lien) { lien.removeAttribute("title"); lien.removeAttribute("aria-label"); }
+  }
+}
+
+async function refreshAdminMessagesBadge(forcer) {
+  const badge = document.getElementById("nav-messages-count");
+  if (!badge || !getToken()) return;
+
+  let horsService = false;
+  try { horsService = sessionStorage.getItem(CLE_COMPTEUR_HS) === "1"; } catch { horsService = false; }
+  if (horsService && !forcer) return;
+
+  let data = null;
+  for (const route of ROUTES_COMPTEUR_MESSAGES) {
+    try {
+      data = await api(route);
+      break;
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!data) {
+    // Aucun des chemins ne répond : on n'insistera plus de la session.
+    try { sessionStorage.setItem(CLE_COMPTEUR_HS, "1"); } catch { /* mode privé */ }
+    return;
+  }
+  try { sessionStorage.removeItem(CLE_COMPTEUR_HS); } catch { /* ignoré */ }
+
+  /* `nonLus` est le nom servi par /api/admin/messages/count. Les autres
+     écritures sont un filet pour un remaniement, pas une hésitation. */
+  setAdminMessagesBadge(
+    data.nonLus ?? data.unread ?? data.totalNonLus ?? data.messagesNonLus ?? data.count
+  );
 }
 
 /** Petite modale : demande une raison texte avant une action (rejet/blocage/ajustement). */

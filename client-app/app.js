@@ -237,6 +237,12 @@ const NAV_ITEMS = [
   // où le client revient (pièce refusée à redéposer, carte d'identité qui
   // expire), et un conseiller doit pouvoir lui dire où aller en une phrase.
   { href: "documents.html", label: "Mon dossier", icon: "document" },
+  // Messagerie : le client écrit à son conseiller depuis son espace, à
+  // l'intérieur de la session authentifiée. Entrée de navigation à part
+  // entière et non un encart du tableau de bord — c'est un endroit où l'on
+  // revient, et où l'on attend une réponse. Elle porte une pastille de
+  // messages non lus, remplie par refreshNotificationBadge() ci-dessous.
+  { href: "messages.html", label: "Messages", icon: "mail", id: "nav-messages", badgeId: "nav-messages-count" },
 ];
 
 /**
@@ -301,11 +307,24 @@ function renderNav(active) {
   NAV_ITEMS.forEach((item) => {
     const a = document.createElement("a");
     a.href = item.href;
+    if (item.id) a.id = item.id;
     a.setAttribute("data-icon", item.icon);
     a.appendChild(document.createTextNode(item.label));
     if (active === item.href) {
       a.className = "active";
       a.setAttribute("aria-current", "page");
+    }
+    /* Pastille de comptage sur une entrée TEXTE (« Messages »).
+       <i> et non <span> : theme.css force la couleur de tout .nav span, et le
+       masque même sous 520px. La pastille est aria-hidden — le compte est
+       repris dans l'aria-label du lien, pour n'être annoncé qu'une fois. */
+    if (item.badgeId) {
+      const pastille = document.createElement("i");
+      pastille.id = item.badgeId;
+      pastille.className = "nav-count";
+      pastille.hidden = true;
+      pastille.setAttribute("aria-hidden", "true");
+      a.appendChild(pastille);
     }
     el.appendChild(a);
   });
@@ -342,31 +361,81 @@ function renderNav(active) {
 }
 
 /**
- * Met à jour la pastille des notifications non lues.
+ * Pose (ou retire) un compte sur une pastille de la barre.
+ * Retourné à part parce que DEUX entrées en portent une : la cloche et
+ * l'entrée « Messages ». Une seule écriture, donc pas de dérive entre ce que
+ * l'œil voit et ce que le lecteur d'écran annonce.
+ */
+function setNavBadge(badgeId, hostId, count, libelleZero, libelleUn, libellePluriel) {
+  const badge = document.getElementById(badgeId);
+  const host = document.getElementById(hostId);
+  if (!badge) return;
+
+  if (count > 0) {
+    badge.textContent = count > 99 ? "99+" : String(count);
+    badge.hidden = false;
+    const libelle = `${count > 1 ? libellePluriel : libelleUn}`.replace("{n}", String(count));
+    if (host) { host.title = libelle; host.setAttribute("aria-label", libelle); }
+    return;
+  }
+
+  badge.textContent = "";
+  badge.hidden = true;
+  if (!host) return;
+  /* Retour à zéro. Une entrée ICÔNE SEULE (la cloche) doit garder son libellé,
+     sinon elle redevient muette. Une entrée TEXTE, elle, se suffit : lui poser
+     un aria-label et une infobulle qui répètent le mot déjà écrit n'ajoute
+     rien et fait apparaître une bulle d'aide vide de sens au survol. */
+  if (host.classList.contains("icon-btn")) {
+    host.title = libelleZero;
+    host.setAttribute("aria-label", libelleZero);
+  } else {
+    host.removeAttribute("title");
+    host.removeAttribute("aria-label");
+  }
+}
+
+/**
+ * Met à jour les pastilles de la barre : notifications non lues (cloche) et
+ * messages non lus (entrée « Messages »).
+ *
+ * UN SEUL APPEL RÉSEAU POUR LES DEUX. Le compteur de messages voyage dans la
+ * charge utile de /api/client/notifications/count, déjà appelée une fois par
+ * rendu de page. Un second endpoint aurait doublé le coût de CHAQUE page de
+ * l'espace client — 300 req/min par IP sur /api/, ce n'est pas un budget qu'on
+ * dépense pour une pastille (voir shared/messagerie.js §5).
+ *
  * Volontairement silencieuse : une pastille absente ne doit jamais casser
- * la page ni afficher d'erreur au client.
+ * la page ni afficher d'erreur au client. Si le serveur ne sert pas encore le
+ * champ des messages, la pastille reste simplement cachée.
  */
 async function refreshNotificationBadge() {
-  const badge = document.getElementById("nav-bell-count");
-  const bell = document.getElementById("nav-bell");
-  if (!badge || !getToken()) return;
+  if (!getToken()) return;
+  if (!document.getElementById("nav-bell-count") && !document.getElementById("nav-messages-count")) return;
 
-  let unread = 0;
+  let data;
   try {
-    const data = await api("/api/client/notifications/count");
-    unread = Number(data && data.unread) || 0;
+    data = await api("/api/client/notifications/count");
   } catch {
-    return; // compteur indisponible : on laisse la pastille en l'état
+    return; // compteur indisponible : on laisse les pastilles en l'état
   }
 
-  if (unread > 0) {
-    badge.textContent = unread > 99 ? "99+" : String(unread);
-    badge.hidden = false;
-    const libelle = `Notifications — ${unread} non lue${unread > 1 ? "s" : ""}`;
-    if (bell) { bell.title = libelle; bell.setAttribute("aria-label", libelle); }
-  } else {
-    badge.textContent = "";
-    badge.hidden = true;
-    if (bell) { bell.title = "Notifications"; bell.setAttribute("aria-label", "Notifications"); }
-  }
+  const unread = Number(data && data.unread) || 0;
+  setNavBadge(
+    "nav-bell-count", "nav-bell", unread,
+    "Notifications", "Notifications — 1 non lue", "Notifications — {n} non lues"
+  );
+
+  /* Le nom du champ n'est pas encore figé côté serveur : on accepte les trois
+     écritures plausibles plutôt que d'exiger la bonne. Zéro coût, et la
+     pastille ne dépend pas d'un accord de nommage. */
+  const messages =
+    Number(data && (data.messagesNonLus ?? data.unreadMessages ?? data.messages)) || 0;
+  /* Le libellé accessible CONTIENT le mot visible « Messages » : c'est ce
+     qu'exige WCAG 2.5.3, et c'est ce qui permet à une commande vocale de
+     dire « clique sur Messages » quand la pastille affiche 3. */
+  setNavBadge(
+    "nav-messages-count", "nav-messages", messages,
+    "Messages", "Messages — 1 non lu", "Messages — {n} non lus"
+  );
 }

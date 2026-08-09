@@ -1565,6 +1565,46 @@ body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
   text-align: center;
 }
 
+/* --- Pastille de comptage sur une entrée TEXTE de la barre ----------------
+   `.badge-count` ci-dessus est calée dans le COIN d'un bouton rond de 44px
+   (la cloche des notifications) : elle est en position absolue. Posée sur une
+   entrée large comme « MESSAGES », elle atterrirait au-dessus des lettres.
+
+   `.nav-count` en est la variante EN LIGNE : elle suit le libellé comme un
+   mot de plus, et se comporte donc correctement dans les trois régimes de la
+   barre — rangée horizontale, tiroir mobile pleine largeur (§19), et repli
+   « icônes seules » sous 520px (§15) où `.nav a` passe à font-size: 0.
+   C'est pour ce dernier cas que la taille est redonnée en dur ici, comme le
+   fait déjà §15 pour les SVG : sans elle, la pastille disparaîtrait avec le
+   libellé qu'elle accompagne.
+
+   `hidden` est la seule commande d'affichage — un compteur à zéro n'existe
+   pas à l'écran, et aucune classe n'est à synchroniser. */
+.nav-count {
+  display: inline-block;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 7px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ek-danger, #BC2F1E);
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: middle;
+}
+.nav-count[hidden] { display: none; }
+
+/* Dans le tiroir mobile (§19), l'entrée occupe toute la largeur : la pastille
+   est repoussée au bout de la ligne, là où l'œil la cherche. */
+@media (max-width: 900px) {
+  .topbar[data-ek-nav-js][data-ek-nav="open"] > .nav > a > .nav-count { margin-left: auto; }
+}
+
 
 /* ==========================================================================
    18. VITRINE PUBLIQUE — SOCLE COMMUN AUX 5 PAGES

@@ -280,6 +280,8 @@ model User {
   notifications Notification[]
   /// Dossier client : pièces justificatives déposées par le titulaire.
   documents     ClientDocument[]
+  /// Messagerie sécurisée : UNE conversation par titulaire, avec la banque.
+  conversation  Conversation?
 
   @@index([status])
 }
@@ -410,6 +412,136 @@ model Notification {
   @@index([userId, createdAt])
 }
 
+/// ═══════════════════════════════════════════════════════════════════════════
+/// MESSAGERIE SÉCURISÉE — le titulaire écrit à son conseiller, la banque répond.
+///
+/// UNE SEULE CONVERSATION PAR TITULAIRE (`userId` est @unique). Ce n'est pas une
+/// simplification : c'est la forme qui rend la confidentialité DÉMONTRABLE.
+/// Le client n'a aucun identifiant de fil à fournir — il n'en existe qu'un, et
+/// il se déduit du porteur du jeton. Aucune route cliente n'accepte donc
+/// d'identifiant de conversation ni de message : il n'y a littéralement pas de
+/// surface d'IDOR à protéger, plutôt qu'une surface protégée par un `where`
+/// qu'un futur remaniement pourrait oublier.
+///
+/// PAS DE CONSEILLER ATTITRÉ EN BASE, ET C'EST DÉLIBÉRÉ. `AdminUser` n'a aucune
+/// relation d'affectation vers `User` dans ce schéma. Le fil est donc
+/// « client ↔ banque » : n'importe quel administrateur répond, et chaque
+/// réponse porte le NOM de son auteur (`Message.senderName`, figé à l'envoi).
+/// Le client voit une personne, la banque garde la souplesse d'un guichet.
+///
+/// ⚠️ `Message.body` EST DU TEXTE ÉCRIT PAR UN UTILISATEUR et relu par un
+/// administrateur. Il est stocké BRUT — ni HTML, ni Markdown, ni échappement —
+/// et doit être rendu par `textContent` des deux côtés. Aucune route ne le
+/// renvoie dans un contexte qui l'interpréterait.
+/// ═══════════════════════════════════════════════════════════════════════════
+model Conversation {
+  id String @id @default(uuid())
+
+  /// @unique : UNE conversation par titulaire. C'est la clé d'accès du client
+  /// (jamais `id`), et la contrainte qui arbitre la course de deux requêtes
+  /// simultanées qui voudraient créer le même fil.
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// OPEN (défaut) · CLOSED — « classée » par la banque, ce qui la sort de la
+  /// corbeille par défaut du back-office. String et non enum, comme Card.tier :
+  /// ajouter un état ne demandera pas de migration.
+  /// ⚠️ CLOSED N'INTERDIT RIEN AU CLIENT : il peut toujours écrire, et son
+  /// message ROUVRE le fil. Une banque qui fermerait la porte à un client parce
+  /// qu'un employé a cliqué « classer » serait une banque injoignable.
+  status String @default("OPEN")
+
+  createdAt DateTime @default(now())
+
+  // ── Dénormalisations : elles servent la CORBEILLE et la PASTILLE ──────────
+  // Toutes sont écrites dans la MÊME transaction que le message qui les change.
+  // Sans elles, afficher la corbeille du back-office coûterait une requête par
+  // conversation (dernier message, compteur), et la pastille sondée toutes les
+  // 30 s balaierait la table des messages. Avec elles, les deux tiennent en UNE
+  // lecture indexée.
+
+  /// Instant du dernier message, toutes provenances : c'est l'ordre de la corbeille.
+  lastMessageAt DateTime @default(now())
+  /// Dernier numéro d'ordre attribué dans ce fil (0 = fil encore vide).
+  /// C'est LUI qui distribue `Message.seq`, sous le verrou de ligne de l'UPDATE.
+  lastSeq       Int      @default(0)
+  /// Provenance du dernier message (CLIENT | ADMIN), pour l'aperçu de la corbeille.
+  lastSenderType String?
+  /// Premiers caractères du dernier message, pour l'aperçu de la corbeille.
+  /// ⚠️ TEXTE ÉCRIT PAR UN UTILISATEUR : `textContent`, jamais `innerHTML`.
+  lastPreview    String?
+
+  /// Non-lus de chaque côté. INVARIANT : ils ne peuvent dériver que VERS LE
+  /// HAUT (un incrément dont la transaction serait perdue), et chaque marquage
+  /// « lu » les REMET À ZÉRO de façon autoritaire — la dérive ne survit donc
+  /// jamais à une lecture. `Message.readAt` reste la vérité par message.
+  unreadForClient Int @default(0)
+  unreadForAdmin  Int @default(0)
+
+  /// Dernière relève de chaque côté (« vu à 14 h 32 »).
+  clientLastReadAt DateTime?
+  adminLastReadAt  DateTime?
+
+  messages Message[]
+
+  /// Corbeille du back-office : filtre sur l'état, tri sur la date.
+  @@index([status, lastMessageAt])
+  /// « Tout, du plus récent au plus ancien », sans filtre d'état.
+  @@index([lastMessageAt])
+}
+
+/// Un message du fil. Immuable : rien ne le modifie après l'envoi, sauf `readAt`.
+/// Aucune route ne le supprime — une correspondance bancaire est une trace, et
+/// un client qui pourrait effacer ce qu'il a écrit à son conseiller effacerait
+/// aussi la preuve de ce que la banque lui a répondu.
+model Message {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  /// NUMÉRO D'ORDRE DANS LE FIL : 1, 2, 3… attribué par Conversation.lastSeq
+  /// dans la transaction d'écriture. C'est le CURSEUR du sondage
+  /// (`?apres=<seq>`) et l'ordre d'affichage.
+  ///
+  /// Pourquoi pas `createdAt` comme curseur : deux messages écrits dans la même
+  /// milliseconde sont départagés par un entier, jamais par un horodatage —
+  /// avec `createdAt > x`, l'un des deux serait sauté par le sondage et
+  /// n'apparaîtrait jamais à l'écran. Pourquoi pas `id` : un uuid v4 n'est pas
+  /// ordonné.
+  seq Int
+
+  /// CLIENT (le titulaire) | ADMIN (la banque). String et non enum : même
+  /// raison que `status` ci-dessus.
+  senderType String
+
+  /// Administrateur auteur, quand senderType = ADMIN.
+  /// ON DELETE SET NULL : supprimer un employé ne doit pas effacer ce que la
+  /// banque a écrit à un client.
+  senderAdminId String?
+  senderAdmin   AdminUser? @relation(fields: [senderAdminId], references: [id])
+  /// Nom du conseiller FIGÉ À L'ENVOI. Redondant avec senderAdmin.name, et
+  /// c'est le but : le jour où l'employé quitte la banque, le client doit
+  /// toujours lire « Réponse de Marie Dupont », pas « Réponse de (supprimé) ».
+  senderName    String?
+
+  /// CORPS DU MESSAGE, EN TEXTE BRUT.
+  /// ⚠️ Écrit par un humain, relu par un humain, JAMAIS interprété : ni HTML,
+  /// ni Markdown, ni lien cliquable fabriqué côté serveur. Les caractères de
+  /// contrôle sont retirés à l'écriture (routes/messages.ts) — un octet NUL est
+  /// d'ailleurs REFUSÉ par une colonne `text` de Postgres.
+  body String
+
+  createdAt DateTime  @default(now())
+  /// Instant où le DESTINATAIRE a relevé ce message (« lu »). null = non lu.
+  readAt    DateTime?
+
+  /// Le numéro d'ordre est unique DANS le fil : c'est la contrainte qui rend
+  /// impossible deux messages de même rang si deux envois se croisaient.
+  /// Cet index sert aussi le sondage (`conversationId` + `seq > curseur`).
+  @@unique([conversationId, seq])
+  @@index([conversationId, createdAt])
+}
+
 /// Carnet de bénéficiaires du client. Un bénéficiaire fraîchement ajouté est
 /// inutilisable pendant 24 h (usableAt), sauf déblocage anticipé par l'admin.
 model Beneficiary {
@@ -454,6 +586,8 @@ model AdminUser {
   approvedBeneficiaries   Beneficiary[]
   /// Pièces du dossier client validées ou refusées par cet administrateur.
   reviewedClientDocuments ClientDocument[]
+  /// Réponses écrites par cet administrateur dans la messagerie sécurisée.
+  sentMessages            Message[]
 }
 
 model Account {

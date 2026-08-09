@@ -1,8 +1,11 @@
+import path from "node:path";
+import fs from "node:fs/promises";
 import nodemailer, { type Transporter } from "nodemailer";
 import { env } from "./env.js";
 import { prisma } from "./prisma.js";
 import { decryptSecret } from "./crypto.js";
 import { SINGLETON_ID } from "./siteConfig.js";
+import { UPLOADS_DIR, SHARED_DIR } from "./storage.js";
 
 /**
  * ENVOI D'E-MAILS — best effort, jamais bloquant.
@@ -604,6 +607,262 @@ function echapper(valeur: string): string {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Logo du bandeau
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * LE LOGO DANS UN E-MAIL N'EST JAMAIS ACQUIS.
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Gmail, Outlook et la plupart des messageries BLOQUENT les images distantes
+ * tant que le destinataire ne les autorise pas, et un courrier de banque dont le
+ * bandeau serait vide chez la moitié des lecteurs serait un recul, pas une
+ * amélioration. D'où les quatre règles suivies ici, dans cet ordre :
+ *
+ *   1. le NOM de la banque reste écrit EN TEXTE dans le bandeau, image ou pas.
+ *      Le logo s'ajoute à côté du nom, il ne le remplace jamais — c'est pourquoi
+ *      le réglage « logo_seul » (logoDisplayMode), qui vaut pour les pages web et
+ *      les PDF, n'est délibérément PAS repris ici : sur une page, une image
+ *      manquante est un accident ; dans une boîte de réception, c'est le cas
+ *      NORMAL. Voir bandeauMarque().
+ *   2. l'adresse de l'image est ABSOLUE et en https, fabriquée depuis
+ *      PUBLIC_BASE_URL (baseUrlPublique) et JAMAIS depuis un en-tête de requête —
+ *      un en-tête Host est falsifiable par l'appelant, et « /uploads/logo.png »
+ *      ne veut rien dire dans une boîte de réception. Sans racine publique
+ *      utilisable (développement, PUBLIC_BASE_URL absent → localhost), on
+ *      n'écrit AUCUNE balise <img> : une icône cassée est pire que pas de logo.
+ *   3. l'image porte un attribut alt (le nom de la banque) et des dimensions
+ *      EXPLICITES en attributs width/height — Outlook ignore le dimensionnement
+ *      par CSS, et sans dimensions la mise en page saute pendant le chargement.
+ *      Ces dimensions sont lues dans le fichier lui-même : jamais devinées, donc
+ *      jamais déformantes.
+ *   4. tout ce qui n'est pas certain fait retomber sur le bandeau texte seul :
+ *      logo absent, hors des dossiers autorisés, disparu du disque, format
+ *      douteux, en-tête illisible. Le repli est la règle, pas l'exception.
+ */
+
+/** Logo prêt à poser dans le bandeau : adresse absolue et dimensions affichées. */
+interface LogoEmail {
+  /** URL absolue https, telle qu'elle partira dans le src. */
+  src: string;
+  width: number;
+  height: number;
+}
+
+/**
+ * Formats retenus pour l'e-mail. Le téléversement (lib/uploads.ts) en accepte
+ * davantage, mais :
+ *   • SVG   : supprimé par Gmail et par Outlook (lib/pdf.ts le refuse déjà aussi) ;
+ *   • WebP  : ignoré par Outlook pour Windows.
+ * Un logo dans l'un de ces deux formats ne casse rien : on retombe sur le texte.
+ */
+const EXTENSIONS_LOGO_EMAIL = new Set([".png", ".jpg", ".jpeg", ".gif"]);
+
+/** Encombrement maximal du logo dans le bandeau, en pixels CSS. */
+const LOGO_HAUTEUR_MAX = 44;
+const LOGO_LARGEUR_MAX = 200;
+
+/** En-tête suffisant pour lire les dimensions des trois formats retenus. */
+const OCTETS_ENTETE = 256 * 1024;
+
+/** Le fichier est relu au plus une fois par minute (envois en série). */
+const TTL_LOGO_MS = 60_000;
+
+let cacheLogo: { cle: string; valeur: LogoEmail | null; expire: number } | null = null;
+
+/** Un seul avertissement par processus : ce n'est pas une panne, c'est un réglage. */
+let baseNonPubliqueSignalee = false;
+
+/**
+ * Racine publique utilisable DANS UNE IMAGE, ou null.
+ *
+ * Plus stricte que baseUrlPublique() : pour un lien, « http://localhost:4100/… »
+ * est seulement inutilisable ; pour une image, c'est une icône cassée dans toutes
+ * les boîtes du monde. On exige donc https ET un hôte qui ne soit pas la machine
+ * du serveur. Une valeur sans schéma (« ekbanking.fr ») est rejetée par new URL().
+ */
+function racineImagePublique(): string | null {
+  const base = baseUrlPublique();
+  let url: URL;
+  try {
+    url = new URL(base);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  const hote = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (hote === "localhost" || hote === "127.0.0.1" || hote === "::1" || hote.endsWith(".local")) {
+    return null;
+  }
+  return base.replace(/\/+$/, "");
+}
+
+/**
+ * Résout l'URL enregistrée en administration vers un fichier du disque.
+ *
+ * Même liste blanche que lib/pdf.ts : seuls /uploads/ et /shared/img/ sont
+ * acceptés, et le nom doit être un nom de fichier simple (toute traversée « ../ »
+ * ou tout sous-dossier est refusé). Conséquence VOULUE : une URL absolue vers un
+ * tiers (« https://exemple.net/logo.png ») est refusée — elle ferait fuiter à ce
+ * tiers l'adresse IP et l'heure d'ouverture de chaque client de la banque.
+ */
+function situerLogo(url: string): { fichier: string; chemin: string } | null {
+  const table: ReadonlyArray<readonly [string, string]> = [
+    ["/uploads/", UPLOADS_DIR],
+    ["/shared/img/", path.join(SHARED_DIR, "img")],
+  ];
+  for (const [prefixe, racine] of table) {
+    if (!url.startsWith(prefixe)) continue;
+    const reste = url.slice(prefixe.length);
+    const nom = path.basename(reste);
+    if (nom !== reste || nom === "" || nom === "." || nom === "..") return null;
+    if (!EXTENSIONS_LOGO_EMAIL.has(path.extname(nom).toLowerCase())) return null;
+    // Le nom est encodé pour l'URL, jamais pour le disque.
+    return { fichier: path.join(racine, nom), chemin: `${prefixe}${encodeURIComponent(nom)}` };
+  }
+  return null;
+}
+
+/**
+ * Dimensions réelles d'une image PNG, GIF ou JPEG, lues dans son en-tête.
+ * Renvoie null si l'en-tête n'est pas reconnu : on préfère ne pas afficher
+ * d'image plutôt que d'en afficher une aux proportions inventées.
+ */
+function dimensionsImage(buf: Buffer): { w: number; h: number } | null {
+  // PNG : signature 8 octets, puis le bloc IHDR (largeur et hauteur en big-endian).
+  if (buf.length >= 24 && buf.readUInt32BE(0) === 0x89504e47 && buf.readUInt32BE(4) === 0x0d0a1a0a) {
+    if (buf.toString("latin1", 12, 16) !== "IHDR") return null;
+    return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+  }
+  // GIF : « GIF87a » / « GIF89a », puis largeur et hauteur en little-endian.
+  if (buf.length >= 10 && buf.toString("latin1", 0, 3) === "GIF") {
+    return { w: buf.readUInt16LE(6), h: buf.readUInt16LE(8) };
+  }
+  // JPEG : parcours des segments jusqu'au SOF, qui porte les dimensions.
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i + 3 < buf.length) {
+      if (buf[i] !== 0xff) return null; // flux désynchronisé : on renonce
+      let marqueur = buf[i + 1] as number;
+      // Les octets de bourrage 0xFF se répètent avant le vrai marqueur.
+      while (marqueur === 0xff && i + 2 < buf.length) {
+        i += 1;
+        marqueur = buf[i + 1] as number;
+      }
+      // Marqueurs sans charge utile, et début des données compressées.
+      if (marqueur === 0x01 || (marqueur >= 0xd0 && marqueur <= 0xd7)) {
+        i += 2;
+        continue;
+      }
+      if (marqueur === 0xd9 || marqueur === 0xda) return null;
+      const taille = buf.readUInt16BE(i + 2);
+      if (taille < 2) return null;
+      const estSOF =
+        marqueur >= 0xc0 && marqueur <= 0xcf && marqueur !== 0xc4 && marqueur !== 0xc8 && marqueur !== 0xcc;
+      if (estSOF) {
+        if (i + 9 > buf.length) return null;
+        return { w: buf.readUInt16BE(i + 7), h: buf.readUInt16BE(i + 5) };
+      }
+      i += 2 + taille;
+    }
+    return null;
+  }
+  return null;
+}
+
+/** Lit l'en-tête du fichier sans jamais charger les 4 Mo autorisés au téléversement. */
+async function lireEntete(fichier: string): Promise<Buffer | null> {
+  let handle;
+  try {
+    handle = await fs.open(fichier, "r");
+    const buf = Buffer.alloc(OCTETS_ENTETE);
+    const { bytesRead } = await handle.read(buf, 0, OCTETS_ENTETE, 0);
+    return buf.subarray(0, bytesRead);
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+/**
+ * Logo réellement affichable dans un e-mail, ou null (bandeau texte seul).
+ * NE LÈVE JAMAIS : une image introuvable ne doit pas empêcher un courrier de partir.
+ */
+async function logoPourEmail(brut: string | null | undefined): Promise<LogoEmail | null> {
+  const logoUrl = (brut ?? "").trim();
+  if (!logoUrl) return null;
+
+  const base = racineImagePublique();
+  if (!base) {
+    if (!baseNonPubliqueSignalee) {
+      baseNonPubliqueSignalee = true;
+      console.warn(
+        "[mailer] Un logo est configuré mais PUBLIC_BASE_URL n'est pas une adresse https " +
+          "publique : les e-mails partent avec le nom de la banque en texte, sans image. " +
+          "C'est le comportement voulu — une adresse locale donnerait une image cassée."
+      );
+    }
+    return null;
+  }
+
+  const cle = `${base}|${logoUrl}`;
+  const maintenant = Date.now();
+  if (cacheLogo && cacheLogo.cle === cle && cacheLogo.expire > maintenant) return cacheLogo.valeur;
+
+  let valeur: LogoEmail | null = null;
+  const place = situerLogo(logoUrl);
+  if (place) {
+    const entete = await lireEntete(place.fichier);
+    const taille = entete ? dimensionsImage(entete) : null;
+    if (taille && taille.w > 0 && taille.h > 0) {
+      // Réduction proportionnelle, jamais d'agrandissement (un logo agrandi est flou).
+      const facteur = Math.min(1, LOGO_HAUTEUR_MAX / taille.h, LOGO_LARGEUR_MAX / taille.w);
+      valeur = {
+        src: `${base}${place.chemin}`,
+        width: Math.max(1, Math.round(taille.w * facteur)),
+        height: Math.max(1, Math.round(taille.h * facteur)),
+      };
+    }
+  }
+
+  cacheLogo = { cle, valeur, expire: maintenant + TTL_LOGO_MS };
+  return valeur;
+}
+
+/**
+ * Bandeau de marque : le logo À CÔTÉ du nom, jamais à sa place (voir la règle 1).
+ *
+ * Le logo est posé sur une pastille BLANCHE et non sur le vert du bandeau : le
+ * logo livré par défaut est lui-même vert foncé #213A38 — exactement la couleur
+ * du bandeau — et il disparaîtrait. Le fond blanc est par ailleurs celui sur
+ * lequel ce même fichier est déjà imprimé dans les PDF : un logo lisible sur le
+ * papier l'est sur la pastille.
+ *
+ * Si l'image est bloquée par la messagerie, il reste une pastille blanche portant
+ * le texte de remplacement, et le nom de la banque en toutes lettres à côté.
+ */
+function bandeauMarque(marque: string, logo: LogoEmail | null): string {
+  const police = "font-family:Arial,Helvetica,sans-serif;";
+  const nom =
+    `<span style="${police}font-size:19px;font-weight:700;letter-spacing:0.04em;color:#FFFFFF;">` +
+    `${echapper(marque)}</span>`;
+
+  if (!logo) {
+    return `<tr><td style="background:${VERT_BANQUE};padding:22px 28px;${police}">${nom}</td></tr>`;
+  }
+
+  return `<tr><td style="background:${VERT_BANQUE};padding:18px 28px;${police}">
+          <table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr>
+            <td valign="middle" style="background:#FFFFFF;border-radius:8px;padding:7px 10px;line-height:0;font-size:0;">
+              <img src="${echapper(logo.src)}" width="${logo.width}" height="${logo.height}" alt="${echapper(marque)}" border="0"
+                   style="display:block;width:${logo.width}px;height:${logo.height}px;border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;" />
+            </td>
+            <td valign="middle" style="padding-left:14px;">${nom}</td>
+          </tr></table>
+        </td></tr>`;
+}
+
+// ─────────────────────────────────────────────────────────────
 // Gabarit HTML
 // ─────────────────────────────────────────────────────────────
 
@@ -622,11 +881,13 @@ interface EnveloppeOptions {
   /** Corps déjà en HTML : c'est lui qui porte le titre, les paragraphes, le bouton. */
   corpsHtml: string;
   pied: string;
+  /** Logo du bandeau, déjà résolu. Absent ou null = bandeau texte seul. */
+  logo?: LogoEmail | null;
 }
 
 /** Enveloppe commune : bandeau de marque, corps, pied de page. */
 function enveloppe(options: EnveloppeOptions): string {
-  const { marque, corpsHtml, pied } = options;
+  const { marque, corpsHtml, pied, logo } = options;
   return `<!doctype html>
 <html lang="fr">
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>${echapper(marque)}</title></head>
@@ -634,9 +895,7 @@ function enveloppe(options: EnveloppeOptions): string {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${FOND};padding:28px 12px;">
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid #E1E6E4;">
-        <tr><td style="background:${VERT_BANQUE};padding:22px 28px;">
-          <span style="font-size:19px;font-weight:700;letter-spacing:0.04em;color:#FFFFFF;">${echapper(marque)}</span>
-        </td></tr>
+        ${bandeauMarque(marque, logo ?? null)}
         <tr><td style="padding:28px;font-family:Arial,Helvetica,sans-serif;">
           ${corpsHtml}
         </td></tr>
@@ -658,6 +917,8 @@ interface GabaritOptions {
   bouton?: { label: string; href: string };
   /** Mention discrète en pied de message. */
   pied: string;
+  /** Logo du bandeau, déjà résolu (logoPourEmail). Absent = bandeau texte seul. */
+  logo?: LogoEmail | null;
 }
 
 /**
@@ -669,7 +930,7 @@ interface GabaritOptions {
  * passent par rendreModele() : leur corps est du HTML écrit par l'administrateur.
  */
 export function gabaritEmail(options: GabaritOptions): { html: string; text: string } {
-  const { marque, titre, paragraphes, bouton, pied } = options;
+  const { marque, titre, paragraphes, bouton, pied, logo } = options;
 
   const corpsHtml =
     `<h1 style="${STYLE_TITRE}">${echapper(titre)}</h1>` +
@@ -697,7 +958,7 @@ export function gabaritEmail(options: GabaritOptions): { html: string; text: str
     pied,
   ].join("\n");
 
-  return { html: enveloppe({ marque, corpsHtml, pied }), text };
+  return { html: enveloppe({ marque, corpsHtml, pied, logo }), text };
 }
 
 /**
@@ -1077,18 +1338,34 @@ function substituerHtml(gabarit: string, variables: Record<string, string>): str
   });
 }
 
-/** Nom affiché de la banque, lu dans la configuration (jamais une constante). */
-async function nomDeLaBanque(): Promise<string> {
+/** Identité de marque telle qu'elle apparaît dans le bandeau des e-mails. */
+export interface MarqueEmail {
+  /** Nom affiché, lu dans la configuration (jamais une constante). */
+  nom: string;
+  /** URL du logo TELLE QU'ENREGISTRÉE (/uploads/… ou /shared/img/…), ou null. */
+  logoUrl: string | null;
+}
+
+/**
+ * Marque et logo en UNE SEULE lecture. La colonne logoUrl vient s'ajouter au
+ * select existant : afficher le logo ne coûte donc aucune requête de plus.
+ *
+ * Ne passe pas par getSiteSetting(), qui créerait la ligne : envoyer un courrier
+ * n'écrit pas en base. Ne lève jamais — la marque ne doit pas empêcher un envoi.
+ */
+async function lireMarqueEmail(): Promise<MarqueEmail> {
   try {
     const setting = await prisma.siteSetting.findUnique({
       where: { id: SINGLETON_ID },
-      select: { brandPrefix: true, brandSuffix: true },
+      select: { brandPrefix: true, brandSuffix: true, logoUrl: true },
     });
-    if (!setting) return "EKBANKING";
-    return `${setting.brandPrefix}${setting.brandSuffix}`.trim() || "EKBANKING";
+    if (!setting) return { nom: "EKBANKING", logoUrl: null };
+    return {
+      nom: `${setting.brandPrefix}${setting.brandSuffix}`.trim() || "EKBANKING",
+      logoUrl: setting.logoUrl,
+    };
   } catch {
-    // La marque ne doit pas empêcher un e-mail de partir.
-    return "EKBANKING";
+    return { nom: "EKBANKING", logoUrl: null };
   }
 }
 
@@ -1115,9 +1392,14 @@ export async function rendreModele(
   sujetBrut: string,
   corpsBrut: string,
   variables: Record<string, unknown>,
-  marqueForcee?: string
+  /** Marque déjà lue par l'appelant : évite une seconde requête sur la même ligne. */
+  marqueForcee?: MarqueEmail
 ): Promise<ModeleRendu> {
-  const marque = marqueForcee ?? (await nomDeLaBanque());
+  const identite = marqueForcee ?? (await lireMarqueEmail());
+  const marque = identite.nom;
+  // Résolu ici et non dans enveloppe() : la résolution touche le disque, elle a
+  // sa place dans une fonction déjà asynchrone, pas dans un assembleur de HTML.
+  const logo = await logoPourEmail(identite.logoUrl);
 
   const valeurs: Record<string, string> = { marque, date: new Date().toLocaleString("fr-FR") };
   for (const [k, v] of Object.entries(variables)) {
@@ -1148,7 +1430,7 @@ export async function rendreModele(
   return {
     cle,
     sujet,
-    html: enveloppe({ marque, corpsHtml: corps, pied }),
+    html: enveloppe({ marque, corpsHtml: corps, pied, logo }),
     text: `${marque}\n\n${htmlEnTexte(corps)}\n\n${pied}`,
     variablesManquantes: [...manquantes],
   };
@@ -1281,7 +1563,8 @@ export async function envoyerEmailVerification(
   prenom: string,
   token: string
 ): Promise<ResultatEnvoi> {
-  const marque = await nomDeLaBanque();
+  const identite = await lireMarqueEmail();
+  const marque = identite.nom;
   const lien = lienVerification(token);
 
   try {
@@ -1292,7 +1575,7 @@ export async function envoyerEmailVerification(
         modele.sujet,
         modele.corpsHtml,
         { prenom, email: destinataire, lien },
-        marque
+        identite
       );
       return await envoyerEmail({
         to: destinataire,
@@ -1319,6 +1602,7 @@ export async function envoyerEmailVerification(
     ],
     bouton: { label: "Confirmer mon adresse", href: lien },
     pied: piedDePage(marque),
+    logo: await logoPourEmail(identite.logoUrl),
   });
 
   return envoyerEmail({ to: destinataire, subject: `${marque} — confirmez votre adresse email`, html, text });
@@ -1331,7 +1615,8 @@ export async function envoyerEmailVerification(
  * permette à l'administrateur de se dépanner seul.
  */
 export async function envoyerEmailEssai(destinataire: string): Promise<ResultatEnvoi> {
-  const marque = await nomDeLaBanque();
+  const identite = await lireMarqueEmail();
+  const marque = identite.nom;
   const etat = await decrireConfigSmtp();
 
   const { html, text } = gabaritEmail({
@@ -1345,6 +1630,7 @@ export async function envoyerEmailEssai(destinataire: string): Promise<ResultatE
       `Envoyé le ${new Date().toLocaleString("fr-FR")}.`,
     ],
     pied: piedDePage(marque),
+    logo: await logoPourEmail(identite.logoUrl),
   });
 
   return envoyerEmail({ to: destinataire, subject: `${marque} — message d'essai`, html, text });

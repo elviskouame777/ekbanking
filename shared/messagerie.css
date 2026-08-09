@@ -1,0 +1,602 @@
+/* ==========================================================================
+   EKBANKING — MESSAGERIE : HABILLAGE PARTAGÉ
+   --------------------------------------------------------------------------
+   Un SEUL fichier pour les deux interfaces (/app/messages.html et
+   /admin/messages.html). Deux copies auraient divergé au premier ajustement,
+   et la messagerie est précisément l'endroit où les deux côtés doivent se
+   ressembler : ce que le client voit à gauche, le conseiller le voit à
+   droite, avec la même hiérarchie et les mêmes distances.
+
+   RÈGLES DE TENUE — identiques à client-app/style.css
+   · Aucune couleur en dur : uniquement des tokens var(--ek-*) de theme.css.
+   · Aucune règle ne redéfinit un composant du thème (.card, .msg, .badge,
+     boutons, champs) : on ne fait qu'AJOUTER les pièces propres au fil.
+   · Les sélecteurs s'accrochent au contrat de classes de shared/messagerie.js
+     (.ek-fil, .ek-bulle, .ek-compose…), jamais à une structure de balises.
+
+   LE POINT DE CONTRASTE À NE PAS DÉFAIRE
+   La bulle « moi » est un aplat vert forêt : son texte DOIT être
+   --ek-on-green et son horodatage --ek-on-green-muted (8,1:1 sur #213A38).
+   Reprendre --ek-gray pour l'heure, comme dans la bulle reçue, la rendrait
+   illisible sur le vert. C'est la seule vraie chausse-trappe de ce fichier.
+
+   SECTIONS
+    1. Mise en page à deux volets (back-office)
+    2. Liste des conversations (back-office)
+    3. Le fil
+    4. Séparateur de journée
+    5. Bulles
+    6. État vide / chargement
+    7. Bouton « nouveaux messages »
+    8. Zone de rédaction
+    9. Responsive
+   ========================================================================== */
+
+
+/* ==========================================================================
+   1. MISE EN PAGE À DEUX VOLETS — /admin/messages.html
+   Colonne des conversations à gauche, fil à droite. Sous 900px, la page
+   bascule en « une vue à la fois » : la liste, PUIS le fil (voir §9).
+   ========================================================================== */
+
+.ek-msg-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  gap: var(--ek-sp-4);
+  align-items: start;
+}
+
+/* Les deux volets sont des .card : on ne leur ajoute qu'un rembourrage nul
+   côté liste (les lignes portent le leur) et une hauteur commune. */
+.ek-msg-volet {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* Hauteur bornée par la fenêtre : sur un écran de 13 pouces le fil reste
+     visible sans faire défiler la page entière, et sur un grand écran il ne
+     s'étire pas indéfiniment. */
+  height: clamp(420px, 68vh, 720px);
+}
+
+.ek-msg-volet--liste { padding: 0; overflow: hidden; }
+
+.ek-msg-volet-tete {
+  flex: none;
+  display: flex;
+  /* `wrap` n'est pas décoratif : à 375 px, l'identité du client et ses trois
+     commandes (« Liste », « Classer », « Fiche client ») pèsent ensemble plus
+     que la largeur de l'écran. Sans retour à la ligne, le bloc de gauche est
+     comprimé à quelques dizaines de pixels et le nom du titulaire se replie
+     PAR-DESSUS les boutons — mesuré sur téléphone. */
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ek-sp-3);
+  padding: var(--ek-sp-4);
+  border-bottom: 1px solid var(--ek-line);
+}
+.ek-msg-volet-tete h2,
+.ek-msg-volet-tete h3 {
+  margin: 0;
+  font-size: var(--ek-fs-md);
+  font-weight: 600;
+}
+.ek-msg-volet-tete .ek-msg-sous {
+  margin: 2px 0 0;
+  color: var(--ek-gray);
+  font-size: var(--ek-fs-xs);
+}
+
+/* --- PIÈGE : `hidden` NE SUFFIT PAS SUR UN BOUTON ------------------------
+   theme.css §5 donne `display: inline-flex` à tout bouton et à tout `.btn`.
+   Une déclaration d'AUTEUR l'emporte sur la feuille du NAVIGATEUR, quelle que
+   soit la spécificité — et c'est la feuille du navigateur qui porte
+   `[hidden] { display: none }`. Un bouton marqué `hidden` reste donc
+   parfaitement visible, et cliquable.
+
+   Le dépôt connaît déjà ce piège (client-app/style.css,
+   `.card-reveal-actions .btn[hidden]`). On lui donne ici une classe explicite
+   plutôt qu'une règle attrape-tout : les commandes de la messagerie qui
+   apparaissent selon l'état — « Messages plus anciens », « Classer »,
+   « Fiche client » — la portent, et rien d'autre n'est affecté. */
+.ek-msg-action[hidden] { display: none; }
+
+
+/* ==========================================================================
+   2. LISTE DES CONVERSATIONS
+   Chaque entrée est un vrai <button> : atteignable au Tab, activable à
+   l'Entrée comme à l'Espace, sans une ligne de JavaScript pour cela.
+   L'habillage « pilule » des boutons du thème est donc entièrement annulé.
+   ========================================================================== */
+
+.ek-conv-liste {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ek-conv-liste li { border-bottom: 1px solid var(--ek-line-soft); }
+.ek-conv-liste li:last-child { border-bottom: 0; }
+
+.ek-conv {
+  display: flex;
+  gap: var(--ek-sp-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--ek-sp-3) var(--ek-sp-4);
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ek-ink);
+  font: inherit;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+  cursor: pointer;
+  transition: background-color var(--ek-t-fast);
+}
+.ek-conv:hover,
+.ek-conv:focus-visible {
+  background: var(--ek-green-soft);
+  color: var(--ek-ink);
+  transform: none;
+}
+.ek-conv:active { background: var(--ek-green-soft); transform: none; }
+
+/* Conversation ouverte : filet vert à gauche, fond voilé. C'est un ÉTAT,
+   pas un survol — d'où la couleur de marque et non l'accent rouge. */
+.ek-conv[aria-current="true"] {
+  background: var(--ek-green-soft);
+  border-left-color: var(--ek-green);
+}
+
+.ek-conv-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--ek-green-050);
+  color: var(--ek-green);
+  font-size: var(--ek-fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.ek-conv[aria-current="true"] .ek-conv-avatar {
+  background: var(--ek-green);
+  color: var(--ek-on-green);
+}
+
+.ek-conv-corps { flex: 1 1 auto; min-width: 0; }
+
+.ek-conv-ligne1 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ek-sp-2);
+}
+.ek-conv-nom {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ek-fs-sm);
+  font-weight: 600;
+}
+.ek-conv-date {
+  flex: none;
+  color: var(--ek-gray);
+  font-size: var(--ek-fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* L'extrait du dernier message : UNE ligne, coupée proprement. Il vient d'un
+   utilisateur — il est posé en textContent par messagerie.js. */
+.ek-conv-extrait {
+  /* `min-width: 0` est OBLIGATOIRE : dans un conteneur flex, un enfant refuse
+     de rétrécir sous la largeur de son contenu (min-width: auto), et
+     text-overflow: ellipsis ne se déclenche jamais — la ligne pousse alors la
+     pastille hors de la carte au lieu de se couper. */
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 2px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ek-gray);
+  font-size: var(--ek-fs-sm);
+}
+.ek-conv--nonlu .ek-conv-nom { color: var(--ek-green); }
+.ek-conv--nonlu .ek-conv-extrait { color: var(--ek-ink); font-weight: 500; }
+
+.ek-conv-pastille {
+  flex: none;
+  display: inline-block;
+  min-width: 18px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ek-red);
+  color: var(--ek-white);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Champ de filtrage de la liste. */
+.ek-conv-filtre { flex: none; padding: var(--ek-sp-3) var(--ek-sp-4); border-bottom: 1px solid var(--ek-line-soft); }
+.ek-conv-filtre input { margin: 0; }
+
+
+/* ==========================================================================
+   3. LE FIL
+   Conteneur de défilement autonome : le fil défile DANS sa boîte, jamais la
+   page. tabindex="0" + role="log" sont posés par le JS — un conteneur qui
+   défile doit être atteignable au clavier (WCAG 2.1.1).
+   ========================================================================== */
+
+.ek-fil-boite {
+  position: relative;   /* ancre du bouton « nouveaux messages » (§7) */
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;        /* sans lui, un enfant qui défile force la hauteur */
+}
+/* Même piège que .ek-msg-action : un `display` d'auteur neutralise `hidden`. */
+.ek-fil-boite[hidden] { display: none; }
+
+.ek-fil {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--ek-sp-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--ek-green-050);
+}
+.ek-fil:focus-visible {
+  outline: 2px solid var(--ek-focus);
+  outline-offset: -2px;
+}
+
+/* Hors des deux volets (espace client), le fil vit dans une .card ordinaire :
+   il lui faut une hauteur propre, sinon il s'étire à l'infini et la page
+   entière devient le fil — on perdrait la zone de rédaction en bas d'écran. */
+.ek-fil--autonome { height: clamp(320px, 56vh, 560px); }
+
+.ek-fil-pile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ek-sp-3);
+  /* Les messages se tassent en BAS : une conversation de trois lignes
+     s'appuie sur la zone de rédaction au lieu de flotter en haut d'un grand
+     vide. C'est ce que fait toute messagerie, et ça change tout à l'œil. */
+  justify-content: flex-end;
+  min-height: 100%;
+}
+
+
+/* ==========================================================================
+   4. SÉPARATEUR DE JOURNÉE
+   ========================================================================== */
+
+.ek-jour {
+  align-self: center;
+  margin: var(--ek-sp-2) 0;
+  padding: 3px 12px;
+  border: 1px solid var(--ek-line);
+  border-radius: 999px;
+  background: var(--ek-white);
+  color: var(--ek-gray-strong);
+  font-size: var(--ek-fs-xs);
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+}
+
+
+/* ==========================================================================
+   5. BULLES
+   --------------------------------------------------------------------------
+   `white-space: pre-wrap` est le pivot de la règle d'injection : il rend les
+   retours à la ligne d'un message SANS qu'aucun <br> soit fabriqué. Le corps
+   reste posé en textContent, donc « <script> » s'affiche comme les huit
+   caractères qu'il est. Ne jamais remplacer ce couple par du HTML généré.
+   ========================================================================== */
+
+.ek-bulle {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: min(78%, 560px);
+  padding: 10px 14px;
+  border: 1px solid var(--ek-line);
+  border-radius: 14px;
+  background: var(--ek-white);
+  box-shadow: var(--ek-shadow-soft);
+}
+
+/* Reçue — alignée à gauche, fond blanc, encre ordinaire. */
+.ek-bulle--eux {
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+}
+
+/* Envoyée — alignée à droite, aplat vert de la marque. */
+.ek-bulle--moi {
+  align-self: flex-end;
+  border-color: transparent;
+  border-bottom-right-radius: 4px;
+  background: var(--ek-green);
+  color: var(--ek-on-green);
+}
+
+.ek-bulle-auteur {
+  font-size: var(--ek-fs-xs);
+  font-weight: 700;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+}
+.ek-bulle--eux .ek-bulle-auteur { color: var(--ek-mint-ink); }
+.ek-bulle--moi .ek-bulle-auteur { color: var(--ek-on-green-accent); }
+
+.ek-bulle-texte {
+  margin: 0;
+  font-size: var(--ek-fs-base);
+  line-height: 1.5;
+  /* Rend les retours à la ligne sans balise, et coupe une URL de 300
+     caractères plutôt que d'élargir la bulle hors de l'écran. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+
+  /* ── PLAFOND DE PEINTURE ────────────────────────────────────────────────
+     Les règles ci-dessus bornent la LARGEUR. Rien ne bornait la HAUTEUR DE
+     L'ENCRE, et ce n'est pas la même chose : un message fait de diacritiques
+     combinants (U+0300-U+036F) empilés sur un seul caractère de base occupe
+     UNE ligne pour la mise en page — la bulle mesurait 87 px — mais dessine
+     une colonne verticale qui sortait du cadre et recouvrait les bulles
+     voisines. Le corps reste du texte inerte : ce n'est pas une exécution,
+     c'est du barbouillage. Il suffisait pourtant à rendre illisible le
+     panneau de lecture du conseiller, et le même titulaire pouvait en poster
+     plusieurs dizaines d'affilée.
+
+     `overflow: hidden` fait que l'encre d'un message ne peut jamais sortir de
+     son propre cadre ; `max-height` laisse un plafond généreux — largement
+     au-delà de tout message réel — pour qu'aucun texte légitime ne soit
+     tronqué. Filet d'AFFICHAGE : le filet de STOCKAGE est côté serveur
+     (normaliserCorps, backend/src/routes/messages.ts), et les deux se
+     complètent — celui-ci protège aussi les messages déjà en base. */
+  overflow: hidden;
+  max-height: 60vh;
+}
+
+/* Second verrou, au niveau de la bulle : `contain: paint` garantit qu'aucun
+   descendant ne peint hors du cadre, quelle que soit l'évolution du contenu. */
+.ek-bulle { contain: paint; }
+
+.ek-bulle-heure {
+  align-self: flex-end;
+  font-size: var(--ek-fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.ek-bulle--eux .ek-bulle-heure { color: var(--ek-gray); }
+/* 8,1:1 sur le vert forêt — ne pas remplacer par --ek-gray. */
+.ek-bulle--moi .ek-bulle-heure { color: var(--ek-on-green-muted); }
+
+/* Message en cours d'envoi : présent mais visiblement « pas encore arrivé ». */
+.ek-bulle--envoi { opacity: 0.72; }
+
+
+/* ==========================================================================
+   6. ÉTAT VIDE / CHARGEMENT
+   Une messagerie vide est le PREMIER écran que verra le client : elle doit
+   accueillir, pas s'excuser.
+   ========================================================================== */
+
+.ek-fil-vide {
+  align-self: center;
+  max-width: 46ch;
+  margin: auto;
+  padding: var(--ek-sp-5) var(--ek-sp-4);
+  text-align: center;
+}
+.ek-fil-vide-icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--ek-sp-4);
+  border-radius: 999px;
+  background: var(--ek-white);
+  border: 1px solid var(--ek-line);
+  color: var(--ek-green);
+}
+.ek-fil-vide h3 {
+  margin: 0 0 var(--ek-sp-2);
+  font-size: var(--ek-fs-h3);
+  font-weight: 400;
+}
+.ek-fil-vide p {
+  margin: 0;
+  color: var(--ek-gray);
+  font-size: var(--ek-fs-sm);
+  line-height: var(--ek-lh);
+}
+
+
+/* ==========================================================================
+   7. BOUTON « NOUVEAUX MESSAGES »
+   Apparaît uniquement quand un message arrive alors que le lecteur est
+   REMONTÉ dans l'historique : on ne lui arrache jamais sa place de lecture,
+   on lui propose de descendre.
+   ========================================================================== */
+
+.ek-fil-neuf {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  z-index: 2;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ek-green);
+  color: var(--ek-on-green);
+  box-shadow: var(--ek-shadow-lift);
+  font-size: var(--ek-fs-xs);
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.ek-fil-neuf:hover { background: var(--ek-green-hover); color: var(--ek-on-green); }
+.ek-fil-neuf[hidden] { display: none; }
+
+
+/* ==========================================================================
+   8. ZONE DE RÉDACTION
+   ========================================================================== */
+
+.ek-compose {
+  flex: none;
+  padding: var(--ek-sp-4);
+  border-top: 1px solid var(--ek-line);
+  background: var(--ek-white);
+}
+/* Dans l'espace client, la zone vit dans sa propre .card : le filet du haut
+   ferait doublon avec la bordure de la carte. */
+.ek-compose--carte { padding: 0; border-top: 0; background: transparent; }
+
+.ek-compose-ligne {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ek-sp-3);
+}
+
+.ek-compose textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* Le champ grandit avec le texte (2 lignes → 8 max), puis défile. */
+  min-height: 46px;
+  max-height: 190px;
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: var(--ek-r-field);
+  line-height: 1.45;
+  resize: none;
+}
+
+.ek-compose-envoyer { flex: none; min-height: 46px; }
+
+.ek-compose-pied {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ek-sp-3);
+  margin-top: var(--ek-sp-2);
+}
+.ek-compose-compteur {
+  flex: none;
+  margin: 0;
+  color: var(--ek-gray);
+  font-size: var(--ek-fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.ek-compose-compteur.est-limite { color: var(--ek-red); font-weight: 600; }
+
+/* La réponse à l'action (.msg role="status") est posée SOUS la ligne de
+   rédaction, jamais repliée derrière un « ? » — voir shared/aide.js. */
+.ek-compose .msg { margin: var(--ek-sp-3) 0 0; }
+
+
+/* ==========================================================================
+   9. RESPONSIVE
+   --------------------------------------------------------------------------
+   Sous 900px, le back-office passe en « une vue à la fois » : la colonne des
+   conversations OU le fil. Deux volets de 320px côte à côte sur un téléphone
+   ne donneraient ni une liste lisible ni un fil lisible.
+   L'attribut data-ek-vue, posé par la page, dit lequel est affiché.
+   ========================================================================== */
+
+@media (max-width: 900px) {
+  .ek-msg-layout { grid-template-columns: minmax(0, 1fr); }
+  .ek-msg-volet { height: auto; }
+  .ek-msg-volet--liste { max-height: 62vh; }
+  .ek-conv-liste { max-height: none; }
+
+  .ek-msg-layout[data-ek-vue="fil"] > .ek-msg-volet--liste { display: none; }
+  .ek-msg-layout[data-ek-vue="liste"] > .ek-msg-volet--fil { display: none; }
+
+  .ek-fil { height: clamp(300px, 52vh, 460px); }
+}
+
+/* Au-dessus du palier, le bouton « retour à la liste » du back-office n'a
+   plus d'objet : les deux volets sont visibles ensemble. */
+.ek-msg-retour { display: none; }
+@media (max-width: 900px) {
+  .ek-msg-retour { display: inline-flex; }
+}
+
+@media (max-width: 720px) {
+  .ek-bulle { max-width: 88%; }
+  .ek-fil { padding: var(--ek-sp-3); }
+  .ek-compose { padding: var(--ek-sp-3); }
+
+  /* Le fil se resserre sur téléphone, et ce n'est pas cosmétique : mesuré sur
+     un écran de 812 px, un fil de 52 vh repoussait la zone de rédaction
+     EXACTEMENT sous la ligne de flottaison — on ouvrait sa messagerie sans
+     voir où écrire. À 42 vh, le champ apparaît dans le premier écran, avec
+     encore deux ou trois messages au-dessus de lui. */
+  .ek-fil { height: clamp(240px, 42vh, 380px); }
+  /* Le bouton d'envoi passe sous le champ : à 320px, un bouton pilule et un
+     champ utilisable ne tiennent pas sur la même ligne. */
+  .ek-compose-ligne { flex-direction: column; align-items: stretch; }
+  .ek-compose-envoyer { width: 100%; }
+
+  /* ── LA CONFIRMATION D'ENVOI REMONTE AU-DESSUS DE LA RÉDACTION ───────────
+     La règle H est respectée partout — la réponse à l'action est bien rendue,
+     avec role="status", jamais repliée derrière le « ? ». Mais posée SOUS la
+     zone de rédaction, elle tombait hors de l'écran sur téléphone : mesurée à
+     375 × 812, « Message envoyé à votre conseiller. » commençait à 869 px,
+     soit 57 px SOUS la ligne de flottaison. La phrase écrite pour rassurer le
+     client ne l'atteignait pas sur le format où il écrit le plus.
+
+     On la remonte juste sous le fil, au-dessus du champ. C'est la solution la
+     plus sobre : elle ne change RIEN au bureau (la règle est dans une media
+     query), ne touche pas au défilement automatique du fil, et n'ajoute aucun
+     script. `order` suffit — l'ordre du DOM, lui, reste inchangé, donc le
+     lecteur d'écran et l'ordre de tabulation ne bougent pas non plus. */
+  .ek-compose { display: flex; flex-direction: column; }
+  .ek-compose-ligne { order: 2; }
+  .ek-compose-pied { order: 3; }
+  .ek-compose .msg { order: 1; margin: 0 0 var(--ek-sp-3); }
+}
+
+/* Cibles tactiles : aligné sur le §15 bis du thème. */
+@media (pointer: coarse) {
+  .ek-conv { min-height: 56px; }
+  .ek-fil-neuf { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ek-conv { transition: none; }
+}
+
+/* Contraste renforcé / couleurs forcées : la bulle ne doit jamais se
+   confondre avec le fond du fil. */
+@media (prefers-contrast: more) {
+  .ek-bulle { border-width: 1.5px; }
+  .ek-bulle--moi { border-color: var(--ek-green-press); }
+}
+@media (forced-colors: active) {
+  .ek-bulle, .ek-jour, .ek-conv[aria-current="true"] { border: 1px solid CanvasText; }
+}

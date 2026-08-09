@@ -59,6 +59,13 @@ export const TELEGRAM_EVENEMENTS = [
   { cle: "compte_ouvert", libelle: "Ouverture ou refus d'un compte", emoji: "🏦" },
   { cle: "ajustement_solde", libelle: "Ajustement manuel d'un solde", emoji: "🧾" },
   { cle: "connexion_admin", libelle: "Connexion d'un administrateur", emoji: "🛡️" },
+  /**
+   * ⚠️ L'alerte annonce QU'UN message est arrivé, elle n'en transporte JAMAIS
+   * le texte : ces messages partent chez Telegram, hors de l'infrastructure de
+   * la banque (voir l'en-tête « CONFIDENTIALITÉ » de ce fichier). Le contenu
+   * d'une correspondance entre un titulaire et son conseiller ne sort pas.
+   */
+  { cle: "message_client", libelle: "Message d'un client dans la messagerie sécurisée", emoji: "💬" },
   {
     cle: "securite",
     libelle: "Sécurité (double authentification, suspension, blocage de compte)",

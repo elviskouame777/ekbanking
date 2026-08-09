@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Messagerie — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="/shared/messagerie.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     Complément local de la page « Messagerie ».
+     Uniquement des tokens var(--ek-*) : aucune couleur en dur.
+     Tout ce qui concerne le FIL lui-même vit dans /shared/messagerie.css,
+     partagé avec le back-office.
+     ------------------------------------------------------------------ */
+  .page-head { margin-bottom: var(--ek-sp-5); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 66ch; color: var(--ek-gray); }
+
+  /* La carte du fil ne porte pas de rembourrage : le fil et la zone de
+     rédaction portent le leur, et le fil doit toucher les bords pour que le
+     défilement se lise comme un panneau, pas comme un paragraphe. */
+  .card--fil { padding: 0; overflow: hidden; }
+  .card--fil .ek-compose { border-top: 1px solid var(--ek-line); }
+
+  .fil-entete {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ek-sp-3);
+    padding: var(--ek-sp-4);
+    border-bottom: 1px solid var(--ek-line);
+  }
+  .fil-entete h2 { margin: 0; font-size: var(--ek-fs-md); font-weight: 600; }
+  .fil-entete .fil-etat {
+    margin: 2px 0 0;
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-xs);
+  }
+  .fil-interlocuteur {
+    display: flex;
+    align-items: center;
+    gap: var(--ek-sp-3);
+  }
+  .fil-interlocuteur .rond {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    background: var(--ek-green);
+    color: var(--ek-on-green);
+  }
+
+  /* Sur téléphone, chaque pixel du chapô est un pixel de moins pour la
+     conversation. Le texte reste entier — il est raccourci à l'œil, pas
+     amputé — et la zone de rédaction remonte dans le premier écran. */
+  @media (max-width: 720px) {
+    .page-head { margin-bottom: var(--ek-sp-4); }
+    .page-head h1 { margin-bottom: var(--ek-sp-2); }
+    .page-head p { font-size: var(--ek-fs-sm); }
+    .fil-entete { padding: var(--ek-sp-3); }
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <h1>Messagerie sécurisée</h1>
+      <p>
+        Écrivez à votre conseiller depuis votre espace : la conversation reste
+        à l'intérieur de votre compte, protégée par votre mot de passe et votre
+        second facteur. Les réponses arrivent ici, et vous en êtes averti par
+        la cloche de notifications.
+      </p>
+    </div>
+
+    <div class="card card--fil">
+      <div class="fil-entete">
+        <div class="fil-interlocuteur">
+          <span class="rond" data-icon="users" data-icon-size="20" aria-hidden="true"></span>
+          <div>
+            <h2>Votre conseiller EKBANKING</h2>
+            <!-- data-aide="non" : ligne d'état vivante, réécrite par le script.
+                 La replier derrière un « ? » masquerait une donnée, pas une
+                 explication. -->
+            <p class="fil-etat" id="fil-etat" data-aide="non">Chargement…</p>
+          </div>
+        </div>
+        <!-- N'apparaît que si le serveur signale des messages antérieurs à la
+             première page (plusAnciens). Le fil charge les 200 derniers : au
+             delà, l'historique reste accessible, il ne disparaît pas. -->
+        <!-- `ek-msg-action` est OBLIGATOIRE avec `hidden` : le thème donne
+             `display: inline-flex` aux boutons, ce qui neutralise l'attribut
+             (voir shared/messagerie.css §1). -->
+        <button type="button" class="secondary ek-msg-action" id="plus-anciens" hidden
+                style="padding:7px 16px;font-size:var(--ek-fs-xs);">
+          Messages plus anciens
+        </button>
+      </div>
+
+      <!-- Le fil est construit ici par shared/messagerie.js -->
+      <div id="fil"></div>
+
+      <form class="ek-compose" id="compose" novalidate>
+        <label for="message" class="visually-hidden">Votre message</label>
+        <div class="ek-compose-ligne">
+          <textarea
+            id="message"
+            name="message"
+            rows="2"
+            maxlength="4000"
+            placeholder="Écrivez votre message à votre conseiller…"
+            aria-describedby="compose-aide"
+          ></textarea>
+          <!-- Le libellé vit dans son propre <span> : le bouton reçoit une
+               icône SVG en premier enfant (shared/icons.js), et réécrire
+               `bouton.textContent` pendant l'envoi l'effacerait sans retour. -->
+          <button type="submit" class="ek-compose-envoyer" id="envoyer" data-icon="transfer"><span id="envoyer-libelle">Envoyer</span></button>
+        </div>
+        <div class="ek-compose-pied">
+          <p class="hint" id="compose-aide" style="margin:0;">
+            Ctrl + Entrée envoie le message. Ne communiquez jamais votre mot de
+            passe ni un code de sécurité par ce canal : votre banque ne vous les
+            demandera jamais.
+          </p>
+          <p class="ek-compose-compteur" id="compteur" data-aide="non" aria-hidden="true">0 / 4000</p>
+        </div>
+        <!-- Réponse à l'action : role="status" + .msg — JAMAIS replié derrière
+             le « ? » (shared/aide.js, catégorie 1). -->
+        <div id="envoi-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
+       scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <!-- Moteur de rendu du fil, partagé avec le back-office. Sans defer : le
+       script inline plus bas s'en sert immédiatement. -->
+  <script src="/shared/messagerie.js"></script>
+<!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
+     module s execute apres renderNav(), donc sur une barre deja construite. -->
+<script src="/shared/mobile-nav.js" defer></script>
+  <script>
+  /* ======================================================================
+     MESSAGERIE — ESPACE CLIENT
+
+     CONFIDENTIALITÉ (règle B). Cette page n'envoie JAMAIS d'identifiant de
+     conversation ni d'utilisateur : elle appelle /api/client/messages, et
+     c'est le serveur qui, à partir du jeton, sait de quelle conversation il
+     s'agit. Il n'y a donc rien à deviner, rien à incrémenter, rien à
+     énumérer — le client ne peut pas demander la conversation d'un autre
+     puisqu'il ne peut pas la nommer. C'est le même patron que
+     /api/client/notifications.
+
+     INJECTION (règle C). Aucun corps de message n'est inséré avec innerHTML,
+     ici comme dans shared/messagerie.js : createElement + textContent, et les
+     retours à la ligne rendus par `white-space: pre-wrap`. Un message
+     contenant une balise de script s'affiche comme le texte qu'il est, des
+     deux côtés.
+
+     ⚠️ ET C'EST POURQUOI CE COMMENTAIRE N'ÉCRIT PAS LA BALISE EN TOUTES
+     LETTRES. L'analyseur HTML termine un élément de script à la PREMIÈRE
+     séquence de fermeture qu'il rencontre dans la source — y compris à
+     l'intérieur d'un commentaire JavaScript, dont il ne sait rien. Écrire
+     l'exemple tel quel coupait ce script en deux : la moitié basse du
+     fichier s'affichait en clair au milieu de la page, et la messagerie ne
+     démarrait pas du tout. Pour citer la séquence dans un script inline, il
+     faut l'échapper : «  <\/script>  ».
+
+     BUDGET DE REQUÊTES. 300 req/min par IP sur /api/ (backend/src/server.ts).
+     Le sondage tourne à 10 s quand l'onglet est visible (6 req/min), s'ARRÊTE
+     quand l'onglet passe en arrière-plan, et retombe à 30 s après cinq
+     minutes sans échange. Détail et chiffrage dans shared/messagerie.js §5.
+     ====================================================================== */
+  (function () {
+    "use strict";
+
+    requireAuth();
+    renderNav("messages.html");
+
+    /* ------------------------------------------------------------------
+       LES ROUTES, EN UN SEUL ENDROIT
+       Le serveur est écrit en parallèle de cet écran : si un chemin devait
+       bouger, il ne bouge QU'ICI. Aucune autre ligne du fichier n'écrit
+       une URL.
+       ------------------------------------------------------------------ */
+    /* Contrat servi par backend/src/routes/messages.ts (clientMessageRoutes) :
+         GET  /api/client/messages                → { conversation, messages,
+                                                      incrementiel, plusAnciens,
+                                                      maxCaracteres }
+         GET  /api/client/messages?apres=<seq>    → la suite du fil (sondage)
+         GET  /api/client/messages?avant=<seq>    → les 50 messages précédents
+         POST /api/client/messages { corps }      → 201 { message, conversation }
+         POST /api/client/messages/read           → { ok, marques, nonLus }
+       Un message : { id, seq, auteur: "CLIENT"|"BANQUE", auteurNom, corps,
+                      envoyeAt, luAt }.
+       AUCUNE de ces routes n'accepte d'identifiant : le fil se déduit du jeton. */
+    var ROUTES = {
+      lire: "/api/client/messages",
+      envoyer: "/api/client/messages",
+      marquerLu: "/api/client/messages/read",
+    };
+
+    var MAX = (window.EKMessagerie && window.EKMessagerie.MAX_CARACTERES) || 4000;
+
+    var filEl = document.getElementById("fil");
+    var etatEl = document.getElementById("fil-etat");
+    var form = document.getElementById("compose");
+    var champ = document.getElementById("message");
+    var bouton = document.getElementById("envoyer");
+    var boutonLibelle = document.getElementById("envoyer-libelle");
+    var msgEl = document.getElementById("envoi-msg");
+    var compteurEl = document.getElementById("compteur");
+    var plusAnciensBtn = document.getElementById("plus-anciens");
+
+    var fil = EKMessagerie.creerFil(filEl, {
+      monCote: "CLIENT",
+      libelleMoi: "Vous",
+      libelleEux: "Votre conseiller",
+      libelleFil: "Conversation avec votre conseiller",
+      autonome: true,
+    });
+
+    var premierChargementFait = false;
+    var envoiEnCours = false;
+
+    /* ------------------------------------------------------------------
+       GARDE D'IDENTITÉ (règle B — confidentialité)
+
+       Le jeton vit dans localStorage, PARTAGÉ par tous les onglets. Qu'une
+       autre personne se connecte dans un second onglet, et cette page — déjà
+       rendue — continuerait de sonder avec la NOUVELLE identité et verserait
+       les messages du nouveau titulaire dans le fil de l'ancien, sous un seul
+       en-tête. Le serveur ne fuit rien (chaque réponse ne contient que le fil
+       de l'appelant) : le mélange serait entièrement dans le DOM déjà posé.
+
+       api() ne peut pas l'attraper : il n'efface la session que sur un 401, or
+       le jeton substitué est VALIDE — simplement celui de quelqu'un d'autre.
+
+       Voir shared/messagerie.js §5. On recharge plutôt que de fusionner :
+       la page se reconstruit alors proprement sous la session réellement
+       active, et le fil de l'ancien titulaire disparaît de l'écran.
+       ------------------------------------------------------------------ */
+    var garde = EKMessagerie.creerGardeIdentite({
+      cleJeton: "ek_client_token",
+      cleProfil: "ek_client_user",
+    });
+
+    function etat(texte) { etatEl.textContent = texte; }
+
+    /* ------------------------------------------------------------------
+       CHARGEMENT ET RAFRAÎCHISSEMENT
+       Un seul chemin de code : `apres` vaut null au premier appel (fenêtre
+       complète), puis le curseur du dernier message affiché (fenêtre quasi
+       vide). Le fil dédoublonne, un chevauchement est donc sans conséquence.
+       ------------------------------------------------------------------ */
+    function rafraichir(complet) {
+      /* Le curseur est le NUMÉRO D'ORDRE (seq), un entier — pas un
+         identifiant, pas une date : voir seqDe() dans shared/messagerie.js.
+         `curseur === 0` est une valeur valide, d'où le test sur null. */
+      var curseur = complet ? null : fil.curseur();
+      var url = ROUTES.lire + (curseur === null || curseur === undefined
+        ? "" : "?apres=" + encodeURIComponent(String(curseur)));
+
+      return api(url).then(function (charge) {
+        /* POINT DE NON-RETOUR. La session a pu être remplacée pendant
+           l'aller-retour : au-delà de cette ligne les bulles sont posées, et
+           une bulle posée est lue. On n'insère RIEN sous une autre identité —
+           intacte() a déjà déclenché le rechargement. */
+        if (!garde.intacte()) return 0;
+
+        /* Le serveur sert son propre plafond de caractères : on s'y aligne
+           plutôt que d'en tenir un second, qui dériverait. */
+        if (charge && Number(charge.maxCaracteres) > 0) {
+          MAX = Number(charge.maxCaracteres);
+          champ.setAttribute("maxlength", String(MAX));
+          majCompteur();
+        }
+
+        var liste = EKMessagerie.extraireListe(charge);
+        var ajoutes = fil.ajouter(liste);
+
+        /* `plusAnciens` n'a de sens que sur une réponse complète : un relevé
+           incrémental ne dit rien de ce qui précède la première page. */
+        if (charge && !charge.incrementiel) {
+          plusAnciensBtn.hidden = !charge.plusAnciens;
+        }
+
+        if (!premierChargementFait) {
+          premierChargementFait = true;
+          if (!fil.taille()) {
+            fil.montrerVide(
+              "Votre conseiller vous écoute",
+              "Aucun message pour l'instant. Posez votre question ci-dessous : demande d'information, contestation d'une opération, changement de situation… Votre conseiller vous répond depuis cette même page.",
+              "mail"
+            );
+            etat("Aucun message pour l'instant.");
+          } else {
+            etat(resume());
+          }
+        } else if (ajoutes) {
+          etat(resume());
+        }
+
+        /* Marquer « lu » n'est PAS fait par le sondage : c'est une écriture,
+           et le sondage doit rester une lecture bon marché. On ne la déclenche
+           que quand quelque chose est réellement arrivé sous les yeux du
+           client — onglet visible, message neuf. */
+        if (ajoutes && !document.hidden) marquerLu();
+        return ajoutes;
+      });
+    }
+
+    function resume() {
+      var n = fil.taille();
+      return n + " message" + (n > 1 ? "s" : "") + " dans cette conversation.";
+    }
+
+    /** Best-effort : un échec de marquage ne doit rien casser à l'écran. */
+    function marquerLu() {
+      api(ROUTES.marquerLu, { method: "POST" }).then(function () {
+        /* La pastille de la barre suit : sans cela, le client lit ses
+           messages et garde un « 3 » rouge au-dessus de sa tête. */
+        if (typeof refreshNotificationBadge === "function") refreshNotificationBadge();
+      }, function () { /* silencieux, comme la pastille */ });
+    }
+
+    /* ------------------------------------------------------------------
+       SONDAGE — voir le chiffrage dans shared/messagerie.js §5
+       Déclaré AVANT le premier chargement : celui-ci l'utilise.
+       ------------------------------------------------------------------ */
+    var sondage = EKMessagerie.creerSondage({
+      intervalle: 10000,        // onglet visible, conversation active
+      intervalleLent: 30000,    // plus rien depuis 5 minutes
+      seuilInactivite: 5 * 60 * 1000,
+      /* Coupe le sondage dès que la session change — y compris quand la
+         substitution est faite dans CET onglet, cas où l'événement `storage`
+         ne se déclenche pas. */
+      garde: garde,
+      tache: function () {
+        /* Si le premier chargement a échoué, on redemande la fenêtre
+           complète : sans cela, un curseur absent ferait tourner le sondage
+           à vide indéfiniment. */
+        return rafraichir(!premierChargementFait || !fil.taille());
+      },
+    });
+
+    /* ------------------------------------------------------------------
+       PREMIER CHARGEMENT
+       ------------------------------------------------------------------ */
+    fil.montrerChargement("Chargement de votre conversation…");
+    etat("Chargement…");
+
+    rafraichir(true).then(function () {
+      /* Pas de marquerLu() ici : rafraichir() l'a déjà déclenché si des
+         messages sont arrivés. L'appeler une seconde fois n'ajoutait rien
+         qu'une écriture de plus au chargement de chaque page. */
+      sondage.demarrer();
+    }, function (err) {
+      premierChargementFait = true;
+      var texte = err && err.message ? err.message : "Messagerie indisponible pour le moment.";
+      fil.montrerErreur(texte + " Réessayez dans quelques instants ou rechargez la page.");
+      etat("Conversation indisponible.");
+      /* On démarre quand même le sondage : une panne passagère du serveur se
+         résorbe toute seule, et l'écran se remplira sans que le client ait à
+         recharger. Le sondage ralentit de lui-même en cas d'échecs répétés. */
+      sondage.demarrer();
+    });
+
+    /* ------------------------------------------------------------------
+       RÉDACTION
+       ------------------------------------------------------------------ */
+    var ajusterHauteur = EKMessagerie.autoTaille(champ);
+
+    function majCompteur() {
+      var n = champ.value.length;
+      compteurEl.textContent = n + " / " + MAX;
+      compteurEl.classList.toggle("est-limite", n > MAX - 100);
+    }
+    champ.addEventListener("input", majCompteur);
+    majCompteur();
+
+    /* Ctrl+Entrée (ou Cmd+Entrée) envoie ; Entrée seule reste un retour à la
+       ligne. L'inverse ferait partir un message à moitié écrit dès qu'un
+       client structure sa demande en plusieurs lignes — et sa banque n'a pas
+       de bouton « annuler l'envoi ». */
+    champ.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        if (typeof form.requestSubmit === "function") form.requestSubmit();
+        else form.dispatchEvent(new Event("submit", { cancelable: true }));
+      }
+    });
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (envoiEnCours) return;
+
+      var texte = champ.value.replace(/\s+$/, "");
+      if (!texte.trim()) {
+        showMsg(msgEl, "Écrivez d'abord votre message.", "error");
+        champ.focus();
+        return;
+      }
+      if (texte.length > MAX) {
+        showMsg(msgEl, "Message trop long : " + texte.length + " caractères pour " + MAX + " autorisés. Découpez-le en deux envois.", "error");
+        return;
+      }
+
+      envoiEnCours = true;
+      bouton.disabled = true;
+      var libelleInitial = boutonLibelle.textContent;
+      boutonLibelle.textContent = "Envoi…";
+      showMsg(msgEl, "", "info");
+
+      /* Bulle provisoire : le client voit son texte partir. Sans elle, il
+         clique, le champ se vide, et rien n'apparaît pendant l'aller-retour —
+         il réécrit son message ou clique deux fois. */
+      var retirerProvisoire = fil.enAttente(texte);
+
+      api(ROUTES.envoyer, { method: "POST", body: { corps: texte } }).then(function (reponse) {
+        retirerProvisoire();
+        /* Même garde qu'au sondage : le message revient signé du serveur, mais
+           il appartient à la session qui l'a envoyé — pas à celle qui aurait
+           pris sa place entre-temps. */
+        if (!garde.intacte()) return;
+
+        /* Le serveur répond 201 { message, conversation } : on affiche le
+           message TEL QU'IL L'A ENREGISTRÉ, avec son numéro d'ordre et son
+           horodatage — pas la copie locale, qui n'a ni l'un ni l'autre et
+           ferait reculer le curseur du sondage. Si la forme changeait, le
+           sondage forcé juste en dessous le ramènerait : le message n'est
+           jamais perdu à l'écran. */
+        var liste = reponse && reponse.message ? [reponse.message] : EKMessagerie.extraireListe(reponse);
+        if (liste.length) fil.ajouter(liste);
+
+        champ.value = "";
+        majCompteur();
+        if (ajusterHauteur) ajusterHauteur();
+        showMsg(msgEl, "Message envoyé à votre conseiller.", "success");
+        etat(resume());
+
+        sondage.reveiller();
+        if (!liste.length) sondage.maintenant();
+      }, function (err) {
+        retirerProvisoire();
+        /* LE TEXTE N'EST PAS EFFACÉ : le champ garde ce que le client a écrit,
+           il n'a qu'à recliquer. Vider le champ sur un échec réseau, c'est lui
+           faire perdre son message. */
+        var texteErreur = err && err.message ? err.message : "Envoi impossible.";
+        showMsg(msgEl, texteErreur + " Votre texte est conservé : réessayez.", "error");
+      }).then(function () {
+        envoiEnCours = false;
+        bouton.disabled = false;
+        boutonLibelle.textContent = libelleInitial;
+        champ.focus();
+      });
+    });
+
+    /* ------------------------------------------------------------------
+       HISTORIQUE ANTÉRIEUR
+       Le premier chargement rend les 200 derniers messages. Au-delà, le
+       serveur signale `plusAnciens` et sert les 50 précédents sur ?avant=.
+       Le fil réinsère par le HAUT en gardant la place de lecture.
+       ------------------------------------------------------------------ */
+    plusAnciensBtn.addEventListener("click", function () {
+      var amont = fil.curseurAmont();
+      if (amont === null || amont === undefined) return;
+
+      plusAnciensBtn.disabled = true;
+      var libelle = plusAnciensBtn.textContent;
+      plusAnciensBtn.textContent = "Chargement…";
+
+      api(ROUTES.lire + "?avant=" + encodeURIComponent(String(amont))).then(function (charge) {
+        /* Troisième et dernier chemin qui pose des bulles : même garde. */
+        if (!garde.intacte()) return;
+        var inseres = fil.ajouterAvant(EKMessagerie.extraireListe(charge));
+        plusAnciensBtn.hidden = !(charge && charge.plusAnciens);
+        etat(resume());
+        if (!inseres) showMsg(msgEl, "Vous êtes au début de la conversation.", "info");
+      }, function (err) {
+        showMsg(msgEl, (err && err.message ? err.message : "Chargement impossible.") + " Réessayez.", "error");
+      }).then(function () {
+        plusAnciensBtn.disabled = false;
+        plusAnciensBtn.textContent = libelle;
+      });
+    });
+
+    /* Le sondage se coupe quand la page se ferme : pas de requête tirée
+       depuis un document en cours de destruction. */
+    window.addEventListener("pagehide", function () { sondage.arreter(); });
+  })();
+  </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
+</body>
+</html>

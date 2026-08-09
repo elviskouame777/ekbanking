@@ -159,6 +159,11 @@
       CARD_STATUS: "card",
       BENEFICIARY_STATUS: "users",
       PROFILE_UPDATED: "user",
+      // Messagerie : le conseiller a répondu. Les deux écritures sont
+      // acceptées — le type est une chaîne libre côté base, et un type
+      // inconnu retomberait sur l'icône « info », muette.
+      MESSAGE: "mail",
+      MESSAGE_RECU: "mail",
     };
 
     const LIBELLES = {
@@ -169,6 +174,8 @@
       CARD_STATUS: "Carte",
       BENEFICIARY_STATUS: "Bénéficiaire",
       PROFILE_UPDATED: "Profil",
+      MESSAGE: "Messagerie",
+      MESSAGE_RECU: "Messagerie",
     };
 
     /* Pages réellement servies sous /app/. Une notification qui pointe ailleurs
@@ -181,6 +188,13 @@
       "/app/cards.html",
       "/app/notifications.html",
       "/app/profile.html",
+      // Cette liste est une LISTE BLANCHE : une page absente rend la
+      // notification non cliquable. « Mon dossier » y manquait depuis son
+      // ajout à la navigation ; « Messages » est ajoutée avec la messagerie,
+      // sans quoi l'avis « votre conseiller vous a répondu » mènerait nulle
+      // part — la notification la plus attendue de toutes.
+      "/app/documents.html",
+      "/app/messages.html",
     ];
 
     /* Le lien vient de la base : on n'accepte qu'un chemin interne EXISTANT.

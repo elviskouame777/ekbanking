@@ -54,13 +54,30 @@ export async function notificationRoutes(app: FastifyInstance) {
   /**
    * Compteur de la pastille. Appelé à chaque chargement de page et en rafraîchissement :
    * un simple count sur l'index [userId, readAt], aucune donnée transportée.
+   *
+   * ⚠️ IL PORTE AUSSI LA PASTILLE DE LA MESSAGERIE, ET C'EST DÉLIBÉRÉ.
+   * Cette route est déjà appelée une fois par rendu de page ; y greffer
+   * `messagesNonLus` fait tenir les DEUX pastilles dans le MÊME appel, au lieu
+   * d'en ajouter un second sur chaque page de l'espace client. Coût réseau
+   * supplémentaire : ZÉRO. Coût serveur : une lecture sur la clé unique
+   * Conversation.userId — pas un COUNT sur la table des messages, qui est
+   * précisément ce que le compteur dénormalisé évite (voir routes/messages.ts,
+   * section « TEMPS RÉEL »).
+   *
+   * `messagesNonLus` est une addition PUREMENT ADDITIVE : `unread` garde
+   * exactement le sens et la valeur qu'il avait.
    */
   app.get("/api/client/notifications/count", async (request, reply) => {
-    const unread = await prisma.notification.count({
-      where: { userId: request.auth!.sub, readAt: null },
-    });
+    const userId = request.auth!.sub;
+    const [unread, fil] = await Promise.all([
+      prisma.notification.count({ where: { userId, readAt: null } }),
+      prisma.conversation.findUnique({
+        where: { userId },
+        select: { unreadForClient: true },
+      }),
+    ]);
     reply.header("Cache-Control", "no-store");
-    return { unread };
+    return { unread, messagesNonLus: fil?.unreadForClient ?? 0 };
   });
 
   /** Marque UNE notification comme lue. La propriété est vérifiée par le where. */
