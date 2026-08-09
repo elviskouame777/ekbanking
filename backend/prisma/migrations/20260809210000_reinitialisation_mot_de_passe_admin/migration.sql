@@ -1,0 +1,39 @@
+-- ===========================================================================
+-- REINITIALISATION ADMINISTRATIVE DU MOT DE PASSE D'UN CLIENT
+--
+-- UNE seule colonne, NULLABLE ET SANS DEFAUT. C'est un pur ALTER TABLE ... ADD
+-- COLUMN : pas de reecriture de table, pas de verrou au-dela des metadonnees,
+-- aucune ligne existante invalidee, aucun titulaire mis dehors.
+--
+-- CE QU'ELLE VEUT DIRE, ET CE QU'ELLE NE VEUT PAS DIRE
+--
+-- Ce n'est PAS « date du dernier changement de mot de passe ». C'est le drapeau
+-- « le titulaire utilise encore le mot de passe PROVISOIRE qu'un conseiller lui
+-- a dicte » : la route POST /api/admin/users/:id/security/password/reset la
+-- pose, et PUT /api/client/profile/password la remet a NULL des que le
+-- titulaire choisit lui-meme son mot de passe.
+--
+-- NULL a donc un sens METIER et non « valeur manquante » : « aucune
+-- reinitialisation en cours », ce qui est vrai de toute la clientele
+-- anterieure a ce deploiement.
+--
+-- POURQUOI ELLE EXISTE
+--
+-- Un conseiller reinitialise le mot de passe, le dicte au telephone. Un second
+-- conseiller — ou le meme, deux minutes plus tard, croyant que rien ne s'est
+-- passe — recommence : le mot de passe qui vient d'etre dicte est alors MORT,
+-- le titulaire echoue a entrer avec ce qu'on lui a donne, et epuise au passage
+-- le plafond de dix essais par quart d'heure attache a son numero client.
+-- Cette date, affichee sur la fiche du back-office, est ce qui rend ce
+-- doublon visible AVANT le second clic.
+--
+-- ELLE NE PORTE AUCUN SECRET : une date, rien d'autre. Le mot de passe
+-- provisoire n'est ecrit nulle part en clair — ni dans cette table, ni dans
+-- AuditLog, ni dans les journaux. Il n'existe que dans la reponse HTTP unique
+-- de la route, et dans la memoire du conseiller qui le dicte.
+--
+-- Le grand livre (LedgerEntry) et les montants ne sont touches par rien ici :
+-- ce chantier ne concerne que l'authentification.
+-- ===========================================================================
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "passwordResetByAdminAt" TIMESTAMP(3);

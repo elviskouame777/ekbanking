@@ -565,6 +565,60 @@ function effacerEchecsMotDePasse(numero: string) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   LES DEUX SEULES OUVERTURES SUR CE SEAU DEPUIS L'EXTÉRIEUR DU FICHIER
+
+   Ce compteur est PARTAGÉ par les deux portes du client — le mot de passe et le
+   code à six chiffres (voir la route /login/code : « un seau propre au code
+   aurait offert 10 essais mot de passe PLUS 10 essais code »). C'est ce partage
+   qui rend les deux fonctions ci-dessous nécessaires, et c'est lui qu'il faut
+   avoir en tête avant d'y toucher.
+
+   ─────────────────────────────────────────────────────────────────────────────
+   CE QUE L'EFFACEMENT COÛTE, PLAFOND PAR PLAFOND — le calcul à refaire si l'un
+   des trois chiffres change :
+
+     · porte du MOT DE PASSE  = min(ce seau partagé : 10, « connexion-client » du
+       plugin : 5 par compte) = 5. Ce seau n'est donc JAMAIS le plafond qui borne
+       le forçage d'un mot de passe : le plugin est plus serré.
+     · porte du CODE          = min(ce seau partagé : 10, « code-connexion » du
+       plugin : 10 par compte) = 10, et le plugin compte plus large que nous
+       (chaque requête, pas seulement les échecs). L'effacer ne relâche donc pas
+       davantage le parcours des 10^6 combinaisons : le plafond du plugin, lui,
+       n'est pas effacé — adminSecurity.ts ne touche pas « code-connexion ».
+
+   Autrement dit : ce seau n'est le plafond CONTRAIGNANT que dans un seul cas —
+   celui où le titulaire a MÉLANGÉ les deux portes (quelques mots de passe, puis
+   quelques codes). C'est exactement le titulaire perdu qui finit par appeler, et
+   c'est exactement celui que la réinitialisation doit pouvoir faire rentrer.
+
+   ⚠️ NE PAS transformer ces fonctions en « effacer pour un user.id » : le seau
+   est indexé sur le NUMÉRO CLIENT, et c'est ce qui garde la suspension muette
+   sur l'existence du dossier (un numéro inventé accumule comme un vrai).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * Efface l'ardoise de connexion attachée à ce numéro.
+ *
+ * ⚠️ À N'APPELER QUE depuis une route de back-office authentifiée qui vient de
+ * REMPLACER le secret visé (routes/adminSecurity.ts). Jamais depuis une route
+ * anonyme : ce serait donner à qui connaît un numéro le moyen de remettre son
+ * propre compteur à zéro, donc de forcer sans plafond.
+ */
+export function effacerEchecsConnexionPourNumero(numero: string) {
+  effacerEchecsMotDePasse(numero);
+}
+
+/**
+ * Délai de suspension restant pour ce numéro, en millisecondes (0 si aucune).
+ * LECTURE SEULE, réservée à l'affichage du back-office authentifié : c'est ce
+ * qui permet au conseiller de voir « connexion suspendue jusqu'à … » au lieu de
+ * réinitialiser une seconde fois un mot de passe qui, lui, fonctionne.
+ */
+export function attenteConnexionPourNumero(numero: string): number {
+  return attenteMotDePasse(numero);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
    PLAFOND PAR TITULAIRE SUR LA PORTE DU BACK-OFFICE
 
    Le même manque que celui corrigé plus haut pour les clients, mais sur le

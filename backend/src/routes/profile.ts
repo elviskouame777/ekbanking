@@ -249,7 +249,23 @@ export async function profileRoutes(app: FastifyInstance) {
     // deviennent invalides — y compris ceux d'un éventuel intrus.
     const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash: await hashPassword(newPassword), tokenVersion: { increment: 1 } },
+      data: {
+        passwordHash: await hashPassword(newPassword),
+        tokenVersion: { increment: 1 },
+        /**
+         * Le titulaire reprend la main : le drapeau « réinitialisation
+         * administrative en cours » s'éteint ICI, et nulle part ailleurs.
+         *
+         * Cette colonne ne date pas les changements de mot de passe — elle
+         * répond à « un conseiller vient-il d'en dicter un, que le titulaire
+         * n'a pas encore remplacé ? » (voir prisma/schema.prisma). La laisser
+         * en place après ce changement ferait afficher indéfiniment, sur la
+         * fiche du back-office, un mot de passe provisoire qui n'existe plus.
+         * Écrit dans la MÊME transaction que le nouveau hachage : les deux
+         * faits sont le même fait.
+         */
+        passwordResetByAdminAt: null,
+      },
       select: { id: true, tokenVersion: true },
     });
 

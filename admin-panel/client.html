@@ -33,7 +33,7 @@
 
     <div class="section-title">
       <h2>Sécurité du compte</h2>
-      <span class="hint" style="margin:0;">Double authentification obligatoire — réarmement sur demande identifiée</span>
+      <span class="hint" style="margin:0;">Mot de passe, code de connexion et double authentification — réinitialisation sur demande identifiée</span>
     </div>
     <div id="security" class="card"><div class="empty">Chargement de l'état de sécurité…</div></div>
 
@@ -725,7 +725,16 @@
     /* Ligne « libellé / valeur ».
        PAS la classe .row du socle : sa base flex de 220px devient une HAUTEUR
        imposée dès que la grille passe en colonne (écran étroit), et chaque ligne
-       traînait alors 200 px de vide. Flex maison, sans base. */
+       traînait alors 200 px de vide. Flex maison, sans base.
+
+       `data-aide="non"` sur les DEUX textes, et ce n'est pas décoratif (voir
+       shared/aide.js) : le libellé n'est pas une explication mais un en-tête de
+       donnée, et le texte de droite commente un ÉTAT VIVANT réécrit à chaque
+       chargement — « Ouvert »/« Fermé », une date, un compteur. Replier derrière
+       un « ? » la phrase qui dit pourquoi un mot de passe ne connecte plus,
+       c'est cacher exactement la réponse qu'un conseiller vient chercher ici.
+       Sans effet aujourd'hui (aide.js s'applique une fois au chargement, avant
+       que ce bloc n'existe) — c'est justement pour que ça le reste. */
     function secRow(key, value, hint) {
       return el("div", {
         style: "display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--ek-sp-3);" +
@@ -733,14 +742,64 @@
       }, [
         el("span", {
           class: "hint",
+          "data-aide": "non",
           style: "flex:0 0 12em;margin:0;text-transform:uppercase;letter-spacing:var(--ek-track-caps);",
           text: key
         }),
         el("div", { style: "flex:1 1 12em;min-width:0;" }, [
           typeof value === "string" ? el("span", { text: value }) : value,
-          hint ? el("div", { class: "hint", style: "margin:2px 0 0;", text: hint }) : null
+          hint ? el("div", { class: "hint", "data-aide": "non", style: "margin:2px 0 0;", text: hint }) : null
         ])
       ]);
+    }
+
+    /* ══════════════════════════════════════════════════════════════════════
+       LE MOT DE PASSE PROVISOIRE SURVIT AU RÉAFFICHAGE DE LA SECTION
+
+       Cette variable vit HORS de renderSecurity, et c'est tout l'objet du
+       correctif. Le provisoire est l'UNIQUE apparition de ce secret dans tout
+       le produit : aucun GET ne le relit, aucune table ne le porte en clair.
+       Il était pourtant inséré dans `host` — le conteneur que renderSecurity
+       VIDE (clear) à chaque appel. Or les deux boutons voisins de la même carte
+       appellent loadSecurity() quand ils réussissent, donc renderSecurity, donc
+       clear(host).
+
+       LE PARCOURS QUI PERDAIT LE SECRET, mesuré, et il n'a rien d'exotique :
+       sur un client AVEC code, la section « Mot de passe » annonce elle-même
+       que la réinitialisation « NE ROUVRE PAS la connexion par mot de passe » —
+       ce qui conduit naturellement le conseiller à réinitialiser ENSUITE le
+       code de connexion. Relevé du DOM après ce second clic :
+       {boiteProvisoirePresente: false, provisoireEncoreALEcran: false}. Le mot
+       de passe (374J-5RVP-RJHJ lors de la mesure) avait disparu de la page
+       alors qu'il restait parfaitement VALIDE côté serveur : il n'était pas
+       invalidé, il était PERDU. La seule issue était une seconde
+       réinitialisation — celle-là même que cette fiche déclare dangereuse,
+       puisqu'elle tue le mot de passe déjà dicté.
+
+       PIRE ENCORE SUR UN CLIENT AVEC CODE : réinitialiser le code pendant que
+       le provisoire est à l'écran efface `loginCodeHash`, donc REND au mot de
+       passe son rôle de porte — un mot de passe que plus personne ne connaît.
+       Le titulaire se retrouve à la ligne 7 du tableau des états
+       (backend/src/routes/adminSecurity.ts) : aucune porte ouverte, jusqu'à ce
+       qu'un conseiller recommence.
+
+       DEUX VERROUS PLUTÔT QU'UN, parce qu'ils ne couvrent pas la même faute :
+         1. la boîte est REDESSINÉE à chaque rendu tant que le conseiller n'a
+            pas confirmé avoir dicté le secret — elle survit donc à TOUT appel
+            de loadSecurity(), y compris ceux qu'on ajoutera plus tard ;
+         2. les boutons voisins sont NEUTRALISÉS pendant ce temps — ce qui
+            empêche la manœuvre dangereuse au lieu de se contenter d'en réparer
+            l'effet.
+
+       Le secret ne survit PAS au rechargement de la page : c'est voulu, et
+       c'est écrit dans la boîte. */
+    var provisoireEnCours = null;
+
+    /** Neutralise un bouton voisin tant que le provisoire est à l'écran. */
+    function verrouillerVoisin(bouton) {
+      if (!bouton) return;
+      bouton.disabled = true;
+      bouton.textContent = "Dictez d'abord le mot de passe provisoire";
     }
 
     function renderSecurity(host, etat, user) {
@@ -830,6 +889,20 @@
             },
             "Toutes ses sessions ouvertes seront fermées immédiatement.",
             "Son second facteur n'est PAS touché : il restera exigé à la connexion.",
+            /* ── AVERTISSEMENT DE LA CHAÎNE MORTELLE ──────────────────────
+               Ce geste REFERME le code et rouvre le mot de passe. Sur un
+               titulaire qui a oublié son mot de passe et n'entrait plus que
+               par son code, il le fait passer de « dedans » à DEHORS, sans
+               aucun recours : il ne peut même plus changer son code, puisque
+               le changer exige le mot de passe (auth.ts). Cet écran est le
+               seul endroit où l'on peut encore l'arrêter. */
+            {
+              text: "AVANT DE CONTINUER : assurez-vous que le titulaire connaît son MOT DE PASSE. " +
+                    "C'est lui qui redevient sa porte d'entrée. S'il ne le connaît pas non plus, " +
+                    "il n'aura plus AUCUN moyen d'entrer — réinitialisez alors les deux pendant " +
+                    "le même appel, avec la section « Mot de passe » ci-dessous.",
+              strong: true
+            },
             "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : c'est exactement la manœuvre que tenterait quelqu'un qui connaîtrait son mot de passe sans connaître son code.",
             "L'action est journalisée avec le motif que vous allez saisir."
           ], { confirmLabel: "Continuer" }).then(function (yes) {
@@ -853,8 +926,305 @@
             });
           });
         });
+        /* Verrou 2, premier voisin : réinitialiser le code pendant que le
+           provisoire est affiché effacerait la boîte (loadSecurity) ET rendrait
+           au mot de passe son rôle de porte — un mot de passe que personne ne
+           connaîtrait plus. */
+        if (provisoireEnCours) verrouillerVoisin(razCode);
         host.appendChild(el("div", { class: "actions", style: "margin-top:var(--ek-sp-4);" }, [razCode]));
       }
+
+      /* ══════════════════════════════════════════════════════════════════
+         MOT DE PASSE — L'ÉTAT RÉEL, ET LE FILET QUI MANQUAIT
+
+         Posé ICI comme le bloc précédent : AVANT le retour anticipé du
+         « Réarmement », qui coupe tout ce qui suit sur un compte sans second
+         facteur — c'est-à-dire précisément les comptes qu'un conseiller doit
+         pouvoir dépanner.
+
+         POURQUOI CETTE SECTION AFFICHE, ET NE COMMANDE RIEN.
+         Il n'y a pas d'interrupteur « activer / désactiver le mot de passe »,
+         et il ne doit pas y en avoir. La désactivation EXISTE DÉJÀ et elle est
+         AUTOMATIQUE : dès qu'un client pose son code à six chiffres, le mot de
+         passe cesse d'être une porte (routes/auth.ts, `porteMotDePasseOuverte
+         = !user.loginCodeHash`). Un interrupteur manuel n'aurait aucun état
+         d'arrivée sûr — sur un client SANS code il le mettrait dehors
+         définitivement, sur un client AVEC code il ne ferait rien de plus que
+         ce que le serveur fait déjà tout seul. Ce qui manquait n'était pas un
+         réglage : c'était de VOIR l'état, et de pouvoir REDONNER un mot de
+         passe à qui l'a perdu.
+
+         L'ÉTAT VIENT DU SERVEUR (etat.motDePasse.porteDeConnexion), jamais
+         d'un `!codeCo.defini` recalculé ici : ce serait une deuxième copie de
+         la règle qui décide qui entre dans cette banque, dans un fichier qu'on
+         ne relit pas quand on touche à la connexion.
+         ══════════════════════════════════════════════════════════════════ */
+
+      var mdp = etat && etat.motDePasse;
+      var porteConnue = !!mdp && typeof mdp.porteDeConnexion === "boolean";
+      var porteOuverte = porteConnue && mdp.porteDeConnexion === true;
+      var reinitialiseLe = mdp && mdp.reinitialiseLe;
+
+      host.appendChild(el("div", { class: "section-title", style: "margin-top:var(--ek-sp-6);" }, [
+        el("h3", { style: "margin:0;border:0;padding:0;", text: "Mot de passe" })
+      ]));
+
+      if (!porteConnue) {
+        /* Le serveur ne publie pas l'état : on le DIT, on ne le devine pas.
+           Une déduction locale afficherait « Ouvert » avec aplomb sur une
+           règle qui aurait changé côté serveur — le pire des deux mondes. */
+        host.appendChild(secRow(
+          "État",
+          el("span", { class: "badge blocked", "data-aide": "non", text: "Indisponible" }),
+          "Ce serveur ne publie pas l'état du mot de passe (version antérieure à cette page). " +
+          "La réinitialisation ci-dessous reste utilisable."
+        ));
+      } else {
+        host.appendChild(secRow(
+          "État",
+          el("span", {
+            class: "badge " + (porteOuverte ? "active" : "pending"),
+            "data-aide": "non",
+            text: porteOuverte ? "Ouvert" : "Fermé"
+          }),
+          porteOuverte
+            ? "Ce mot de passe EST la porte de connexion de ce client : il entre avec son numéro " +
+              "client et ce mot de passe, puis son application d'authentification. S'il l'oublie, " +
+              "il n'a AUCUN autre moyen d'entrer — c'est le bouton ci-dessous, et lui seul, qui le fait rentrer."
+            : "Ce n'est pas une panne, et ce mot de passe n'est pas perdu. Le client a posé un CODE " +
+              "à six chiffres : depuis, c'est le code qui le connecte, et le mot de passe est refusé " +
+              "à la connexion — volontairement, pour qu'un attaquant ne puisse pas viser la plus " +
+              "faible des deux portes. Le mot de passe reste exigé comme preuve pour modifier son " +
+              "email, son code de connexion, son code PIN et son application d'authentification."
+        ));
+
+        if (reinitialiseLe) {
+          host.appendChild(secRow(
+            "Réinitialisé le",
+            el("span", { "data-aide": "non", text: formatDate(reinitialiseLe) }),
+            "Le titulaire utilise ENCORE le mot de passe provisoire dicté par un conseiller : il ne " +
+            "l'a pas remplacé depuis son espace. En réinitialiser un nouveau maintenant rendrait " +
+            "inutilisable celui qu'on vient de lui donner."
+          ));
+        }
+      }
+
+      /* ══════════════════════════════════════════════════════════════════
+         SUSPENSION DE CONNEXION EN COURS — la question d'avant le bouton
+
+         Sans cette ligne, le conseiller ne voyait AUCUNE différence entre
+         « le titulaire a oublié son mot de passe » et « le serveur lui refuse
+         tout pendant un quart d'heure parce qu'il a déjà essayé six fois ».
+         Il ne pouvait donc que conclure au mot de passe perdu et le
+         réinitialiser — un secret dicté par téléphone pour un mot de passe
+         qui, lui, fonctionnait très bien.
+
+         Affichée seulement quand elle existe : une ligne « non suspendu » de
+         plus à lire n'aiderait personne. Elle ne se replie pas derrière le
+         « ? » (data-aide="non") : c'est un état vivant, pas une explication.
+         ══════════════════════════════════════════════════════════════════ */
+      var suspension = etat && etat.connexionSuspendue;
+      if (suspension && suspension.jusqua) {
+        host.appendChild(secRow(
+          "Connexion",
+          el("span", { class: "badge blocked", "data-aide": "non",
+                       text: "Suspendue (" + (suspension.delai || "") + ")" }),
+          "Trop de tentatives ont été faites sur ce numéro client : le serveur refuse TOUTE " +
+          "connexion — mot de passe comme code à six chiffres — jusqu'à " +
+          formatDate(suspension.jusqua) + ", quelle que soit la machine utilisée. Ce n'est pas " +
+          "un mot de passe perdu : si le titulaire dit se souvenir du sien, il suffit d'attendre. " +
+          "Réinitialiser le mot de passe ci-dessous lève cette suspension immédiatement."
+        ));
+      }
+
+      /* Le texte de cadrage : ce que le bouton fait, et ce qu'il ne fait pas.
+         `zone-note` + data-aide="non" — c'est l'avertissement qui empêche la
+         faute, il ne se replie pas derrière un « ? ». */
+      host.appendChild(el("p", {
+        class: "zone-note",
+        "data-aide": "non",
+        style: "margin:var(--ek-sp-4) 0 0;",
+        text: porteConnue && !porteOuverte
+          ? "Réinitialiser le mot de passe NE ROUVRE PAS la connexion par mot de passe : ce client " +
+            "continuera d'entrer avec son code à six chiffres. Cela lui rend la main sur son email, " +
+            "son code de connexion, son code PIN et son application d'authentification — rien de plus."
+          : "Réinitialiser le mot de passe engendre un mot de passe PROVISOIRE, affiché une seule " +
+            "fois pour que vous le dictiez au titulaire. Son second facteur n'est pas touché : il " +
+            "restera exigé à la connexion."
+      }));
+
+      var razMdp = el("button", { class: "danger", text: "Réinitialiser le mot de passe" });
+      var actionsMdp = el("div", { class: "actions", style: "margin-top:var(--ek-sp-4);" }, [razMdp]);
+      host.appendChild(actionsMdp);
+
+      /* ── AFFICHAGE UNIQUE DU MOT DE PASSE PROVISOIRE ────────────────────
+         Volontairement dans la CARTE et non dans une modale : la modale de ce
+         fichier se ferme sur Échap et sur un clic à côté du cadre. Pour un
+         secret qui n'existe qu'une fois et qu'aucun GET ne relit, un clic
+         maladroit coûterait une seconde réinitialisation — donc un second
+         appel au client, à qui l'on aurait déjà dicté un mot de passe devenu
+         faux entre-temps.
+         Il disparaît au rechargement de la page, ou dès que le conseiller
+         confirme l'avoir dicté.
+
+         La valeur est retenue dans `provisoireEnCours` (hors de cette
+         fonction) : c'est ce qui la fait SURVIVRE au clear(host) d'un
+         réaffichage de la section. Voir l'encadré de cette variable. */
+      function afficherProvisoire(valeur) {
+        if (!valeur) return;
+        provisoireEnCours = valeur;
+
+        var boite = el("fieldset", { class: "zone-warn", style: "margin:var(--ek-sp-4) 0 0;" }, [
+          el("legend", { text: "Mot de passe provisoire — affiché une seule fois" })
+        ]);
+
+        var valeurEl = el("strong", {
+          style: "font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;" +
+                 "font-size:var(--ek-fs-h3);letter-spacing:0.14em;word-break:break-all;",
+          text: valeur
+        });
+        boite.appendChild(el("p", { style: "margin:0 0 var(--ek-sp-3);" }, [valeurEl]));
+
+        var retourCopie = el("span", { class: "hint", "data-aide": "non", role: "status",
+                                       "aria-live": "polite", style: "margin:0;" });
+        var copier = el("button", {
+          type: "button", class: "secondary",
+          style: "padding:4px 12px;font-size:var(--ek-fs-xs);", text: "Copier"
+        });
+        copier.addEventListener("click", function () {
+          function repli() {
+            /* navigator.clipboard n'existe pas hors contexte sûr : on sélectionne
+               la valeur pour que le conseiller la copie lui-même. */
+            try {
+              var plage = document.createRange();
+              plage.selectNodeContents(valeurEl);
+              var selection = window.getSelection();
+              selection.removeAllRanges();
+              selection.addRange(plage);
+              retourCopie.textContent = "Mot de passe sélectionné : Ctrl+C pour le copier.";
+            } catch (e) {
+              retourCopie.textContent = "Copie impossible : recopiez-le à la main.";
+            }
+          }
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(valeur).then(function () {
+                retourCopie.textContent = "Mot de passe copié.";
+              }, repli);
+              return;
+            }
+          } catch (e) { /* repli ci-dessous */ }
+          repli();
+        });
+
+        /* Le SEUL geste qui libère le secret et rend la main aux boutons
+           voisins. Il est explicite et volontaire : tant qu'il n'a pas été
+           fait, la page considère que le mot de passe n'a pas été dicté. */
+        var termine = el("button", { type: "button", class: "secondary", text: "J'ai dicté ce mot de passe — masquer" });
+        termine.addEventListener("click", function () {
+          provisoireEnCours = null;
+          loadSecurity();
+        });
+
+        boite.appendChild(el("div", { class: "actions", style: "margin:0 0 var(--ek-sp-3);" }, [copier, retourCopie]));
+        boite.appendChild(el("p", {
+          class: "zone-note", "data-aide": "non", style: "margin:0 0 var(--ek-sp-3);",
+          text: "Ni ce mot de passe ni son empreinte ne sont relisibles ailleurs : il n'apparaît " +
+                "dans aucun journal, aucune trace d'audit, aucun message. Quittez cette page sans " +
+                "l'avoir dicté et il faudra recommencer. " +
+                (porteConnue && !porteOuverte
+                  ? "Rappelez au titulaire qu'il continue de se connecter avec son CODE à six chiffres : " +
+                    "ce mot de passe lui sert à modifier son email et ses réglages de sécurité."
+                  : "Le titulaire se connecte avec son numéro client et ce mot de passe, puis son " +
+                    "application d'authentification, inchangée.") +
+                " Demandez-lui de le remplacer depuis son profil : vous le connaissez. " +
+                "Les autres boutons de cette carte sont neutralisés tant que vous n'avez pas " +
+                "confirmé ci-dessous : ils rafraîchissent la section, et effaceraient cet " +
+                "encadré avec le seul exemplaire du mot de passe."
+        }));
+        boite.appendChild(el("div", { class: "actions", style: "margin:0;" }, [termine]));
+
+        /* Tant que le provisoire est à l'écran, le bouton est neutralisé : une
+           seconde réinitialisation tuerait le mot de passe qu'on vient de dicter. */
+        razMdp.disabled = true;
+        razMdp.textContent = "Mot de passe provisoire affiché ci-dessous";
+
+        /* Les VOISINS aussi, et c'est le cœur du correctif : chacun d'eux
+           appelle loadSecurity() en cas de succès, ce qui vide `host` — donc
+           efface cette boîte et le seul exemplaire du secret.
+           Les deux peuvent être `undefined` ici, et verrouillerVoisin le sait :
+           `razCode` n'existe pas sur un client sans code, et `reset` n'est pas
+           encore créé quand on arrive par le redessin (il est alors verrouillé
+           à sa création, plus bas). Ce sont des `var`, donc simplement
+           `undefined` — pas de zone morte. */
+        verrouillerVoisin(razCode);
+        verrouillerVoisin(reset);
+
+        actionsMdp.parentNode.insertBefore(boite, actionsMdp.nextSibling);
+        try { boite.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* ignoré */ }
+      }
+
+      razMdp.addEventListener("click", function () {
+        var lignes = [
+          {
+            text: porteConnue && !porteOuverte
+              ? nomClient + " CONTINUERA de se connecter avec son code à six chiffres : " +
+                "réinitialiser le mot de passe ne rouvre PAS la connexion par mot de passe. " +
+                "Cela lui rend la possibilité de modifier son email, son code de connexion, " +
+                "son code PIN et son application d'authentification."
+              : nomClient + " se connectera avec le mot de passe PROVISOIRE que vous allez lui " +
+                "dicter, puis avec son application d'authentification, inchangée.",
+            strong: true
+          },
+          "Le mot de passe provisoire est engendré par le serveur et affiché UNE SEULE FOIS, ici. Il n'est relisible nulle part ensuite : ni dans les journaux, ni dans la trace d'audit.",
+          "Toutes ses sessions ouvertes seront fermées immédiatement — y compris celle d'un éventuel intrus, et y compris un enrôlement en cours, qu'il devra reprendre.",
+          "Son second facteur n'est PAS touché : il restera exigé à chaque connexion. Son code à six chiffres non plus.",
+          "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : c'est exactement la manœuvre que tenterait quelqu'un qui chercherait à prendre son compte.",
+          "Le client en est notifié, et l'action est journalisée avec le motif que vous allez saisir."
+        ];
+        if (reinitialiseLe) {
+          lignes.splice(1, 0, {
+            text: "ATTENTION : ce mot de passe a DÉJÀ été réinitialisé le " + formatDate(reinitialiseLe) +
+                  " et le titulaire ne l'a pas encore remplacé. Recommencer rendra inutilisable le " +
+                  "mot de passe qui lui a été dicté.",
+            strong: true
+          });
+        }
+
+        confirmDialog("Réinitialiser le mot de passe ?", lignes, { confirmLabel: "Continuer" })
+          .then(function (yes) {
+            if (!yes) return;
+            return promptReason(
+              "Motif de la réinitialisation",
+              "Comment le titulaire a-t-il été identifié, et pourquoi cette demande ?"
+            ).then(function (raison) {
+              if (!raison) return;
+              clearFlash();
+              return withBusy(razMdp, "Réinitialisation…", function () {
+                return api("/api/admin/users/" + encodeURIComponent(userId) + "/security/password/reset", {
+                  method: "POST",
+                  body: { reason: raison }
+                });
+              }).then(function (r) {
+                /* Le retour d'action passe par #msg (role="status", aria-live) :
+                   il n'est jamais replié derrière le composant d'aide « ? ». */
+                flash((r && r.message) ||
+                  "Mot de passe réinitialisé. Dictez le mot de passe provisoire au titulaire.", "success");
+                /* La boîte est dessinée ICI, sans repasser par le réseau : un
+                   loadSecurity() qui échouerait ferait disparaître le secret
+                   avant même qu'il ait été lu une fois. */
+                afficherProvisoire(String((r && r.motDePasseProvisoire) || ""));
+              }).catch(function (e) { flash(errText(e), "error"); });
+            });
+          });
+      });
+
+      /* ── REDESSIN APRÈS UN RÉAFFICHAGE DE LA SECTION ────────────────────
+         Verrou 1. Si un provisoire est en cours et que la section vient d'être
+         reconstruite (par loadSecurity, d'où qu'il vienne), on le redessine.
+         C'est ce qui rend le secret insensible à clear(host), aujourd'hui et
+         pour les appels à loadSecurity() qu'on ajoutera plus tard. */
+      if (provisoireEnCours) afficherProvisoire(provisoireEnCours);
 
       host.appendChild(el("div", { class: "section-title", style: "margin-top:var(--ek-sp-6);" }, [
         el("h3", { style: "margin:0;border:0;padding:0;", text: "Réarmement" })
@@ -873,6 +1243,11 @@
 
       var nom = user ? (user.firstName + " " + user.lastName) : "Ce client";
       var reset = el("button", { class: "danger", text: "Réinitialiser la double authentification" });
+      /* Verrou 2, second voisin. Ce bouton naît APRÈS le redessin de la boîte
+         du provisoire — il ne peut donc pas être verrouillé par
+         afficherProvisoire lors d'un réaffichage, seulement ici. Lui aussi
+         appelle loadSecurity() en cas de succès. */
+      if (provisoireEnCours) verrouillerVoisin(reset);
 
       reset.addEventListener("click", function () {
         confirmDialog("Réinitialiser la double authentification ?", [

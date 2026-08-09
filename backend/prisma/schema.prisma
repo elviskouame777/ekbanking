@@ -318,6 +318,30 @@ model User {
   /// de sécurité du titulaire ; ne porte aucun secret.
   loginCodeUpdatedAt DateTime?
 
+  // ── MOT DE PASSE : RÉINITIALISATION ADMINISTRATIVE EN COURS ──────────────
+  /// Instant de la dernière réinitialisation du mot de passe par un CONSEILLER
+  /// (POST /api/admin/users/:id/security/password/reset), remis à `null` dès que
+  /// le titulaire choisit lui-même un mot de passe (PUT /api/client/profile/password).
+  ///
+  /// Ce n'est donc PAS « date du dernier changement de mot de passe » : c'est le
+  /// drapeau « le titulaire utilise encore le mot de passe PROVISOIRE qu'un
+  /// conseiller lui a dicté ». Il répond à la seule question qu'on se pose en
+  /// ligne, le téléphone à la main : « un collègue vient-il de le réinitialiser ? »
+  /// Sans lui, un second conseiller réinitialise à son tour et TUE le mot de
+  /// passe qui vient d'être dicté — le titulaire échoue alors à entrer avec ce
+  /// qu'on lui a donné, et épuise le plafond de dix essais de son numéro.
+  ///
+  /// NULLABLE ET SANS DÉFAUT, comme tout ce qui a été ajouté à cette table
+  /// peuplée : `null` signifie exactement « aucune réinitialisation en cours »,
+  /// ce qui est vrai de toute la clientèle antérieure. Aucune ligne n'est
+  /// invalidée, aucun titulaire n'est mis dehors par ce déploiement.
+  ///
+  /// NE PORTE AUCUN SECRET : une date, rien d'autre. Le mot de passe provisoire
+  /// n'est écrit NULLE PART en clair — ni ici, ni dans AuditLog, ni dans les
+  /// journaux ; il n'existe que dans la réponse HTTP unique de la route, et dans
+  /// la mémoire du conseiller qui le dicte.
+  passwordResetByAdminAt DateTime?
+
   // ── CLÔTURE DE LA RELATION ───────────────────────────────────────────────
   // Le client DEMANDE, la banque DÉCIDE : c'est la règle de tout le produit
   // (inscription, virement, carte, bénéficiaire, pièce du dossier). Ces cinq

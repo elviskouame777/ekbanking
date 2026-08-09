@@ -417,6 +417,35 @@ const REGLES: Regle[] = [
   },
   {
     /**
+     * RÉINITIALISATION ADMINISTRATIVE DU MOT DE PASSE D'UN CLIENT.
+     *
+     * Règle JUMELLE des deux précédentes, et pas seulement par symétrie : sans
+     * elle, cette route ne serait comptée par RIEN — les règles de ce tableau
+     * sont nommées une par une, il n'y a pas de filet générique derrière. Rien à
+     * deviner ici (l'appelant est déjà administrateur), mais l'action REMPLACE
+     * un secret et ferme les sessions du titulaire. Un jeton d'administrateur
+     * volé ne doit pas pouvoir rejouer le geste sur la clientèle entière en
+     * quelques secondes — il repartirait avec un mot de passe valide par client.
+     *
+     * `comptage: "tout"` : le succès compte comme l'échec. Ici tout appel
+     * réussit (il n'y a pas de 409 « rien à faire » sur cette route, un
+     * passwordHash existe toujours) — ne compter que les échecs reviendrait à
+     * ne rien compter du tout.
+     *
+     * Dix par quart d'heure dépasse de loin le rythme d'un conseiller au
+     * téléphone, qui dicte un mot de passe caractère par caractère.
+     */
+    nom: "reinitialisation-mot-de-passe-admin",
+    methode: "POST",
+    chemin: /^\/api\/admin\/users\/[^/]+\/security\/password\/reset\/?$/,
+    max: 10,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
+  },
+  {
+    /**
      * CONNEXION AU BACK-OFFICE — le compte qui valide les virements et lit les
      * pièces d'identité.
      *
@@ -738,6 +767,128 @@ function clesDeLaRequete(regle: Regle, request: FastifyRequest): CleComptee[] {
     }
   }
   return cles;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   ARDOISE D'UN NUMÉRO CLIENT — LECTURE ET EFFACEMENT DEPUIS LE BACK-OFFICE
+
+   Ces deux fonctions sont la SEULE porte ouverte sur `seaux` depuis l'extérieur
+   du plugin, et elles sont volontairement étroites. Elles ne connaissent qu'un
+   numéro client, ne touchent QUE les clés indexées sur un compte, et ne peuvent
+   pas être détournées pour effacer le plafond d'une adresse IP ni celui d'une
+   autre règle.
+
+   POURQUOI IL A FALLU LES ÉCRIRE, ET QUEL DÉFAUT ELLES FERMENT
+
+   La réinitialisation administrative du mot de passe (routes/adminSecurity.ts)
+   remplace le secret mais NE LEVAIT PAS la suspension attachée au numéro. Or le
+   motif le plus fréquent d'appeler son conseiller est justement d'avoir DÉJÀ
+   essayé plusieurs fois. Mesuré avant correction : six mots de passe erronés
+   (« 1:401 2:401 3:401 4:401 5:401 6:429 »), puis une réinitialisation qui rend
+   200 avec un mot de passe provisoire, puis une connexion présentant CE MOT DE
+   PASSE EXACT → 429, `retryAfter: 898`. Le titulaire se voyait refuser, pendant
+   un quart d'heure, le secret que son conseiller venait de lui dicter — et le
+   conseiller, voyant échouer ce qu'il venait de donner, était poussé vers le
+   seul geste que la fiche déclare dangereux : recommencer, ce qui TUE le mot de
+   passe déjà dicté.
+
+   ─────────────────────────────────────────────────────────────────────────────
+   POURQUOI EFFACER NE DESSERRE AUCUN PLAFOND SUR UN SECRET VIVANT
+
+   La règle est simple et doit le rester : on n'efface l'ardoise d'une porte que
+   lorsque le secret qu'elle protège VIENT D'ÊTRE REMPLACÉ. C'est pourquoi
+   `effacerSeauxConnexionMotDePasse` ne touche QUE la règle « connexion-client »
+   — la porte du mot de passe — et JAMAIS « code-connexion ». Le code à six
+   chiffres n'est pas remplacé par une réinitialisation de mot de passe : son
+   plafond (dix essais par quart d'heure et par numéro, toutes adresses
+   confondues) reste donc intégralement en place, et c'est lui qui continue de
+   borner le parcours des 10^6 combinaisons.
+
+   Ce qui est effacé ne protégeait plus rien : le mot de passe visé par ces
+   essais n'existe plus, il vient d'être écrasé par un secret tiré au hasard par
+   le serveur. Et le geste n'est pas gratuit — il exige un administrateur
+   authentifié, un motif écrit, il laisse une ligne d'audit, notifie le titulaire
+   et part sur Telegram.
+
+   NE PAS ÉTENDRE CES FONCTIONS À LA CLÉ `ip:`. Ce seau-là n'appartient pas au
+   titulaire mais à une sortie internet partagée : l'effacer au nom d'un compte
+   reviendrait à rendre du quota à tous ceux qui sont derrière la même adresse,
+   y compris à qui martèle un AUTRE numéro depuis la même. Le plafond `ip:` de
+   « connexion-client » vaut quatre fois le plafond nominal (vingt essais) : il
+   n'est jamais le premier atteint par un titulaire qui se trompe sur son seul
+   compte, et il n'a donc pas à être levé ici.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/** Nom de la règle qui garde la porte du MOT DE PASSE. */
+const REGLE_PORTE_MOT_DE_PASSE = "connexion-client";
+/** Nom de la règle qui garde la porte du CODE à six chiffres. */
+const REGLE_PORTE_CODE = "code-connexion";
+
+/**
+ * Clés indexées sur le COMPTE pour une règle donnée : `…|id:num:<numéro>` et
+ * tous les `…|ip+id:<ip>|num:<numéro>`, l'adresse variant d'un essai à l'autre.
+ *
+ * La clé `ip:` est délibérément absente : voir l'encadré ci-dessus.
+ */
+function clesDuNumero(regle: string, numero: string): string[] {
+  const identifiant = `num:${numero}`;
+  const trouvees: string[] = [];
+  const cleCompte = `${regle}|id:${identifiant}`;
+  if (seaux.has(cleCompte)) trouvees.push(cleCompte);
+  const prefixe = `${regle}|ip+id:`;
+  const suffixe = `|${identifiant}`;
+  for (const cle of seaux.keys()) {
+    // `endsWith` sur `|num:<numéro>` : un numéro client fait exactement dix
+    // chiffres (lib/identifiers.ts), deux numéros distincts ne peuvent donc pas
+    // être l'un le suffixe de l'autre.
+    if (cle.startsWith(prefixe) && cle.endsWith(suffixe)) trouvees.push(cle);
+  }
+  return trouvees;
+}
+
+/**
+ * Efface l'ardoise de la porte du MOT DE PASSE pour ce numéro client.
+ *
+ * À n'appeler QUE depuis une route qui vient d'écrire un nouveau `passwordHash`.
+ * Rend le nombre de seaux effacés — pour la trace d'audit, jamais pour une
+ * réponse rendue à un anonyme.
+ */
+export function effacerSeauxConnexionMotDePasse(numero: string): number {
+  const cles = clesDuNumero(REGLE_PORTE_MOT_DE_PASSE, numero);
+  for (const cle of cles) seaux.delete(cle);
+  return cles.length;
+}
+
+/**
+ * Délai de suspension restant pour ce numéro, en millisecondes (0 si la
+ * connexion n'est pas suspendue). LECTURE SEULE.
+ *
+ * Les deux portes sont regardées — mot de passe ET code — parce que le titulaire
+ * qui appelle ne sait pas laquelle il a saturée : il dit « ça ne veut plus de
+ * moi ». Seules les clés `id:` (le compte, toutes adresses confondues) sont
+ * lues : ce sont les seules dont la suspension suive le titulaire où qu'il se
+ * connecte. Une clé `ip+id:` afficherait « suspendu » au conseiller alors que le
+ * titulaire, depuis chez lui, passerait sans encombre.
+ *
+ * ⚠️ RÉSERVÉ AU BACK-OFFICE AUTHENTIFIÉ. Rendre ce délai à un anonyme ferait de
+ * la route un oracle : « ce numéro se fait suspendre, donc il existe » — ce que
+ * le 429 uniforme du plugin, lui, ne dit pas.
+ */
+export function attenteConnexionDuNumero(numero: string): number {
+  const now = maintenant();
+  let attente = 0;
+  for (const regle of [REGLE_PORTE_MOT_DE_PASSE, REGLE_PORTE_CODE]) {
+    const cle = `${regle}|id:num:${numero}`;
+    const seau = seaux.get(cle);
+    if (!seau) continue;
+    if (now - seau.debut >= seau.fenetreMs) continue;
+    const max = REGLES.find((r) => r.nom === regle);
+    if (!max) continue;
+    const plafond = max.maxParCompte ?? max.max;
+    if (seau.compte < plafond) continue;
+    attente = Math.max(attente, seau.debut + seau.fenetreMs - now);
+  }
+  return attente;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
