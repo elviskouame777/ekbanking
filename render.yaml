@@ -84,8 +84,21 @@ services:
       # depuis le back-office pointe alors sur la machine du serveur et ne sert à
       # rien. ⚠️ À changer en même temps que le domaine si un domaine propre est
       # branché sur le service.
+      # ⚠️ CETTE VALEUR NE VAUT QUE SI LE DOMAINE POINTE RÉELLEMENT SUR CE
+      # SERVICE. Elle est déclarée ici AVANT que mysahams.com ne soit branché
+      # dans Render → Settings → Custom Domains : tant que ce n'est pas fait,
+      # les liens de confirmation et les QR de connexion mèneront à un domaine
+      # qui ne répond pas. Brancher le domaine d'abord, redéployer ensuite.
+      #
+      # Elle sert à trois choses, et une seule panne les casse toutes :
+      #   · les liens cliquables envoyés aux clients (confirmation d'adresse) ;
+      #   · l'adresse ABSOLUE du logo dans les e-mails (une adresse relative ne
+      #     veut rien dire dans une boîte de réception — lib/mailer.ts) ;
+      #   · la liste des origines acceptées en CORS (server.ts). Les frontends
+      #     étant servis par ce même serveur, ils continuent de fonctionner en
+      #     toute hypothèse : même origine, donc pas de prévol.
       - key: PUBLIC_BASE_URL
-        value: https://ekbanking.onrender.com
+        value: https://mysahams.com
 
       # ── Envoi d'e-mails (FACULTATIF) ────────────────────────────────────────
       # Sans SMTP, l'application reste pleinement fonctionnelle : aucun courrier

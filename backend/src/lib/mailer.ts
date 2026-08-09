@@ -1305,7 +1305,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lien",
         description: "Lien de confirmation (valable 24 h)",
-        exemple: "https://ekbanking.onrender.com/app/verify.html?token=exemple",
+        exemple: "https://mysahams.com/app/verify.html?token=exemple",
       },
     ],
   },
@@ -1334,7 +1334,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers l'espace client",
-        exemple: "https://ekbanking.onrender.com/app/login.html",
+        exemple: "https://mysahams.com/app/login.html",
       },
     ],
   },
@@ -1367,7 +1367,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers l'espace client",
-        exemple: "https://ekbanking.onrender.com/app/login.html",
+        exemple: "https://mysahams.com/app/login.html",
       },
     ],
   },
@@ -1404,7 +1404,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers l'espace client",
-        exemple: "https://ekbanking.onrender.com/app/login.html",
+        exemple: "https://mysahams.com/app/login.html",
       },
     ],
   },
@@ -1428,7 +1428,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers l'espace client",
-        exemple: "https://ekbanking.onrender.com/app/login.html",
+        exemple: "https://mysahams.com/app/login.html",
       },
     ],
   },
@@ -1460,7 +1460,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers la messagerie sécurisée",
-        exemple: "https://ekbanking.onrender.com/app/messages.html",
+        exemple: "https://mysahams.com/app/messages.html",
       },
     ],
   },
@@ -1496,7 +1496,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers l'espace client",
-        exemple: "https://ekbanking.onrender.com/app/login.html",
+        exemple: "https://mysahams.com/app/login.html",
       },
     ],
   },
