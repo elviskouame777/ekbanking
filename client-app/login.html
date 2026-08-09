@@ -568,8 +568,22 @@
             <button type="button" id="code-valider" class="btn">Se connecter</button>
           </div>
 
-          <details id="code-repli" class="oubli">
-            <summary>Je n'ai pas encore de code à 6 chiffres</summary>
+          <!-- ══════════════════════════════════════════════════════════════
+               OUVERT PAR DÉFAUT, et ce n'est pas un détail.
+
+               Le code à six chiffres vient d'être introduit : AUCUN compte
+               existant n'en a. Le mot de passe est donc, pour l'instant, le
+               SEUL chemin praticable pour la totalité de la clientèle — et il
+               était replié derrière un intitulé qui le faisait passer pour un
+               cas rare. Un titulaire arrivait devant un clavier qu'il ne
+               pouvait pas utiliser, sans voir l'issue.
+
+               Le jour où la plupart des comptes auront un code, ce dépliant
+               pourra être refermé (retirer `open`) : il redeviendra alors ce
+               qu'il prétend être, un repli d'exception.
+               ══════════════════════════════════════════════════════════════ -->
+          <details id="code-repli" class="oubli" open>
+            <summary>Je n'ai pas encore de code — me connecter avec mon mot de passe</summary>
             <div class="oubli-corps">
               <p class="hint" data-aide="non">
                 Si vous n'avez jamais choisi de code — c'est le cas de tous les
