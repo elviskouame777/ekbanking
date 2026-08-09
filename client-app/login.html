@@ -41,6 +41,12 @@
   #twofa-panel[hidden] { display: none !important; }
   #oubli-numero[hidden] { display: none !important; }
 
+  /* « Se connecter » du clavier : la connexion part d'elle-même au sixième
+     chiffre, le bouton n'a plus à se voir. Il reste dans le document — il
+     porte le verrou anti-double-envoi — d'où ce masquage par CSS et non par
+     suppression. Même raison que ci-dessus : .btn est en inline-flex. */
+  #code-valider[hidden] { display: none !important; }
+
   /* ── CLAVIER MÉLANGÉ ───────────────────────────────────────────────────
      Même précaution [hidden] que partout ailleurs sur cette page : .btn est
      en display:inline-flex et .clavier en display:grid, l'un comme l'autre
@@ -565,7 +571,15 @@
 
           <div class="actions">
             <button type="button" id="code-effacer" class="btn secondary">Corriger</button>
-            <button type="button" id="code-valider" class="btn">Se connecter</button>
+            <!-- MASQUÉ, mais TOUJOURS DANS LE DOCUMENT.
+                 La connexion part d'elle-même au sixième chiffre ; ce bouton
+                 n'a plus à être montré. On ne le SUPPRIME pas pour autant :
+                 envoyerCode() s'en sert comme verrou anti-double-envoi
+                 (boutonCode.disabled) et pour restaurer son libellé. Le retirer
+                 casserait ce garde sans que rien ne le signale.
+                 Rien n'est perdu pour le clavier : tout ce panneau exige déjà
+                 JavaScript, il n'y a donc pas de mode dégradé à préserver. -->
+            <button type="button" id="code-valider" class="btn" hidden>Se connecter</button>
           </div>
 
           <!-- ══════════════════════════════════════════════════════════════
@@ -1001,7 +1015,14 @@
          ═══════════════════════════════════════════════════════════════════ */
       var LONGUEUR_CODE = 6;
 
-      function creerClavier(idGrille, idPoints, idEtat) {
+      /**
+       * `surComplet` — appelé quand le SIXIÈME chiffre vient d'être posé.
+       *
+       * Fourni UNIQUEMENT par le clavier de connexion : celui qui sert à
+       * DÉFINIR un code ne doit jamais partir tout seul, on y compose une
+       * valeur qu'on relit avant de la confirmer.
+       */
+      function creerClavier(idGrille, idPoints, idEtat, surComplet) {
         var grille = document.getElementById(idGrille);
         var points = document.getElementById(idPoints);
         var etat = document.getElementById(idEtat);
@@ -1030,6 +1051,18 @@
           if (!touches || saisie.length >= LONGUEUR_CODE) return;
           saisie.push(position);
           majAffichage();
+
+          /* DÉPART AUTOMATIQUE AU SIXIÈME CHIFFRE.
+             Le court délai n'est pas cosmétique : sans lui, la requête part
+             dans la même image que la frappe et le client ne voit JAMAIS sa
+             sixième pastille se remplir — il doute d'avoir bien tapé. On laisse
+             donc l'affichage se peindre avant de changer d'écran.
+             Le garde anti-double-envoi vit dans envoyerCode (boutonCode.disabled) :
+             une frappe très rapide, ou un clic sur le bouton resté dans le
+             document, ne peut pas déclencher deux connexions. */
+          if (typeof surComplet === "function" && saisie.length === LONGUEUR_CODE) {
+            window.setTimeout(surComplet, 140);
+          }
         }
 
         function peindre(nouvellesTouches, nouvelIdentifiant) {
@@ -1085,7 +1118,12 @@
         };
       }
 
-      var clavierConnexion = creerClavier("code-clavier", "code-points", "code-etat");
+      /* Le rappel est passé en fonction anonyme et non `envoyerCode` directement :
+         celle-ci est déclarée plus bas et se retrouve ici par remontée, mais
+         l'indirection évite de dépendre de l'ordre du fichier si on le remanie. */
+      var clavierConnexion = creerClavier("code-clavier", "code-points", "code-etat", function () {
+        envoyerCode();
+      });
 
       /** Numéro validé à l'étape 1 : il ne se resaisit plus. */
       var numeroValide = "";
@@ -1197,7 +1235,11 @@
         var libelle = boutonCode.textContent;
         boutonCode.disabled = true;
         boutonCode.textContent = "Connexion…";
-        showMsg(msgCode, "", "info");
+        /* Le bouton étant masqué, son libellé « Connexion… » ne se voit plus :
+           l'attente est annoncée ici, dans la zone role="status" — donc lue
+           aussi par un lecteur d'écran. Sans cela, le client tape son sixième
+           chiffre et l'écran semble ne rien faire pendant l'aller-retour. */
+        showMsg(msgCode, "Connexion en cours…", "info");
 
         var res, data;
         try {
