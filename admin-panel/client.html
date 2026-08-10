@@ -799,14 +799,31 @@
             l'effet.
 
        Le secret ne survit PAS au rechargement de la page : c'est voulu, et
-       c'est écrit dans la boîte. */
+       c'est écrit dans la boîte.
+
+       ── DEUX SECRETS PROVISOIRES, UNE SEULE BOÎTE ─────────────────────────
+       Depuis que l'écran de connexion ne propose plus que le code à six
+       chiffres, la carte porte DEUX gestes qui rendent un secret affiché une
+       seule fois : le mot de passe provisoire, et le CODE de connexion
+       provisoire. La variable retient donc { type, valeur } au lieu d'une
+       chaîne — et il ne peut jamais y en avoir deux à l'écran, puisque chacun
+       neutralise tous les boutons voisins, l'autre compris. C'est aussi ce qui
+       garantit qu'un conseiller qui doit poser les DEUX pendant le même appel
+       les dicte l'un après l'autre, sans jamais en perdre un. */
     var provisoireEnCours = null;
 
-    /** Neutralise un bouton voisin tant que le provisoire est à l'écran. */
+    /** « mot de passe » / « code de connexion », pour parler du bon secret. */
+    function nomDuProvisoire() {
+      return provisoireEnCours && provisoireEnCours.type === "code"
+        ? "code de connexion provisoire"
+        : "mot de passe provisoire";
+    }
+
+    /** Neutralise un bouton voisin tant qu'un provisoire est à l'écran. */
     function verrouillerVoisin(bouton) {
       if (!bouton) return;
       bouton.disabled = true;
-      bouton.textContent = "Dictez d'abord le mot de passe provisoire";
+      bouton.textContent = "Dictez d'abord le " + nomDuProvisoire();
     }
 
     function renderSecurity(host, etat, user) {
@@ -918,8 +935,8 @@
             text: dispenseActive ? "DISPENSÉ" : "Exigée"
           }),
           dispenseActive
-            ? "Ce client se connecte avec un SEUL secret : son mot de passe, ou son code à six " +
-              "chiffres. Aucune application d'authentification ne lui est demandée. Ses virements " +
+            ? "Ce client se connecte avec un SEUL secret : son code à six chiffres. " +
+              "Aucune application d'authentification ne lui est demandée. Ses virements " +
               "restent soumis à votre validation et ses nouveaux bénéficiaires au gel de 24 h — " +
               "c'est ce qui borne le risque, pas la connexion elle-même."
             : "Ce client doit présenter le code de son application d'authentification à chaque " +
@@ -957,8 +974,8 @@
             : [
                 {
                   text: "Après ce geste, le compte de " + nomTitulaire + " ne sera plus protégé que " +
-                        "par UN SEUL secret : son mot de passe, ou son code à six chiffres. Plus " +
-                        "aucune application d'authentification ne lui sera demandée.",
+                        "par UN SEUL secret : son code à six chiffres — un million de combinaisons. " +
+                        "Plus aucune application d'authentification ne lui sera demandée.",
                   strong: true
                 },
                 "Ce qui borne le risque n'est PAS la connexion : c'est que vous validez " +
@@ -1014,21 +1031,41 @@
       }
 
       /* ══════════════════════════════════════════════════════════════════
-         CODE DE CONNEXION À SIX CHIFFRES — le filet du client qui l'a oublié
+         CODE DE CONNEXION À SIX CHIFFRES — LA SEULE PORTE DU TITULAIRE
 
          Posé ICI, AVANT le retour anticipé ci-dessous. Ce n'est pas un détail
          de mise en page : le retour coupe le bloc entier sur un compte sans
          second facteur, et ce sont justement ces comptes-là qu'un conseiller
          doit pouvoir dépanner.
 
-         Pourquoi ce bouton est indispensable : dès qu'un client a posé son
-         code, le mot de passe cesse d'être une porte (routes/auth.ts). Un code
-         oublié laisse donc le titulaire ENTIÈREMENT dehors, avec son argent
-         dedans. La route existe et fonctionne ; sans écran pour l'appeler, la
-         seule issue serait un UPDATE en base — sans trace et sans motif.
+         ⚠️ CE BLOC A CHANGÉ DE NATURE. Il portait un bouton « Réinitialiser le
+         code de connexion » qui EFFAÇAIT le code : c'était un filet tant que le
+         mot de passe rouvrait la connexion derrière. L'écran de connexion ne
+         propose plus que le code — effacer le code met donc le titulaire
+         DEHORS, définitivement, et aucune réinitialisation de mot de passe ne
+         l'en sortirait. Ce bouton a été remplacé par son contraire : ATTRIBUER
+         un code provisoire, que le conseiller dicte au téléphone. Le serveur
+         refuse désormais l'effacement (409, routes/adminSecurity.ts).
+
+         C'est le SEUL endroit du produit où un titulaire sans code peut en
+         recevoir un : l'écran #definir-panel de l'application cliente n'était
+         atteignable qu'après une connexion par mot de passe, qui n'existe plus.
          ══════════════════════════════════════════════════════════════════ */
       var codeCo = (etat && etat.codeDeConnexion) || { defini: false, misAJourLe: null };
       var nomClient = user ? (user.firstName + " " + user.lastName) : "Ce client";
+      /* L'ÉTAT VIENT DU SERVEUR. `connexionPossible` est calculé par
+         routes/adminSecurity.ts, à la source. On ne le recalcule pas ici à
+         partir de `codeCo.defini` : ce serait une deuxième copie de la règle
+         qui décide qui entre dans cette banque, dans un fichier qu'on ne relit
+         pas quand on touche à la connexion. Un serveur antérieur à cette page
+         ne le publie pas : on le DIT, on ne le devine pas. */
+      var entreeConnue = !!etat && typeof etat.connexionPossible === "boolean";
+      var peutEntrer = entreeConnue && etat.connexionPossible === true;
+      /* Déclaré avec `var` : afficherProvisoire (plus bas) le neutralise pendant
+         qu'un secret provisoire est à l'écran — il appelle lui aussi
+         loadSecurity() en cas de succès, donc il effacerait la boîte. */
+      var boutonCodeCo = null;
+      var actionsCode = null;
 
       host.appendChild(el("div", { class: "section-title", style: "margin-top:var(--ek-sp-6);" }, [
         el("h3", { style: "margin:0;border:0;padding:0;", text: "Code de connexion" })
@@ -1036,72 +1073,140 @@
       host.appendChild(secRow(
         "État",
         el("span", {
-          class: "badge " + (codeCo.defini ? "active" : "pending"),
-          text: codeCo.defini ? "Défini" : "Non défini"
+          class: "badge " + (codeCo.defini ? "active" : "blocked"),
+          "data-aide": "non",
+          text: codeCo.defini ? "Défini" : "AUCUN — client dehors"
         }),
         codeCo.defini
-          ? "Le client se connecte avec ses six chiffres. Son mot de passe ne l'ouvre plus."
-          : "Le client se connecte encore avec son mot de passe, et posera son code à sa prochaine connexion."
+          ? "Le client entre avec son numéro client et ses six chiffres, puis son application " +
+            "d'authentification. C'est sa SEULE porte : son mot de passe ne l'ouvre pas."
+          : "⛔ Ce client NE PEUT PAS SE CONNECTER. L'écran de connexion ne propose que le code à " +
+            "six chiffres, et son dossier n'en a aucun — son mot de passe, même connu, ne l'ouvre " +
+            "pas. Attribuez-lui un code ci-dessous : c'est le seul moyen de le faire rentrer."
       ));
       if (codeCo.defini && codeCo.misAJourLe) {
         host.appendChild(secRow("Défini le", formatDate(codeCo.misAJourLe)));
       }
+      /* ── LE CODE EST-IL ENCORE CELUI D'UN CONSEILLER ? ──────────────────
+         Affichée seulement quand elle existe. Ce n'est pas une redite de
+         « Défini le » : cette date dit QUI CONNAÎT le secret. Un titulaire qui
+         ignore son mot de passe ne peut pas remplacer son code (auth.ts l'exige
+         comme preuve) — il entrerait donc indéfiniment avec un code que son
+         conseiller sait par cœur, et rien ne le signalerait. */
+      if (codeCo.poseParConseillerLe) {
+        host.appendChild(secRow(
+          "Dicté par un conseiller le",
+          el("span", { "data-aide": "non", text: formatDate(codeCo.poseParConseillerLe) }),
+          "Le titulaire n'a pas encore choisi le sien : le conseiller qui le lui a dicté le " +
+          "connaît toujours. Pour le remplacer lui-même, il lui faut son MOT DE PASSE — s'il ne " +
+          "le connaît pas, réinitialisez-le dans la section « Mot de passe » ci-dessous, puis " +
+          "invitez-le à changer son code depuis son espace."
+        ));
+      }
+      /* Divergence entre les deux sources : on le DIT. Un écran qui trancherait
+         tout seul afficherait « peut entrer » avec aplomb sur une règle qui
+         aurait changé côté serveur — le pire des deux mondes. */
+      if (entreeConnue && peutEntrer !== codeCo.defini) {
+        host.appendChild(secRow(
+          "Connexion",
+          el("span", { class: "badge blocked", "data-aide": "non", text: "À vérifier" }),
+          "Le serveur annonce « connexion " + (peutEntrer ? "possible" : "impossible") + " » sur " +
+          "un dossier dont le code est « " + (codeCo.defini ? "défini" : "absent") + " ». Les deux " +
+          "devraient aller ensemble : signalez-le avant d'agir sur ce dossier."
+        ));
+      } else if (!entreeConnue) {
+        host.appendChild(secRow(
+          "Connexion",
+          el("span", { class: "badge blocked", "data-aide": "non", text: "Indisponible" }),
+          "Ce serveur ne publie pas l'état de la connexion (version antérieure à cette page). " +
+          "L'attribution d'un code ci-dessous reste utilisable."
+        ));
+      }
 
-      if (codeCo.defini) {
-        var razCode = el("button", { class: "danger", text: "Réinitialiser le code de connexion" });
-        razCode.addEventListener("click", function () {
-          confirmDialog("Réinitialiser le code de connexion ?", [
-            {
-              text: nomClient + " pourra de nouveau se connecter avec son MOT DE PASSE, et " +
-                    "reposera un code à six chiffres à sa prochaine connexion.",
-              strong: true
-            },
-            "Toutes ses sessions ouvertes seront fermées immédiatement.",
-            "Son second facteur n'est PAS touché : il restera exigé à la connexion.",
-            /* ── AVERTISSEMENT DE LA CHAÎNE MORTELLE ──────────────────────
-               Ce geste REFERME le code et rouvre le mot de passe. Sur un
-               titulaire qui a oublié son mot de passe et n'entrait plus que
-               par son code, il le fait passer de « dedans » à DEHORS, sans
-               aucun recours : il ne peut même plus changer son code, puisque
-               le changer exige le mot de passe (auth.ts). Cet écran est le
-               seul endroit où l'on peut encore l'arrêter. */
-            {
-              text: "AVANT DE CONTINUER : assurez-vous que le titulaire connaît son MOT DE PASSE. " +
-                    "C'est lui qui redevient sa porte d'entrée. S'il ne le connaît pas non plus, " +
-                    "il n'aura plus AUCUN moyen d'entrer — réinitialisez alors les deux pendant " +
-                    "le même appel, avec la section « Mot de passe » ci-dessous.",
-              strong: true
-            },
-            "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : c'est exactement la manœuvre que tenterait quelqu'un qui connaîtrait son mot de passe sans connaître son code.",
-            "L'action est journalisée avec le motif que vous allez saisir."
-          ], { confirmLabel: "Continuer" }).then(function (yes) {
-            if (!yes) return;
-            return promptReason(
-              "Motif de la réinitialisation",
-              "Comment le titulaire a-t-il été identifié, et pourquoi cette demande ?"
-            ).then(function (raison) {
-              if (!raison) return;
-              clearFlash();
-              return withBusy(razCode, "Réinitialisation…", function () {
-                return api("/api/admin/users/" + encodeURIComponent(userId) + "/security/login-code/reset", {
-                  method: "POST",
-                  body: { reason: raison }
-                });
-              }).then(function (r) {
-                flash((r && r.message) ||
-                  "Code de connexion réinitialisé. Le client se reconnecte avec son mot de passe.", "success");
-                loadSecurity();
-              }).catch(function (e) { flash(errText(e), "error"); });
-            });
+      var poseNeuve = !codeCo.defini;
+      boutonCodeCo = el("button", {
+        class: poseNeuve ? "" : "danger",
+        text: poseNeuve
+          ? "Attribuer un code de connexion"
+          : "Attribuer un nouveau code de connexion"
+      });
+      boutonCodeCo.addEventListener("click", function () {
+        var lignes = poseNeuve
+          ? [
+              {
+                text: nomClient + " ne peut pas se connecter aujourd'hui : aucun code n'est posé " +
+                      "sur son dossier. Le serveur va en engendrer un, affiché UNE SEULE FOIS " +
+                      "ici, pour que vous le lui dictiez. C'est avec lui qu'il entrera.",
+                strong: true
+              },
+              "Le code est engendré par le SERVEUR : vous ne le choisissez pas, et il n'est " +
+                "relisible nulle part ensuite — ni dans les journaux, ni dans la trace d'audit, " +
+                "ni dans le message envoyé au client.",
+              "Son mot de passe n'est PAS touché : il reste ce qu'il exige pour modifier son " +
+                "email, son code de connexion, son code PIN et son application d'authentification.",
+              "Son second facteur n'est PAS touché non plus : il restera exigé à chaque connexion.",
+              "Toutes ses sessions ouvertes seront fermées immédiatement — y compris celle d'un " +
+                "éventuel intrus, et y compris un enrôlement en cours, qu'il devra reprendre.",
+              "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : " +
+                "vous êtes en train de donner à quelqu'un le moyen d'entrer sur ce compte.",
+              "Le client en est notifié PAR COURRIEL — c'est ce qui l'alerte si la demande ne " +
+                "vient pas de lui — et l'action est journalisée avec le motif que vous allez saisir."
+            ]
+          : [
+              {
+                text: "Le code actuel de " + nomClient + " CESSERA IMMÉDIATEMENT de fonctionner. " +
+                      "Un nouveau code sera affiché ici, une seule fois, pour que vous le lui " +
+                      "dictiez — sans quoi il ne pourra plus se connecter du tout.",
+                strong: true
+              },
+              "Ne faites cela que s'il a OUBLIÉ son code : c'est le seul dépannage possible, " +
+                "puisque son mot de passe n'ouvre pas la connexion. Si vous avez un doute, " +
+                "raccrochez plutôt que de le laisser sans code.",
+              "Le code est engendré par le SERVEUR et n'est relisible nulle part ensuite.",
+              "Son mot de passe et son second facteur ne sont PAS touchés.",
+              "Toutes ses sessions ouvertes seront fermées immédiatement.",
+              "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : " +
+                "c'est exactement la manœuvre que tenterait quelqu'un qui cherche à prendre son compte.",
+              "Le client en est notifié PAR COURRIEL, et l'action est journalisée avec le motif " +
+                "que vous allez saisir."
+            ];
+
+        confirmDialog(
+          poseNeuve ? "Attribuer un code de connexion ?" : "Remplacer le code de connexion ?",
+          lignes,
+          { confirmLabel: "Continuer" }
+        ).then(function (yes) {
+          if (!yes) return;
+          return promptReason(
+            poseNeuve ? "Motif de l'attribution" : "Motif du remplacement",
+            "Comment le titulaire a-t-il été identifié, et pourquoi cette demande ?"
+          ).then(function (raison) {
+            if (!raison) return;
+            clearFlash();
+            return withBusy(boutonCodeCo, poseNeuve ? "Attribution…" : "Remplacement…", function () {
+              return api("/api/admin/users/" + encodeURIComponent(userId) + "/security/login-code/set", {
+                method: "POST",
+                body: { reason: raison }
+              });
+            }).then(function (r) {
+              /* Retour d'action par #msg (role="status", aria-live) : jamais
+                 replié derrière le composant d'aide « ? ». */
+              flash((r && r.message) ||
+                "Code de connexion attribué. Dictez-le au titulaire.", "success");
+              /* La boîte est dessinée ICI, sans repasser par le réseau : un
+                 loadSecurity() qui échouerait ferait disparaître le secret
+                 avant même qu'il ait été lu une fois. */
+              afficherProvisoire({ type: "code", valeur: String((r && r.codeProvisoire) || "") });
+            }).catch(function (e) { flash(errText(e), "error"); });
           });
         });
-        /* Verrou 2, premier voisin : réinitialiser le code pendant que le
-           provisoire est affiché effacerait la boîte (loadSecurity) ET rendrait
-           au mot de passe son rôle de porte — un mot de passe que personne ne
-           connaîtrait plus. */
-        if (provisoireEnCours) verrouillerVoisin(razCode);
-        host.appendChild(el("div", { class: "actions", style: "margin-top:var(--ek-sp-4);" }, [razCode]));
-      }
+      });
+      /* Verrou 2, premier voisin : attribuer un code pendant qu'un provisoire
+         est affiché effacerait la boîte (loadSecurity) qui porte le seul
+         exemplaire du secret déjà dicté. */
+      if (provisoireEnCours) verrouillerVoisin(boutonCodeCo);
+      actionsCode = el("div", { class: "actions", style: "margin-top:var(--ek-sp-4);" }, [boutonCodeCo]);
+      host.appendChild(actionsCode);
 
       /* ══════════════════════════════════════════════════════════════════
          MOT DE PASSE — L'ÉTAT RÉEL, ET LE FILET QUI MANQUAIT
@@ -1113,20 +1218,30 @@
 
          POURQUOI CETTE SECTION AFFICHE, ET NE COMMANDE RIEN.
          Il n'y a pas d'interrupteur « activer / désactiver le mot de passe »,
-         et il ne doit pas y en avoir. La désactivation EXISTE DÉJÀ et elle est
-         AUTOMATIQUE : dès qu'un client pose son code à six chiffres, le mot de
-         passe cesse d'être une porte (routes/auth.ts, `porteMotDePasseOuverte
-         = !user.loginCodeHash`). Un interrupteur manuel n'aurait aucun état
-         d'arrivée sûr — sur un client SANS code il le mettrait dehors
-         définitivement, sur un client AVEC code il ne ferait rien de plus que
-         ce que le serveur fait déjà tout seul. Ce qui manquait n'était pas un
-         réglage : c'était de VOIR l'état, et de pouvoir REDONNER un mot de
-         passe à qui l'a perdu.
+         et il ne doit pas y en avoir : depuis que l'écran de connexion ne
+         propose plus que le code à six chiffres, le mot de passe n'ouvre PLUS
+         AUCUNE connexion, sur aucun dossier. Un interrupteur n'aurait donc
+         aucun état d'arrivée — il n'y a plus d'écran pour le présenter. Ce qui
+         manquait n'était pas un réglage : c'était de VOIR l'état, et de pouvoir
+         REDONNER un mot de passe à qui l'a perdu.
 
-         L'ÉTAT VIENT DU SERVEUR (etat.motDePasse.porteDeConnexion), jamais
-         d'un `!codeCo.defini` recalculé ici : ce serait une deuxième copie de
-         la règle qui décide qui entre dans cette banque, dans un fichier qu'on
-         ne relit pas quand on touche à la connexion.
+         ⚠️ CE QUE CE BOUTON NE FAIT PLUS. Il faisait rentrer un titulaire
+         enfermé dehors ; il ne le peut plus. Réinitialiser le mot de passe de
+         quelqu'un qui n'a pas de code ne le fait PAS entrer — c'est
+         « Attribuer un code de connexion », plus haut, qui le fait. Le texte de
+         cadrage ci-dessous le dit dans ces termes, et il le dit d'autant plus
+         fort que le dossier est justement dans ce cas.
+
+         CE QU'IL FAIT ENCORE, et c'est indispensable : il rend la PREUVE FORTE.
+         Sans mot de passe, un titulaire ne peut ni changer d'email, ni poser
+         son PIN, ni enrôler une application — ni remplacer le code que son
+         conseiller lui a dicté (routes/auth.ts l'exige).
+
+         L'ÉTAT VIENT DU SERVEUR (etat.motDePasse.porteDeConnexion et
+         etat.connexionPossible), jamais d'un `!codeCo.defini` recalculé ici :
+         ce serait une deuxième copie de la règle qui décide qui entre dans
+         cette banque, dans un fichier qu'on ne relit pas quand on touche à la
+         connexion.
          ══════════════════════════════════════════════════════════════════ */
 
       var mdp = etat && etat.motDePasse;
@@ -1150,21 +1265,21 @@
         ));
       } else {
         host.appendChild(secRow(
-          "État",
+          "Ouvre la connexion ?",
           el("span", {
             class: "badge " + (porteOuverte ? "active" : "pending"),
             "data-aide": "non",
-            text: porteOuverte ? "Ouvert" : "Fermé"
+            text: porteOuverte ? "Oui" : "Non — jamais"
           }),
           porteOuverte
             ? "Ce mot de passe EST la porte de connexion de ce client : il entre avec son numéro " +
               "client et ce mot de passe, puis son application d'authentification. S'il l'oublie, " +
               "il n'a AUCUN autre moyen d'entrer — c'est le bouton ci-dessous, et lui seul, qui le fait rentrer."
-            : "Ce n'est pas une panne, et ce mot de passe n'est pas perdu. Le client a posé un CODE " +
-              "à six chiffres : depuis, c'est le code qui le connecte, et le mot de passe est refusé " +
-              "à la connexion — volontairement, pour qu'un attaquant ne puisse pas viser la plus " +
-              "faible des deux portes. Le mot de passe reste exigé comme preuve pour modifier son " +
-              "email, son code de connexion, son code PIN et son application d'authentification."
+            : "Ce n'est pas une panne, et ce mot de passe n'est pas perdu : plus AUCUN mot de " +
+              "passe n'ouvre la connexion dans cette banque. On entre avec son numéro client et " +
+              "son CODE à six chiffres, et rien d'autre. Le mot de passe reste exigé comme preuve " +
+              "pour modifier son email, son code de connexion, son code PIN et son application " +
+              "d'authentification — c'est ce que le bouton ci-dessous lui rend."
         ));
 
         if (reinitialiseLe) {
@@ -1199,52 +1314,74 @@
           el("span", { class: "badge blocked", "data-aide": "non",
                        text: "Suspendue (" + (suspension.delai || "") + ")" }),
           "Trop de tentatives ont été faites sur ce numéro client : le serveur refuse TOUTE " +
-          "connexion — mot de passe comme code à six chiffres — jusqu'à " +
-          formatDate(suspension.jusqua) + ", quelle que soit la machine utilisée. Ce n'est pas " +
-          "un mot de passe perdu : si le titulaire dit se souvenir du sien, il suffit d'attendre. " +
-          "Réinitialiser le mot de passe ci-dessous lève cette suspension immédiatement."
+          "connexion jusqu'à " + formatDate(suspension.jusqua) + ", quelle que soit la machine " +
+          "utilisée. Ce n'est pas un code perdu : si le titulaire dit se souvenir du sien, il " +
+          "suffit d'attendre. Lui attribuer un code de connexion — ou réinitialiser son mot de " +
+          "passe — lève cette suspension immédiatement."
         ));
       }
 
       /* Le texte de cadrage : ce que le bouton fait, et ce qu'il ne fait pas.
          `zone-note` + data-aide="non" — c'est l'avertissement qui empêche la
-         faute, il ne se replie pas derrière un « ? ». */
+         faute, il ne se replie pas derrière un « ? ».
+
+         LE CAS LE PLUS DANGEREUX EST LE PREMIER : un dossier SANS code. Le
+         conseiller a devant lui un titulaire qui « n'arrive plus à entrer », et
+         le réflexe est de réinitialiser le mot de passe. Cela ne le fera pas
+         rentrer, et personne ne s'en apercevra avant qu'il ait raccroché. */
       host.appendChild(el("p", {
         class: "zone-note",
         "data-aide": "non",
         style: "margin:var(--ek-sp-4) 0 0;",
-        text: porteConnue && !porteOuverte
-          ? "Réinitialiser le mot de passe NE ROUVRE PAS la connexion par mot de passe : ce client " +
+        text: !codeCo.defini
+          ? "⛔ CE BOUTON NE FERA PAS RENTRER CE CLIENT. Il n'a aucun code de connexion, et c'est " +
+            "le code — jamais le mot de passe — qui ouvre la connexion. Pour qu'il entre, " +
+            "utilisez « Attribuer un code de connexion » plus haut. Réinitialiser son mot de " +
+            "passe lui rend seulement la possibilité de modifier son email, son code de " +
+            "connexion, son code PIN et son application d'authentification — ce qui est utile, " +
+            "mais seulement APRÈS qu'il a un code."
+          : "Réinitialiser le mot de passe NE ROUVRE PAS la connexion par mot de passe : ce client " +
             "continuera d'entrer avec son code à six chiffres. Cela lui rend la main sur son email, " +
             "son code de connexion, son code PIN et son application d'authentification — rien de plus."
-          : "Réinitialiser le mot de passe engendre un mot de passe PROVISOIRE, affiché une seule " +
-            "fois pour que vous le dictiez au titulaire. Son second facteur n'est pas touché : il " +
-            "restera exigé à la connexion."
       }));
 
       var razMdp = el("button", { class: "danger", text: "Réinitialiser le mot de passe" });
       var actionsMdp = el("div", { class: "actions", style: "margin-top:var(--ek-sp-4);" }, [razMdp]);
       host.appendChild(actionsMdp);
 
-      /* ── AFFICHAGE UNIQUE DU MOT DE PASSE PROVISOIRE ────────────────────
+      /* ── AFFICHAGE UNIQUE D'UN SECRET PROVISOIRE ────────────────────────
          Volontairement dans la CARTE et non dans une modale : la modale de ce
          fichier se ferme sur Échap et sur un clic à côté du cadre. Pour un
          secret qui n'existe qu'une fois et qu'aucun GET ne relit, un clic
          maladroit coûterait une seconde réinitialisation — donc un second
-         appel au client, à qui l'on aurait déjà dicté un mot de passe devenu
-         faux entre-temps.
+         appel au client, à qui l'on aurait déjà dicté un secret devenu faux
+         entre-temps.
          Il disparaît au rechargement de la page, ou dès que le conseiller
          confirme l'avoir dicté.
 
-         La valeur est retenue dans `provisoireEnCours` (hors de cette
-         fonction) : c'est ce qui la fait SURVIVRE au clear(host) d'un
-         réaffichage de la section. Voir l'encadré de cette variable. */
-      function afficherProvisoire(valeur) {
-        if (!valeur) return;
-        provisoireEnCours = valeur;
+         DEUX SECRETS, UNE SEULE FONCTION. `info` vaut { type, valeur } avec
+         type parmi « motdepasse » et « code ». Ce qui change d'un cas à
+         l'autre : le titre, la phrase de conséquence, et la ligne d'actions
+         SOUS LAQUELLE la boîte s'insère — pour que le secret apparaisse là où
+         le conseiller vient de cliquer, et non trois écrans plus bas.
+
+         Ce qui ne change PAS, et qui est le cœur du correctif : la valeur est
+         retenue dans `provisoireEnCours` (hors de cette fonction), ce qui la
+         fait SURVIVRE au clear(host) d'un réaffichage de la section ; et TOUS
+         les boutons de la carte sont neutralisés tant qu'elle est à l'écran.
+         Voir l'encadré de cette variable. */
+      function afficherProvisoire(info) {
+        if (!info || !info.valeur) return;
+        provisoireEnCours = { type: info.type === "code" ? "code" : "motdepasse", valeur: info.valeur };
+        var estCode = provisoireEnCours.type === "code";
+        var valeur = provisoireEnCours.valeur;
+        var nom = estCode ? "code de connexion provisoire" : "mot de passe provisoire";
 
         var boite = el("fieldset", { class: "zone-warn", style: "margin:var(--ek-sp-4) 0 0;" }, [
-          el("legend", { text: "Mot de passe provisoire — affiché une seule fois" })
+          el("legend", {
+            text: (estCode ? "Code de connexion provisoire" : "Mot de passe provisoire") +
+                  " — affiché une seule fois"
+          })
         ]);
 
         var valeurEl = el("strong", {
@@ -1270,15 +1407,15 @@
               var selection = window.getSelection();
               selection.removeAllRanges();
               selection.addRange(plage);
-              retourCopie.textContent = "Mot de passe sélectionné : Ctrl+C pour le copier.";
+              retourCopie.textContent = "Valeur sélectionnée : Ctrl+C pour la copier.";
             } catch (e) {
-              retourCopie.textContent = "Copie impossible : recopiez-le à la main.";
+              retourCopie.textContent = "Copie impossible : recopiez-la à la main.";
             }
           }
           try {
             if (navigator.clipboard && navigator.clipboard.writeText) {
               navigator.clipboard.writeText(valeur).then(function () {
-                retourCopie.textContent = "Mot de passe copié.";
+                retourCopie.textContent = "Copié.";
               }, repli);
               return;
             }
@@ -1288,8 +1425,11 @@
 
         /* Le SEUL geste qui libère le secret et rend la main aux boutons
            voisins. Il est explicite et volontaire : tant qu'il n'a pas été
-           fait, la page considère que le mot de passe n'a pas été dicté. */
-        var termine = el("button", { type: "button", class: "secondary", text: "J'ai dicté ce mot de passe — masquer" });
+           fait, la page considère que le secret n'a pas été dicté. */
+        var termine = el("button", {
+          type: "button", class: "secondary",
+          text: estCode ? "J'ai dicté ce code — masquer" : "J'ai dicté ce mot de passe — masquer"
+        });
         termine.addEventListener("click", function () {
           provisoireEnCours = null;
           loadSecurity();
@@ -1298,58 +1438,71 @@
         boite.appendChild(el("div", { class: "actions", style: "margin:0 0 var(--ek-sp-3);" }, [copier, retourCopie]));
         boite.appendChild(el("p", {
           class: "zone-note", "data-aide": "non", style: "margin:0 0 var(--ek-sp-3);",
-          text: "Ni ce mot de passe ni son empreinte ne sont relisibles ailleurs : il n'apparaît " +
+          text: "Ni ce " + nom + " ni son empreinte ne sont relisibles ailleurs : il n'apparaît " +
                 "dans aucun journal, aucune trace d'audit, aucun message. Quittez cette page sans " +
                 "l'avoir dicté et il faudra recommencer. " +
-                (porteConnue && !porteOuverte
-                  ? "Rappelez au titulaire qu'il continue de se connecter avec son CODE à six chiffres : " +
-                    "ce mot de passe lui sert à modifier son email et ses réglages de sécurité."
-                  : "Le titulaire se connecte avec son numéro client et ce mot de passe, puis son " +
-                    "application d'authentification, inchangée.") +
-                " Demandez-lui de le remplacer depuis son profil : vous le connaissez. " +
-                "Les autres boutons de cette carte sont neutralisés tant que vous n'avez pas " +
+                (estCode
+                  ? "Le titulaire se connecte avec son numéro client et ces six chiffres, composés " +
+                    "sur le clavier de l'écran de connexion — les chiffres y changent de place à " +
+                    "chaque visite —, puis son application d'authentification. Demandez-lui de " +
+                    "remplacer ce code depuis son espace : vous le connaissez. Il lui faudra son " +
+                    "mot de passe pour cela ; s'il ne le connaît pas, réinitialisez-le maintenant, " +
+                    "juste après avoir masqué cet encadré."
+                  : "Ce mot de passe NE CONNECTE PAS : on entre dans cette banque avec son code à " +
+                    "six chiffres. Il sert au titulaire à modifier son email, son code de " +
+                    "connexion, son code PIN et son application d'authentification. Demandez-lui " +
+                    "de le remplacer depuis son profil : vous le connaissez.") +
+                " Les autres boutons de cette carte sont neutralisés tant que vous n'avez pas " +
                 "confirmé ci-dessous : ils rafraîchissent la section, et effaceraient cet " +
-                "encadré avec le seul exemplaire du mot de passe."
+                "encadré avec le seul exemplaire du secret."
         }));
         boite.appendChild(el("div", { class: "actions", style: "margin:0;" }, [termine]));
 
-        /* Tant que le provisoire est à l'écran, le bouton est neutralisé : une
-           seconde réinitialisation tuerait le mot de passe qu'on vient de dicter. */
-        razMdp.disabled = true;
-        razMdp.textContent = "Mot de passe provisoire affiché ci-dessous";
-
-        /* Les VOISINS aussi, et c'est le cœur du correctif : chacun d'eux
-           appelle loadSecurity() en cas de succès, ce qui vide `host` — donc
-           efface cette boîte et le seul exemplaire du secret.
-           Les deux peuvent être `undefined` ici, et verrouillerVoisin le sait :
-           `razCode` n'existe pas sur un client sans code, et `reset` n'est pas
-           encore créé quand on arrive par le redessin (il est alors verrouillé
-           à sa création, plus bas). Ce sont des `var`, donc simplement
-           `undefined` — pas de zone morte. */
-        verrouillerVoisin(razCode);
+        /* TOUS LES BOUTONS DE LA CARTE, sans exception — y compris celui qui
+           vient de produire ce secret : le recliquer engendrerait un second
+           secret et TUERAIT celui qu'on est en train de dicter.
+           Chacun d'eux appelle loadSecurity() en cas de succès, ce qui vide
+           `host` — donc efface cette boîte et le seul exemplaire du secret.
+           Certains peuvent être `undefined` ici, et verrouillerVoisin le sait :
+           `reset` n'est pas encore créé quand on arrive par le redessin (il est
+           alors verrouillé à sa création, plus bas), et `boutonDispense` reste
+           nul quand le serveur ne publie pas l'état de la dispense. Ce sont des
+           `var`, donc simplement `undefined` — pas de zone morte. */
+        verrouillerVoisin(razMdp);
+        /* Celui du code fait pire que les autres s'il est recliqué : il
+           remplacerait le code de connexion pendant qu'on dicte un secret, et
+           le titulaire se retrouverait avec un code que plus personne ne
+           connaît. */
+        verrouillerVoisin(boutonCodeCo);
         verrouillerVoisin(reset);
-        /* Troisième voisin, ajouté avec la dispense. Lui aussi appelle
-           loadSecurity() en cas de succès — il effacerait donc la boîte qui
-           porte l'unique exemplaire du mot de passe provisoire. Et il ferait
-           pire que les deux autres sur un client SANS code : dispenser pendant
-           qu'un provisoire non dicté est à l'écran laisserait un compte dont
-           l'unique secret d'entrée n'est connu de personne. */
+        /* La dispense aussi. Elle ferait pire que les autres sur un dossier
+           dont le secret d'entrée est justement celui qu'on est en train de
+           dicter : la carte se rafraîchirait, l'encadré disparaîtrait, et
+           l'unique exemplaire avec lui. */
         verrouillerVoisin(boutonDispense);
 
-        actionsMdp.parentNode.insertBefore(boite, actionsMdp.nextSibling);
+        /* La boîte s'ouvre SOUS le bouton qui l'a produite. Sur un dossier sans
+           code, les deux gestes s'enchaînent souvent dans le même appel : voir
+           le secret apparaître à l'endroit où l'on vient de cliquer est ce qui
+           évite de dicter le mauvais des deux. */
+        var ancre = estCode ? actionsCode : actionsMdp;
+        if (!ancre || !ancre.parentNode) ancre = actionsMdp;
+        ancre.parentNode.insertBefore(boite, ancre.nextSibling);
         try { boite.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* ignoré */ }
       }
 
       razMdp.addEventListener("click", function () {
         var lignes = [
           {
-            text: porteConnue && !porteOuverte
+            text: codeCo.defini
               ? nomClient + " CONTINUERA de se connecter avec son code à six chiffres : " +
-                "réinitialiser le mot de passe ne rouvre PAS la connexion par mot de passe. " +
+                "réinitialiser le mot de passe n'ouvre PAS la connexion. " +
                 "Cela lui rend la possibilité de modifier son email, son code de connexion, " +
                 "son code PIN et son application d'authentification."
-              : nomClient + " se connectera avec le mot de passe PROVISOIRE que vous allez lui " +
-                "dicter, puis avec son application d'authentification, inchangée.",
+              : "⛔ " + nomClient + " NE POURRA TOUJOURS PAS SE CONNECTER après ce geste : il " +
+                "n'a aucun code à six chiffres, et c'est le code qui ouvre la connexion. " +
+                "Attribuez-lui d'abord un code de connexion (bouton plus haut) ; ce mot de passe " +
+                "lui servira ensuite à modifier son email et ses réglages de sécurité.",
             strong: true
           },
           "Le mot de passe provisoire est engendré par le serveur et affiché UNE SEULE FOIS, ici. Il n'est relisible nulle part ensuite : ni dans les journaux, ni dans la trace d'audit.",
@@ -1389,7 +1542,7 @@
                 /* La boîte est dessinée ICI, sans repasser par le réseau : un
                    loadSecurity() qui échouerait ferait disparaître le secret
                    avant même qu'il ait été lu une fois. */
-                afficherProvisoire(String((r && r.motDePasseProvisoire) || ""));
+                afficherProvisoire({ type: "motdepasse", valeur: String((r && r.motDePasseProvisoire) || "") });
               }).catch(function (e) { flash(errText(e), "error"); });
             });
           });
@@ -1429,7 +1582,7 @@
         confirmDialog("Réinitialiser la double authentification ?", [
           /* ⚠️ LA PHRASE DÉPEND DE LA DISPENSE, et c'est le contraire d'un
              détail rédactionnel. Sur un dossier dispensé, « son compte ne sera
-             JAMAIS accessible au seul mot de passe » est FAUX : le réarmement
+             JAMAIS accessible au seul code à six chiffres » est FAUX : le réarmement
              efface l'enrôlement, mais il ne retire pas la dispense — ce sont
              deux décisions distinctes — et le titulaire se reconnectera bien
              avec un seul secret. Le cas est atteignable : un client dispensé
@@ -1439,18 +1592,18 @@
             ? {
                 text: "⚠️ " + nom + " restera DISPENSÉ de double authentification : ce bouton " +
                       "efface seulement l'enrôlement commencé. Il se reconnectera avec son seul " +
-                      "mot de passe (ou son code à six chiffres). Pour lui rendre l'obligation, " +
+                      "code à six chiffres. Pour lui rendre l'obligation, " +
                       "utilisez « Rétablir la double authentification » plus haut.",
                 strong: true
               }
             : {
                 text: nom + " devra enrôler de nouveau une application d'authentification à sa " +
                       "prochaine connexion, et notera de nouveaux codes de secours. Son compte ne " +
-                      "sera JAMAIS accessible au seul mot de passe.",
+                      "sera JAMAIS accessible au seul code à six chiffres.",
                 strong: true
               },
           "Toutes ses sessions ouvertes seront fermées immédiatement — y compris celle d'un éventuel intrus.",
-          "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : c'est exactement la manœuvre que tenterait quelqu'un qui aurait volé son mot de passe.",
+          "N'effectuez cette opération qu'à la demande du titulaire, APRÈS l'avoir identifié : c'est exactement la manœuvre que tenterait quelqu'un qui aurait volé son code de connexion.",
           "Le client en est notifié, et l'action est journalisée avec le motif que vous allez saisir."
         ], { confirmLabel: "Continuer" }).then(function (yes) {
           if (!yes) return;

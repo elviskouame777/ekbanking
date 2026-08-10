@@ -25,6 +25,8 @@
  * qu'en empreinte bcrypt, par l'appelant.
  */
 
+import crypto from "node:crypto";
+
 /**
  * Liste noire, tirée des jeux de codes réels publiés. Elle est VOLONTAIREMENT
  * courte : les motifs (suites, répétitions) sont couverts par les fonctions
@@ -137,4 +139,84 @@ export function codeEstDansLeNumeroClient(code: string, numeroClient?: string | 
   const chiffres = numeroClient.replace(/\D+/g, "");
   if (chiffres.length < code.length) return false;
   return chiffres.includes(code);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CODE DE CONNEXION PROVISOIRE — ENGENDRÉ ICI, JAMAIS CHOISI PAR LE CONSEILLER
+
+   ─────────────────────────────────────────────────────────────────────────────
+   POURQUOI CETTE FONCTION VIT DANS lib/ ET NON DANS UNE ROUTE
+
+   Elle a été écrite pour POST /api/admin/users/:id/security/login-code/set, le
+   filet du back-office, et y vivait. Une SECONDE route en a désormais besoin :
+   POST /api/admin/users/:id/approve (routes/admin.ts), qui doit poser une porte
+   au dossier qu'elle rend ACTIVE — sans quoi l'approbation, le geste le plus
+   routinier du back-office, fabrique un titulaire enfermé (voir l'encadré au-
+   dessus de cette route). La recopier aurait produit deux tirages qui divergent
+   à la première mise à jour : l'un finirait par accepter un code que l'écran du
+   titulaire refuse, exactement le défaut que ce module a été créé pour fermer.
+
+   ─────────────────────────────────────────────────────────────────────────────
+   CE QU'ELLE TIRE, ET POURQUOI SOUS CETTE FORME
+
+   L'ALPHABET N'EST PAS DICTABLE, IL EST IMPOSÉ. Six chiffres, parce que c'est
+   exactement ce que le clavier mélangé de l'écran de connexion sait composer :
+   dix touches, six pastilles. Un code plus long ou porteur d'une lettre serait
+   INSAISISSABLE par le titulaire — la procédure de secours produirait alors
+   l'enfermement qu'elle soigne. La dictée reste tenable : dix chiffres se
+   confondent moins à l'oreille que trente et une lettres, et le titulaire lit le
+   résultat sur son propre écran, pastille par pastille.
+
+   `crypto.randomInt` sur l'intervalle ENTIER [0, 1 000 000[, puis padStart :
+   tirer six chiffres l'un après l'autre donnerait la même loi, mais écrire
+   `randomInt(0, 1_000_000)` rend visible ce que ce secret vaut réellement — un
+   million de possibilités, ni plus ni moins. C'est peu ; c'est le plafond de
+   tentatives par numéro (lib/authRateLimit.ts) et non la longueur qui borne le
+   parcours de cet espace, et c'est écrit là-bas.
+
+   ⚠️ LES MÊMES CONTRÔLES DE TRIVIALITÉ QUE LE CLIENT, ET C'EST OBLIGATOIRE.
+   Le tirage est uniforme : il peut donc rendre « 123456 », « 111111 », la date
+   de naissance du titulaire ou une tranche de son numéro client. Ces codes-là
+   sont refusés à un titulaire qui les choisit (routes/auth.ts) ; les poser dans
+   son dos serait offrir à la banque le droit de faire ce qu'elle interdit à son
+   client — et le laisser avec le code que quiconque essaie en premier. On RETIRE
+   donc, et on retire jusqu'à obtenir un code acceptable.
+
+   La boucle est BORNÉE : quelques centaines de valeurs sont exclues sur un
+   million, un second tour est déjà improbable. La borne existe pour qu'aucune
+   requête ne puisse tourner indéfiniment si les règles ci-dessus devenaient un
+   jour beaucoup plus larges — auquel cas la fonction rend `null` et l'appelant
+   échoue franchement plutôt que de bloquer un fil.
+
+   DEUX CONTRÔLES DE routes/auth.ts NE SONT PAS REPRIS ICI, et c'est un choix :
+   « ce code est-il le mot de passe ? » et « ce code est-il le code PIN ? ». Ils
+   visent la RÉUTILISATION par un humain — le titulaire qui recycle un secret
+   qu'il connaît déjà —, et cette réutilisation ne peut pas se produire quand le
+   serveur tire au sort. Il resterait la COÏNCIDENCE : une chance sur un million,
+   pour un bcrypt (coût 12, ~un quart de seconde) payé à chaque dépannage, et
+   pour une conséquence bénigne. Le mot de passe, en outre, ne sortirait de la
+   base que pour ce contrôle : `passwordHash` est volontairement absent des
+   projections des appelants, et il doit le rester.
+
+   ⚠️ LE NUMÉRO CLIENT PASSÉ ICI DOIT ÊTRE CELUI QUE LE DOSSIER PORTERA, pas
+   forcément celui qu'il porte en base à l'instant de l'appel : l'approbation en
+   ATTRIBUE un aux dossiers qui n'en ont pas, et c'est contre ce numéro-là qu'il
+   faut vérifier — sinon on pose un code contenu dans un numéro qu'on s'apprête à
+   écrire, et l'écran du titulaire le refuserait s'il tentait de le rechoisir.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const MAX_TIRAGES_CODE = 200;
+
+export function engendrerCodeProvisoire(titulaire: {
+  birthDate: Date | null;
+  customerNumber: string | null;
+}): string | null {
+  for (let i = 0; i < MAX_TIRAGES_CODE; i += 1) {
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+    if (codeTropDevinable(code)) continue;
+    if (codeEstUneDateDeNaissance(code, titulaire.birthDate)) continue;
+    if (codeEstDansLeNumeroClient(code, titulaire.customerNumber)) continue;
+    return code;
+  }
+  return null;
 }

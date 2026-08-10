@@ -380,6 +380,26 @@ model User {
   /// Instant de la dernière définition ou modification du code. Sert à la fiche
   /// de sécurité du titulaire ; ne porte aucun secret.
   loginCodeUpdatedAt DateTime?
+  /// Instant où un CONSEILLER a posé lui-même le code à six chiffres
+  /// (POST /api/admin/users/:id/security/login-code/set), remis à `null` dès que
+  /// le titulaire choisit le sien (PUT /api/auth/client/code-connexion).
+  ///
+  /// Ce n'est PAS un doublon de `loginCodeUpdatedAt` : celle-là dit QUAND le code
+  /// a changé, celle-ci dit QUI le connaît. Depuis que l'écran de connexion ne
+  /// propose plus que le code, le conseiller est le seul recours d'un titulaire
+  /// sans code — et le code qu'il dicte, il le connaît. Or le titulaire ne peut
+  /// le remplacer qu'en présentant son MOT DE PASSE (auth.ts) : s'il l'a oublié,
+  /// il entre avec un secret que son conseiller sait par cœur, indéfiniment et
+  /// sans que rien ne le signale. Cette date est ce qui le signale, sur la fiche
+  /// du back-office comme dans la notification envoyée au titulaire.
+  ///
+  /// NULLABLE ET SANS DÉFAUT, comme `passwordResetByAdminAt` et pour la même
+  /// raison : la table est peuplée, `null` veut dire « ce code n'a pas été posé
+  /// par un conseiller » — vrai de toute la clientèle antérieure. Aucune ligne
+  /// n'est invalidée, aucun titulaire n'est mis dehors par ce déploiement.
+  ///
+  /// NE PORTE AUCUN SECRET : une date, rien d'autre.
+  loginCodeSetByAdminAt DateTime?
 
   // ── MOT DE PASSE : RÉINITIALISATION ADMINISTRATIVE EN COURS ──────────────
   /// Instant de la dernière réinitialisation du mot de passe par un CONSEILLER

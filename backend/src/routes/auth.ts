@@ -1532,28 +1532,92 @@ export async function authRoutes(app: FastifyInstance) {
     const motDePasseValide = await verifyPassword(password, user?.passwordHash ?? HACHE_LEURRE);
 
     /* ═══════════════════════════════════════════════════════════════════════
-       LE MOT DE PASSE CESSE D'ÊTRE UNE PORTE DÈS QU'UN CODE EXISTE
+       LE MOT DE PASSE N'EST PLUS UNE PORTE. POUR PERSONNE, ET PLUS SEULEMENT
+       « DÈS QU'UN CODE EXISTE ».
 
-       C'est ce qui rend la coexistence des deux moyens ACCEPTABLE, et bornée.
-       Tant que `loginCodeHash` est null — toute la clientèle antérieure — cette
-       route fonctionne exactement comme avant : personne n'est mis dehors par le
-       déploiement, et il n'y a pas de date butoir. Dès que le client a choisi
-       son code, laisser aussi le mot de passe ouvert reviendrait à ce que
-       l'attaquant vise toujours la plus faible des deux portes.
+       ─────────────────────────────────────────────────────────────────────────
+       CE QUI ÉTAIT ÉCRIT ICI, ET LE DÉFAUT MESURÉ QUE ÇA LAISSAIT
 
-       Le mot de passe ne DISPARAÎT pas pour autant : il reste la preuve forte
-       exigée par profile.ts (changer d'email), par security.ts (poser le PIN,
-       enrôler une nouvelle application) et par la définition du code ci-dessous.
+       Cette ligne valait `!user?.loginCodeHash` : le mot de passe cessait d'être
+       une porte dès qu'un code existait, et restait une porte pour tous les
+       autres. C'était juste tant que l'écran de connexion offrait le mot de
+       passe. Il ne l'offre plus — client-app/login.html ne présente que le code
+       à six chiffres — et le commentaire qui vivait ici en tirait la conclusion
+       que « ce qui n'a pas de formulaire n'existe pas pour un titulaire ».
 
-       ⚠️ LE REFUS EST STRICTEMENT LE MÊME que pour un mot de passe faux : même
-       401, même texte, et le bcrypt coût 12 a déjà été payé au-dessus. Répondre
-       « ce compte utilise désormais un code » aurait fait de cette route un
-       oracle : une requête, et l'on saurait quels numéros correspondent à un
-       titulaire — précisément ce que HACHE_LEURRE ferme depuis le début.
-       C'est la PAGE, et non le serveur, qui rappelle inconditionnellement à tout
-       le monde que le code remplace le mot de passe une fois défini.
+       La fiche du conseiller, elle, l'avait pris au mot : elle publie
+       `porteDeConnexion: false` « quel que soit le dossier » et affiche « ⛔ Ce
+       client NE PEUT PAS SE CONNECTER » sur tout dossier sans code
+       (routes/adminSecurity.ts). Le serveur la contredisait. MESURÉ, sur un
+       dossier ACTIVE sans code, mot de passe connu : fiche →
+       `{"connexionPossible":false,"motDePasse":{"porteDeConnexion":false}}` ; au
+       même instant, sur le même dossier, POST /api/auth/client/login → `200`
+       avec un jeton d'enrôlement, puis enroll/start + enroll/confirm → `200`
+       avec un jeton de session, puis GET /api/client/profile → `200`. Session
+       pleinement utilisable par la porte que la fiche déclarait fermée
+       « jamais ». Conséquence concrète et non théorique : un conseiller qui lit
+       cette fiche ne traite pas un mot de passe compromis comme une urgence.
+
+       ─────────────────────────────────────────────────────────────────────────
+       ON FERME RÉELLEMENT, ET C'EST LE SENS SÛR DES DEUX
+
+       Republier la vérité (`porteDeConnexion: !loginCodeHash`) aurait remis à
+       l'écran du conseiller une phrase — « ce client entre avec son mot de
+       passe » — que RIEN dans le produit ne lui permet de mettre en pratique :
+       aucun formulaire ne la présente au titulaire, et les notifications que la
+       banque envoie déjà (« ⚠️ Il ne vous CONNECTE pas », password/reset) la
+       démentent. On aurait rétabli la cohérence du dire au prix d'un conseil
+       inapplicable.
+
+       CE QUE CETTE FERMETURE N'ENFERME PAS — l'énumération est le seul argument
+       qui compte, et elle se lit avec le tableau des états de
+       routes/adminSecurity.ts (M = mot de passe connu, C = code posé, F = second
+       facteur actif) :
+
+         · C ✓ (lignes 3 à 6) : rien ne change, absolument rien. Pour ces
+           dossiers `porteMotDePasseOuverte` valait DÉJÀ false, le refus était
+           déjà le 401 uniforme, et ils entrent par leur code comme avant —
+           dispensés de second facteur ou non, la dispense étant lue plus bas,
+           après le premier facteur, sur les deux portes à l'identique ;
+         · C ✗ (lignes 1, 2, 7, 8) : ces titulaires étaient DÉJÀ dehors du point
+           de vue du produit — aucun écran ne leur présente de mot de passe. Ce
+           que cette ligne retire n'est pas une porte, c'est une requête HTTP à
+           forger. Leur recours ne change pas d'un iota : c'est
+           POST /api/admin/users/:id/security/login-code/set, qui leur pose un
+           code provisoire, lève l'ardoise de tentatives des DEUX requêtes de la
+           porte du code, et que le conseiller leur dicte.
+
+       ⚠️ CETTE FERMETURE N'EST TENABLE QUE PARCE QUE PLUS AUCUN DOSSIER NE NAÎT
+       SANS CODE. C'est la condition, et elle est livrée dans le même
+       déploiement : POST /api/admin/users/:id/approve (routes/admin.ts) pose
+       désormais un code provisoire dans la MÊME transaction que le passage à
+       ACTIVE. Sans ce correctif-là, fermer ici mettrait dehors, pour toujours et
+       sans même un recours en back-office, chaque dossier approuvé. Qui
+       toucherait à l'un des deux doit rouvrir l'autre.
+
+       ─────────────────────────────────────────────────────────────────────────
+       CE QUI N'EST PAS AFFAIBLI, ET CE QUI N'EST PAS SUPPRIMÉ
+
+       Le REFUS RESTE STRICTEMENT UNIFORME : même 401, même texte, pour un numéro
+       inconnu, un mot de passe faux ou un mot de passe juste — et le bcrypt coût
+       12 a déjà été payé au-dessus contre HACHE_LEURRE, y compris quand le
+       dossier n'existe pas. Le TEMPS ne trahit donc rien de plus qu'avant : la
+       constante `false` est évaluée après le bcrypt, elle ne court-circuite
+       rien. Répondre « ce compte utilise un code » aurait fait de cette route un
+       oracle d'existence ; on ne répond rien de tel.
+
+       La ROUTE n'est pas supprimée. La supprimer ne fermerait rien de plus — elle
+       ne peut plus aboutir — et ferait perdre le seul chemin de reprise si le
+       clavier mélangé devait un jour être retiré du produit ; un 404 se lirait
+       en outre comme une panne pour un client resté sur un onglet ancien.
+
+       Le MOT DE PASSE ne disparaît ni de la base ni du produit : il reste la
+       preuve forte exigée par profile.ts (changer d'email, changer son mot de
+       passe), par security.ts (poser le PIN, enrôler une application, régénérer
+       les codes de secours) et par la définition du code plus bas. Seule sa
+       PORTE DE CONNEXION est fermée, et elle l'est maintenant pour de bon.
        ═══════════════════════════════════════════════════════════════════════ */
-    const porteMotDePasseOuverte = !user?.loginCodeHash;
+    const porteMotDePasseOuverte = false;
 
     if (!user || !motDePasseValide || !porteMotDePasseOuverte) {
       if (customerNumber) {
@@ -1984,38 +2048,54 @@ export async function authRoutes(app: FastifyInstance) {
   /* ═════════════════════════════════════════════════════════════════════════
      DÉFINIR SON CODE — CE QUI GARANTIT QUE PERSONNE NE RESTE DEHORS
 
-     LA DÉCISION DE MIGRATION, ET SA JUSTIFICATION.
+     ⚠️ CE BLOC A ÉTÉ RÉÉCRIT : la coexistence qu'il décrivait N'EXISTE PLUS.
 
-     La clientèle existante a un mot de passe et pas de code. Trois faits du
-     terrain commandent la réponse :
-       1. AUCUN SMTP n'est branché sur cette banque — il n'existe aucun canal
-          automatique pour transmettre un code ni pour en faire réinitialiser un ;
-       2. cette clientèle subit DÉJÀ un parcours forcé à sa prochaine visite
-          (enrôlement du second facteur : installer une application, scanner,
-          noter huit codes de secours) ;
-       3. le mot de passe ne disparaît de toute façon pas : il reste la preuve
-          forte exigée ailleurs dans l'application.
+     ─────────────────────────────────────────────────────────────────────────
+     CE QUI ÉTAIT ÉCRIT ICI, ET POURQUOI CE N'EST PLUS VRAI
 
-     D'où : COEXISTENCE BORNÉE, ni bascule sèche, ni coexistence perpétuelle.
-       · `loginCodeHash IS NULL` → le client se connecte par mot de passe, sans
-         changement et sans date butoir. Personne ne peut être mis dehors.
-       · Le code se choisit APRÈS une connexion ABOUTIE — donc après le mot de
-         passe ET le second facteur —, avec une session déjà en main. Un échec
-         ici n'enferme personne : la porte du mot de passe est restée ouverte,
-         puisque `loginCodeHash` est toujours null.
-       · Une fois le code posé, le mot de passe cesse d'être une porte (voir
-         /login ci-dessus) : l'attaquant ne peut plus choisir la plus faible.
+     Le code à six chiffres avait été introduit en COEXISTENCE BORNÉE : tant que
+     `loginCodeHash` était null, le titulaire se connectait par mot de passe,
+     sans date butoir ; il posait son code après une connexion aboutie, à
+     l'écran #definir-panel de login.html ; et le filet de secours consistait à
+     REMETTRE `loginCodeHash` à null pour rouvrir la porte du mot de passe.
 
-     Pourquoi PAS « code obligatoire dès la première connexion, mot de passe
-     supprimé » : le client existant enchaînerait, dans une seule session,
-     l'enrôlement TOTP puis le choix d'un code. C'est là qu'on abandonne — et un
-     abandon ici, sans SMTP, signifie appeler un conseiller pour rentrer chez
-     soi. Le mot de passe conservé rend l'échec réversible.
+     Les trois phrases sont devenues fausses le même jour, celui où l'écran de
+     connexion a cessé d'offrir le mot de passe :
+       · un titulaire sans code n'a plus de porte du tout. La route POST
+         /api/auth/client/login existe encore et l'accepterait, mais aucun écran
+         ne l'appelle — et l'on ne demande pas à quelqu'un de forger une requête
+         HTTP pour rentrer chez lui ;
+       · #definir-panel n'est atteignable qu'après une connexion par mot de
+         passe : il n'est donc plus atteint. Ce PUT reste le seul chemin vers un
+         code, mais il exige déjà une SESSION — il ne sert plus qu'à CHANGER un
+         code, jamais à en poser un premier ;
+       · effacer le code n'ouvre plus rien : POST .../security/login-code/reset
+         refuse désormais, par 409, pour cette raison exacte.
 
-     Le filet de dernier recours est côté back-office : POST
-     /api/admin/users/:id/security/login-code/reset (routes/adminSecurity.ts)
-     remet `loginCodeHash` à NULL, ce qui rouvre la porte du mot de passe pour le
-     client qui a oublié son code.
+     ─────────────────────────────────────────────────────────────────────────
+     CE QUI GARANTIT AUJOURD'HUI QUE PERSONNE NE RESTE DEHORS
+
+     UNE SEULE colonne décide : la présence d'un code. Deux routes, et deux
+     seulement, en écrivent un — et AUCUNE ne l'efface :
+       1. POST /api/auth/client/register, à l'ouverture du compte : `loginCode`
+          y est OBLIGATOIRE. Tout dossier ouvert depuis est donc en règle dès sa
+          création, sans aucune étape ultérieure ;
+       2. POST /api/admin/users/:id/security/login-code/set (adminSecurity.ts),
+          le filet du back-office : un conseiller engendre un code provisoire,
+          le dicte au titulaire, et l'écriture lève au passage l'ardoise de
+          tentatives du numéro. C'est ce qui a fait rentrer la clientèle
+          antérieure — 88 dossiers sur 91 n'avaient aucun code au moment du
+          basculement — et c'est ce qui dépanne un code oublié.
+
+     Le tableau des états qui l'établit, ligne par ligne, vit au-dessus de cette
+     route-là : routes/adminSecurity.ts. Ne pas en tenir une seconde copie ici.
+
+     CE PUT, LUI, RESTE CE QU'IL A TOUJOURS ÉTÉ : le geste par lequel un
+     titulaire choisit SON code, session en main et mot de passe à l'appui. Un
+     échec ici n'enferme personne — il n'écrit rien, et le code en place
+     continue d'ouvrir la connexion. C'est aussi le seul moyen d'éteindre
+     `loginCodeSetByAdminAt`, c'est-à-dire de reprendre à son conseiller le
+     secret qu'il a dicté.
      ═════════════════════════════════════════════════════════════════════════ */
 
   /** Le titulaire a-t-il déjà un code ? Aucun secret, un booléen et une date. */
@@ -2025,13 +2105,34 @@ export async function authRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const user = await prisma.user.findUnique({
         where: { id: request.auth!.sub },
-        select: { loginCodeHash: true, loginCodeUpdatedAt: true, customerNumber: true },
+        select: {
+          loginCodeHash: true,
+          loginCodeUpdatedAt: true,
+          loginCodeSetByAdminAt: true,
+          customerNumber: true,
+        },
       });
       if (!user) return reply.code(401).send({ error: "Session expirée ou compte inactif" });
       reply.header("Cache-Control", "no-store");
       return reply.send({
         defini: user.loginCodeHash !== null,
         misAJourLe: user.loginCodeUpdatedAt,
+        /**
+         * CE CODE A-T-IL ÉTÉ DICTÉ PAR UN CONSEILLER ?
+         *
+         * Un booléen, jamais la date : la page n'en fait qu'un aiguillage, et
+         * une date de plus dans une réponse est une donnée de plus à protéger.
+         *
+         * C'est le SERVEUR qui décide s'il faut proposer au titulaire de
+         * choisir son propre code, et c'est la seule information qui le
+         * permette : depuis que l'écran de connexion ne propose plus que le
+         * code, la page ne peut plus déduire de son propre parcours qu'un
+         * secret connu d'un tiers ouvre ce compte. Elle ne le devine donc pas
+         * — elle le demande ici, derrière `requireClient`, à quelqu'un qui est
+         * déjà entré. Rendu à un anonyme, ce booléen dirait « ce dossier a été
+         * dépanné récemment », ce qui n'a rien à faire hors d'une session.
+         */
+        poseParConseiller: user.loginCodeSetByAdminAt !== null,
         // Son propre numéro, qu'il lit déjà sur son profil : la page en a besoin
         // pour demander un clavier, et ne doit pas dépendre de ce qu'elle a
         // gardé en mémoire depuis l'écran précédent.
@@ -2151,6 +2252,19 @@ export async function authRoutes(app: FastifyInstance) {
         data: {
           loginCodeHash: await hashPassword(code),
           loginCodeUpdatedAt: new Date(),
+          /**
+           * LE DRAPEAU « CODE DICTÉ PAR UN CONSEILLER » S'ÉTEINT ICI, et c'est
+           * le pendant exact de `passwordResetByAdminAt: null` dans profile.ts.
+           *
+           * Le titulaire vient de choisir un code que personne d'autre ne
+           * connaît : la fiche du back-office ne doit plus avertir qu'un
+           * conseiller sait par cœur le secret qui ouvre ce compte. Sans cette
+           * ligne, l'avertissement resterait affiché à vie et finirait par ne
+           * plus rien vouloir dire — donc par ne plus être lu le jour où il est
+           * vrai. Écrit dans la MÊME mise à jour que la nouvelle empreinte : les
+           * deux ne peuvent pas diverger.
+           */
+          loginCodeSetByAdminAt: null,
           tokenVersion: { increment: 1 },
         },
         select: { tokenVersion: true },

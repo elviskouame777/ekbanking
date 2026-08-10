@@ -52,54 +52,274 @@
      en display:inline-flex et .clavier en display:grid, l'un comme l'autre
      l'emporteraient sur la règle du navigateur pour [hidden]. */
   #code-panel[hidden],
-  #definir-panel[hidden],
-  #code-repli[hidden] { display: none !important; }
+  #definir-panel[hidden] { display: none !important; }
   .code-panel { margin-top: var(--ek-sp-5); }
   .code-panel h2 { margin: 0 0 var(--ek-sp-2); font-size: 1.1rem; }
 
-  /* TROIS COLONNES — la disposition imposée. Les dix touches remplissent
+  /* ══ LES TOUCHES ═══════════════════════════════════════════════════════
+     TROIS COLONNES — la disposition imposée. Les dix touches remplissent
      trois rangées de trois ; la dixième est centrée sur la colonne du milieu,
-     à la place qu'occupe le zéro sur un pavé numérique ordinaire. */
+     à la place qu'occupe le zéro sur un pavé numérique ordinaire. Ce dessin
+     ne dépend QUE de l'ordre du DOM (dix <button>, rien d'autre dans la
+     grille) : voir `peindre()`, qui vide la grille avant de la repeindre.
+
+     LA TAILLE EST UNE VARIABLE, pas une valeur écrite trois fois.
+     `--touche` porte à la fois la largeur de colonne, la hauteur, le rayon
+     et le corps du chiffre : la touche reste RONDE par construction, quelle
+     que soit la largeur de l'écran, et il n'existe aucun réglage à
+     resynchroniser à la main.
+
+       · plancher 60px — bien au-dessus des 44×44 exigés au doigt, y compris
+         sur un écran de 320px (19vw = 60,8px) ;
+       · plafond 76px — au-delà, une touche de banque devient un pavé de
+         télécommande ; la carte d'authentification est de toute façon bornée
+         à 430px, la valeur est donc atteinte dès 400px de fenêtre ;
+       · l'écart suit la même règle : plus la touche est grande, plus il y a
+         d'air entre les touches, jamais l'inverse.
+
+     Largeur totale au pire cas (fenêtre 320px) : 3×60,8 + 2×11,5 = 205px
+     dans 272px utiles. La grille ne déborde jamais — c'est pourquoi
+     `justify-content: center` peut remplacer l'ancien `max-width` fixe.
+     ══════════════════════════════════════════════════════════════════════ */
   .clavier {
+    --touche: clamp(60px, 19vw, 76px);
+    --touche-ecart: clamp(11px, 3.6vw, 16px);
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-    max-width: 300px;
-    margin: var(--ek-sp-4) auto;
+    grid-template-columns: repeat(3, var(--touche));
+    justify-content: center;
+    gap: var(--touche-ecart);
+    /* L'air est DANS la grille (l'écart entre touches a presque doublé), pas
+       autour : sur un écran de 812px de haut, chaque pixel repris ici est un
+       pixel qui garde la dernière rangée au-dessus de la ligne de flottaison. */
+    margin: var(--ek-sp-4) auto var(--ek-sp-3);
   }
+
+  /* Un pavé de banque, pas une calculatrice :
+     · disque plein plutôt que rectangle arrondi — `border-radius: 50%` sur un
+       carré, donc rien à recalculer quand `--touche` bouge ;
+     · le chiffre passe de la MONOSPACE à la police de la marque. Une seule
+       glyphe centrée dans un disque n'a aucun besoin de chasse fixe ;
+       `tabular-nums` suffit à garantir que le 1 et le 8 pèsent pareil ;
+     · aucune ombre : la maison est « à plat », c'est le filet qui porte la
+       profondeur (cf. --ek-shadow-none du thème).
+
+     LA BORDURE RESTE --ek-field-line (3,99:1 sur blanc). C'est le SEUL
+     indice visuel de la limite du contrôle : l'éclaircir pour faire plus
+     discret ferait tomber la touche sous le 3:1 de WCAG 1.4.11. Le fond,
+     lui, est celui de la carte — il ne peut donc rien porter. */
   .clavier button {
-    padding: 14px 0;
+    width: var(--touche);
+    height: var(--touche);
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
     border: 1px solid var(--ek-field-line);
-    border-radius: var(--ek-r-field);
+    border-radius: 50%;
     background: var(--ek-white);
     color: var(--ek-ink);
-    font-family: var(--ek-font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
-    font-size: 1.4rem;
-    line-height: 1.2;
+    font-family: var(--ek-font);
+    font-size: calc(var(--touche) * 0.32);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    line-height: 1;
     cursor: pointer;
+    /* Le voile gris d'Android au tap fait double emploi avec :active, et il
+       est carré : il trahirait le disque. */
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    /* Un chiffre de code n'est pas du texte à sélectionner : sans cela, un
+       appui maintenu surligne la glyphe (et ouvre la bulle « Copier » sur
+       téléphone), et un double-clic laisse un aplat de sélection sur la
+       touche. Constaté à l'écran avant correction. */
+    -webkit-user-select: none;
+    user-select: none;
+    transition: background-color var(--ek-t-fast), border-color var(--ek-t-fast),
+                color var(--ek-t-fast), transform var(--ek-t-fast);
   }
-  .clavier button:hover { border-color: var(--ek-field-line-hover); background: var(--ek-green-050); }
-  .clavier button:active { background: var(--ek-green-soft); }
-  .clavier button:disabled { background: var(--ek-field-disabled); color: var(--ek-disabled-ink); cursor: default; }
+
+  /* `color` EST REDÉCLARÉ à chaque état, et ce n'est pas une redite.
+     theme.css:498 pose `button:hover { color: var(--ek-white) }` avec la même
+     spécificité que `.clavier button` : seul l'ordre source garde ici l'encre
+     sombre. Un jour où ce <style> passerait avant le <link>, le chiffre
+     deviendrait blanc sur voile vert pâle — donc invisible. On ne laisse pas
+     la lisibilité dépendre de l'ordre des balises. */
+  @media (hover: hover) {
+    .clavier button:hover {
+      border-color: var(--ek-green);
+      background: var(--ek-green-050);
+      color: var(--ek-ink);
+    }
+  }
+  .clavier button:active {
+    border-color: var(--ek-green);
+    background: var(--ek-green-soft);
+    color: var(--ek-ink);
+    /* Le disque s'enfonce sous le doigt. Il REMPLACE le translateY(1px) du
+       thème (spécificité supérieure) : un décalage vertical sur une grille
+       de disques se lit comme un défaut d'alignement, pas comme un appui. */
+    transform: scale(0.94);
+  }
+  .clavier button:focus-visible {
+    outline: 3px solid var(--ek-focus);
+    /* 2px et non 3 : l'écart minimal entre deux touches est de 11px, l'anneau
+       en consomme 2+3 de chaque côté — il reste 1px de respiration et deux
+       anneaux voisins ne se touchent jamais. */
+    outline-offset: 2px;
+    border-color: var(--ek-green);
+    background: var(--ek-green-050);
+    color: var(--ek-ink);
+  }
+  .clavier button:disabled {
+    background: var(--ek-field-disabled);
+    border-color: var(--ek-line-strong);
+    color: var(--ek-disabled-ink);
+    cursor: default;
+    transform: none;
+  }
   /* La dixième touche : centrée, jamais collée à gauche. */
   .clavier button:nth-child(10) { grid-column: 2; }
 
-  /* Les chiffres saisis ne s'affichent JAMAIS : seulement leur nombre. */
+  /* ══ LES PASTILLES ═════════════════════════════════════════════════════
+     Les chiffres saisis ne s'affichent JAMAIS : seulement leur nombre.
+     Le compte exact reste écrit en toutes lettres juste en dessous
+     (#code-etat, role="status") — la pastille est un confort de l'œil, pas
+     l'information elle-même, d'où l'aria-hidden sur la rangée.
+     ══════════════════════════════════════════════════════════════════════ */
   .code-points {
     display: flex;
     justify-content: center;
-    gap: 12px;
+    align-items: center;
+    gap: 14px;
+    min-height: 15px;
     margin: var(--ek-sp-4) 0 var(--ek-sp-2);
   }
   .code-points span {
-    width: 14px;
-    height: 14px;
-    border: 1px solid var(--ek-line-strong);
+    width: 12px;
+    height: 12px;
+    /* --ek-field-line, comme la bordure des touches : --ek-line-strong ne
+       pesait que 1,9:1 sur blanc, six anneaux vides s'y devinaient plus
+       qu'ils ne s'y voyaient. */
+    border: 1.5px solid var(--ek-field-line);
     border-radius: 50%;
+    background: transparent;
   }
-  .code-points span.rempli { background: var(--ek-green); border-color: var(--ek-green); }
-  .code-etat { text-align: center; margin: 0 0 var(--ek-sp-3); }
-  .clavier-indispo { text-align: center; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
+  .code-points span.rempli {
+    background: var(--ek-green);
+    border-color: var(--ek-green);
+  }
+
+  /* La pastille qui vient de se remplir — et ELLE SEULE — éclot.
+     majAffichage() reconstruit les six <span> à chaque frappe : sans ce
+     ciblage, les six rejoueraient l'animation ensemble à chaque chiffre, ce
+     qui clignote. Les deux sélecteurs désignent le même objet dans les deux
+     seuls cas possibles : la dernière pastille de la rangée (code complet),
+     ou la dernière remplie suivie d'une vide. Sans `:has`, aucune animation —
+     l'état final est identique, rien n'est perdu. */
+  @keyframes ek-pastille-eclot {
+    from { transform: scale(0.4); }
+    to   { transform: scale(1); }
+  }
+  .code-points span.rempli:last-child,
+  .code-points span.rempli:has(+ span:not(.rempli)) {
+    /* Pas de `fill-mode` : l'animation part de son premier pas et rend la
+       main. Une pastille laissée en `forwards` garde un `transform` — donc
+       un calque de composition — et se rend un cheveu plus grasse que ses
+       voisines. Visible à l'écran sur les captures 2×. */
+    animation: ek-pastille-eclot 190ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+
+  /* Le compte écrit, sous les pastilles qu'il commente — donc centré COMME
+     ELLES. Il faut un sélecteur d'identifiant pour cela : la mise en page en
+     deux colonnes repasse tout le panneau à gauche
+     (style.css:190, `.auth-split .auth-container .hint`), ce qui est juste
+     pour de la prose et faux pour la légende d'un objet centré.
+
+     Hauteur réservée : « Aucun chiffre saisi. » et « 6 chiffres saisis sur
+     6. » ne font pas la même largeur, mais la ligne ne doit jamais changer de
+     HAUTEUR sous les pastilles — sinon le clavier remonte d'un cran à la
+     première frappe, pendant qu'on tape. */
+  #code-etat,
+  #definir-etat {
+    min-height: 1.5em;
+    margin: 0;
+    text-align: center;
+  }
+
+  /* Aucune disposition à peindre : le message occupe les TROIS colonnes.
+     Sans `grid-column`, il se retrouvait dans la première cellule — un
+     paragraphe entier plié dans 60px de large. */
+  .clavier-indispo {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: var(--ek-sp-5) var(--ek-sp-3);
+    text-align: center;
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-sm);
+    line-height: 1.5;
+  }
+
+  /* ══ HIÉRARCHIE SOUS LE CLAVIER ════════════════════════════════════════
+     theme.css:291 étire tout .btn de .auth-container sur 100% de la largeur.
+     C'est juste pour un formulaire — une pile de pilules pleine largeur sous
+     un pavé de disques centré, beaucoup moins : chaque action y criait aussi
+     fort que la précédente. Les identifiants (spécificité 1,0,0) rendent à
+     ces boutons leur largeur propre, et la rangée les centre sur l'axe du
+     clavier. La hauteur minimale de 44px au doigt reste celle du thème. */
+  #code-panel .actions,
+  #definir-panel .actions {
+    justify-content: center;
+    gap: var(--ek-sp-3);
+  }
+  #code-effacer,
+  #definir-effacer,
+  #definir-valider,
+  #definir-plus-tard,
+  #code-retour {
+    width: auto;
+    margin-top: var(--ek-sp-4);
+  }
+  /* Seul bouton visible du panneau de connexion (« Se connecter » est masqué) :
+     il a droit à une largeur confortable, pas à toute la colonne. */
+  #code-effacer { min-width: 150px; }
+  /* Panneau de définition : la paire « Corriger / Continuer » tient sur une
+     seule ligne jusqu'au plus petit écran visé — 110 + 12 + 140 = 262px pour
+     272px utiles à 320px de fenêtre, sans compter d'ascenseur. L'action
+     principale reste à droite, comme partout ailleurs dans le produit. */
+  #definir-effacer { min-width: 110px; }
+  #definir-valider { min-width: 140px; }
+
+  /* Titre et chapô ne sont PAS recentrés : la mise en page en deux colonnes
+     aligne tout le panneau à gauche (h1 « Connexion » compris), et un titre
+     centré au-dessus d'un h1 flush-left se lit comme un défaut. Seul l'objet
+     centré — pastilles, compte, clavier, actions — l'est. */
+
+  /* Le disque qui s'enfonce est une animation comme une autre. Le thème
+     neutralise `button:active` sous ce réglage, mais notre règle est plus
+     spécifique et lui survivrait : on la reprend nommément. */
+  @media (prefers-reduced-motion: reduce) {
+    .clavier button:active { transform: none; }
+    .code-points span { animation: none !important; }
+  }
+
+  /* Contraste renforcé : les filets du thème s'assombrissent, pas
+     --ek-field-line. On épaissit plutôt que de changer de couleur. */
+  @media (prefers-contrast: more) {
+    .clavier button { border-width: 2px; }
+    .code-points span { border-width: 2px; }
+  }
+
+  /* Contraste forcé Windows. `background-color` y est écrasé par le système :
+     une pastille remplie de --ek-green redevenait un rond vide, et les six
+     pastilles disaient alors toutes la même chose. Les mots-clés système,
+     eux, sont respectés. */
+  @media (forced-colors: active) {
+    .clavier button { border: 1px solid ButtonText; }
+    .clavier button:hover,
+    .clavier button:focus-visible { border-color: Highlight; }
+    .code-points span { border-color: CanvasText; background: Canvas; }
+    .code-points span.rempli { background: Highlight; border-color: Highlight; }
+  }
   .twofa-panel { margin-top: var(--ek-sp-5); }
   .twofa-panel h2 { margin: 0 0 var(--ek-sp-2); font-size: 1.1rem; }
   #twofa-code { letter-spacing: 0.25em; text-align: center; }
@@ -121,7 +341,10 @@
   .oubli-coord { list-style: none; margin: 0; padding: 0; }
   .oubli-coord li { margin-bottom: 4px; }
   .oubli-coord li[hidden] { display: none !important; }
-  #oubli-repli[hidden] { display: none !important; }
+  /* Les deux replis de coordonnées : `.hint` est en display:block, [hidden]
+     seul ne l'emporterait pas. */
+  #oubli-repli[hidden],
+  #sanscode-repli[hidden] { display: none !important; }
   #customerNumber { letter-spacing: 0.12em; }
 
   /* ── ÉTAT DE FORME DU NUMÉRO ───────────────────────────────────────────
@@ -724,34 +947,52 @@
           </div>
 
           <!-- ══════════════════════════════════════════════════════════════
-               OUVERT PAR DÉFAUT, et ce n'est pas un détail.
+               « JE N'AI PAS DE CODE » — UNE MARCHE À SUIVRE, PLUS UN
+               FORMULAIRE.
 
-               Le code à six chiffres vient d'être introduit : AUCUN compte
-               existant n'en a. Le mot de passe est donc, pour l'instant, le
-               SEUL chemin praticable pour la totalité de la clientèle — et il
-               était replié derrière un intitulé qui le faisait passer pour un
-               cas rare. Un titulaire arrivait devant un clavier qu'il ne
-               pouvait pas utiliser, sans voir l'issue.
+               CE QUI ÉTAIT ICI : un dépliant OUVERT PAR DÉFAUT contenant un
+               champ « Mot de passe » et son bouton de connexion. C'était la
+               seule porte praticable tant qu'aucun compte n'avait de code.
+               Elle est retirée : on entre désormais avec son numéro client et
+               ses six chiffres, et rien d'autre.
 
-               Le jour où la plupart des comptes auront un code, ce dépliant
-               pourra être refermé (retirer `open`) : il redeviendra alors ce
-               qu'il prétend être, un repli d'exception.
+               CE QUI LE REMPLACE, ET POURQUOI CE N'EST PAS RIEN. Retirer le
+               formulaire sans rien mettre à sa place laissait un titulaire sans
+               code devant un clavier qu'il ne peut pas utiliser et un refus qui
+               ne dit pas quoi faire. La marche à suivre est réelle et courte :
+               son conseiller lui attribue un code après avoir vérifié son
+               identité (back-office → fiche client → « Code de connexion »).
+
+               AFFICHÉ À TOUT LE MONDE, INCONDITIONNELLEMENT, comme le dépliant
+               qu'il remplace. Le conditionner à l'état du compte ferait de cet
+               écran un oracle : une visite, et l'on saurait quels numéros
+               correspondent à un titulaire.
+
+               REPLIÉ, et non ouvert : il ne doit plus concurrencer le clavier,
+               qui est le chemin de tout le monde. Celui qui échoue est de toute
+               façon renvoyé ici par le message de refus, qui le nomme.
                ══════════════════════════════════════════════════════════════ -->
-          <details id="code-repli" class="oubli" open>
-            <summary>Je n'ai pas encore de code — me connecter avec mon mot de passe</summary>
+          <details id="code-sans-code" class="oubli">
+            <summary>Je n'ai pas de code à 6 chiffres</summary>
             <div class="oubli-corps">
               <p class="hint" data-aide="non">
-                Si vous n'avez jamais choisi de code — c'est le cas de tous les
-                comptes ouverts avant cette nouveauté —, connectez-vous avec
-                votre mot de passe : l'application vous proposera aussitôt d'en
-                définir un. Une fois votre code défini, c'est lui, et lui seul,
-                qui vous connecte.
+                Le code à 6 chiffres est le seul moyen d'ouvrir votre espace :
+                votre mot de passe ne le connecte pas — il vous sert, une fois
+                entré, à modifier votre adresse email et vos réglages de
+                sécurité. Si vous n'avez jamais reçu de code, ou si vous l'avez
+                oublié, il ne peut pas vous être renvoyé automatiquement : votre
+                conseiller vous en attribue un après avoir vérifié votre
+                identité, et vous le communique de vive voix.
               </p>
-              <form id="mdp-form" autocomplete="off">
-                <label for="password">Mot de passe</label>
-                <input type="password" id="password" autocomplete="current-password" />
-                <button type="submit">Se connecter avec mon mot de passe</button>
-              </form>
+              <ul class="oubli-coord">
+                <li id="sanscode-li-email" hidden>Email : <a data-ek="contact-email" href="#"></a></li>
+                <li id="sanscode-li-phone" hidden>Téléphone : <a data-ek="contact-phone" href="#"></a></li>
+              </ul>
+              <p class="hint" id="sanscode-repli" data-aide="non">
+                Contactez votre conseiller par les moyens habituels (agence, ou
+                coordonnées figurant sur vos documents bancaires) : il vous
+                attribuera un code après vérification de votre identité.
+              </p>
             </div>
           </details>
 
@@ -870,26 +1111,54 @@
         </section>
 
         <!-- ── CHOIX DU CODE, APRÈS UNE CONNEXION ABOUTIE ─────────────────
-             Le chemin de TOUTE la clientèle existante, à sa prochaine visite :
-             elle est entrée par mot de passe et second facteur, elle a donc
-             déjà une session — qui est mise DE CÔTÉ le temps de ce choix,
-             exactement comme les codes de secours de l'enrôlement.
+             ⚠️ CET ÉCRAN A CHANGÉ D'USAGER. Il servait à la clientèle
+             existante, entrée par MOT DE PASSE, à qui l'on proposait de poser
+             un premier code. Cette porte n'existe plus : on n'arrive donc plus
+             jamais ici par le mot de passe.
 
-             « Plus tard » n'est pas une faiblesse, et c'est important : tant
-             qu'aucun code n'est défini, seul le mot de passe ouvre le compte —
-             il n'y a donc pas deux portes, et rien de plus faible à viser. Le
-             bouton garantit en revanche que personne ne se retrouve coincé sur
-             cet écran, ce qui, sans serveur d'envoi d'email, signifierait
-             téléphoner à son conseiller pour rentrer chez soi. -->
+             À QUI IL S'ADRESSE MAINTENANT : au titulaire dont le CODE A ÉTÉ
+             DICTÉ PAR UN CONSEILLER (le serveur le dit, `poseParConseiller`).
+             Ce titulaire entre normalement — mais avec un secret qu'une autre
+             personne connaît par cœur, et qu'il est le seul à pouvoir reprendre.
+             Sans cet écran, il n'aurait AUCUN moyen de le faire : la page de
+             profil n'offre pas le changement de code, et le dépannage suivant
+             lui donnerait un code que le conseiller connaîtrait tout autant.
+
+             LE MOT DE PASSE EST DEMANDÉ ICI, ET SEULEMENT ICI. Ce n'est pas une
+             connexion — la session est déjà gagnée — c'est une PREUVE FORTE, la
+             même que le serveur exige pour changer d'email ou poser un PIN
+             (routes/auth.ts : « une session seule ne suffit pas ; un poste resté
+             ouvert permettrait à un tiers de POSER un code »). L'écran de
+             connexion, lui, ne présente plus aucun champ de mot de passe.
+
+             « Plus tard » n'est pas une faiblesse : le titulaire garde le code
+             qu'on lui a dicté, il entre, rien n'est fermé. Le bouton garantit
+             que personne ne se retrouve coincé sur cet écran — en particulier
+             celui qui ne connaît pas non plus son mot de passe, et qui doit
+             pouvoir accéder à son argent sans rappeler sa banque. -->
         <section id="definir-panel" class="code-panel" hidden aria-labelledby="definir-titre">
           <h2 id="definir-titre">Choisissez votre code à 6 chiffres</h2>
           <p id="definir-intro" class="hint" data-aide="non">
-            Il remplacera votre mot de passe pour vous connecter. Votre mot de
-            passe, lui, reste demandé pour modifier votre adresse email ou vos
-            réglages de sécurité.
+            Le code que vous utilisez a été attribué par votre conseiller : il le
+            connaît. Choisissez le vôtre pour qu'il soit le seul à vous ouvrir
+            votre espace. Votre mot de passe est demandé ci-dessous comme preuve
+            — il ne sert pas à vous connecter.
           </p>
 
           <div id="definir-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+          <label for="definir-motdepasse">Votre mot de passe</label>
+          <input
+            type="password"
+            id="definir-motdepasse"
+            autocomplete="current-password"
+            aria-describedby="definir-motdepasse-aide"
+          />
+          <p id="definir-motdepasse-aide" class="hint" data-aide="non">
+            Celui de votre espace client. Si vous ne le connaissez pas, choisissez
+            « Plus tard » : vous accédez à votre espace avec le code actuel, et
+            votre conseiller pourra vous redonner un mot de passe.
+          </p>
 
           <p class="code-points" id="definir-points" aria-hidden="true"></p>
           <p id="definir-etat" class="hint code-etat" role="status" aria-live="polite">
@@ -946,7 +1215,7 @@
 
           <div class="actions qr-actions">
             <button type="button" id="qr-refresh" class="btn secondary">Nouveau QR code</button>
-            <button type="button" id="qr-close" class="btn secondary">Utiliser mon mot de passe</button>
+            <button type="button" id="qr-close" class="btn secondary">Utiliser mon code à 6 chiffres</button>
           </div>
 
           <p class="hint">
@@ -1004,9 +1273,8 @@
       var panneauCode = document.getElementById("code-panel");
       var msgCode = document.getElementById("code-msg");
       var boutonCode = document.getElementById("code-valider");
-      var formMdp = document.getElementById("mdp-form");
-      var boutonMdp = formMdp ? formMdp.querySelector("button[type=submit]") : null;
-      var repliMdp = document.getElementById("code-repli");
+      /** Le dépliant « Je n'ai pas de code » : on l'ouvre quand le refus tombe. */
+      var replisSansCode = document.getElementById("code-sans-code");
 
       /**
        * LES BOUTONS QUE LE VERROU DOIT FERMER — tous, et pas seulement celui du
@@ -1016,9 +1284,18 @@
        * le mot de passe a quitté ce formulaire, ce bouton n'est plus celui que le
        * client a sous les yeux quand le serveur refuse : le compte à rebours
        * s'affichait sur un bouton devenu invisible, et l'écran du code restait
-       * ouvert comme si de rien n'était. On ferme donc les trois portes — le
-       * « Continuer » de l'étape 1, le « Se connecter » du code, et le repli par
-       * mot de passe —, chacune retrouvant ensuite SON libellé.
+       * ouvert comme si de rien n'était. On ferme donc les DEUX portes — le
+       * « Continuer » de l'étape 1 et le « Se connecter » du code —, chacune
+       * retrouvant ensuite SON libellé.
+       *
+       * ⚠️ Il y en avait TROIS : le bouton du repli par mot de passe complétait
+       * cette liste. Ce repli a été retiré de l'écran, et avec lui le seul
+       * bouton verrouillable qui restait VISIBLE pendant la suspension —
+       * `#code-valider` est masqué par CSS. Le compte à rebours ne se lit donc
+       * plus que dans la bannière `#msg` (role="status", réécrite chaque
+       * seconde par `appliquerVerrou`), et c'est elle qui porte désormais
+       * l'information à elle seule. Ne pas retirer cette bannière sans rendre
+       * un bouton visible : ce serait un écran qui refuse sans rien dire.
        */
       var boutonsVerrouillables = [];
       function inscrireBouton(el) {
@@ -1026,7 +1303,6 @@
       }
       inscrireBouton(bouton);
       inscrireBouton(boutonCode);
-      inscrireBouton(boutonMdp);
       /** Blocage en cours : { jusqua: horodatage, email: identifiant refusé }.
           La clé « email » est conservée telle quelle : elle porte désormais le
           numéro client, et changer son nom rendrait illisibles les blocages
@@ -1192,8 +1468,9 @@
           showMsg(
             msg,
             "Trop de tentatives de connexion sur ce numéro client. Par sécurité, il est " +
-              "suspendu pendant " + chrono(reste) + ". Si vous avez oublié votre mot de passe " +
-              "ou votre numéro client, contactez votre conseiller.",
+              "suspendu pendant " + chrono(reste) + ". Si vous avez oublié votre code de " +
+              "connexion ou votre numéro client, contactez votre conseiller : lui seul peut " +
+              "vous attribuer un nouveau code.",
             "error"
           );
         }
@@ -1273,6 +1550,37 @@
         var identifiant = null;  /* layoutId : opaque, ne dit rien du code      */
         var saisie = [];         /* POSITIONS touchées, jamais des chiffres     */
 
+        /* ── LE DÉPART AUTOMATIQUE S'ANNULE SI LA SAISIE RACCOURCIT ──────────
+           Ce minuteur est celui des 140 ms d'`ajouter()`. Il n'était pas
+           retenu, donc jamais annulé : le client qui corrigeait sa DERNIÈRE
+           frappe dans cette fenêtre — « zut, mauvais dernier chiffre », le
+           geste le plus naturel qui soit — voyait quand même le rappel arriver
+           à échéance, tomber sur `!complet()` et afficher en rouge « Votre code
+           comporte 6 chiffres. » alors qu'il venait précisément d'en retirer
+           un. L'écran lui reprochait d'avoir fait exactement ce qu'il voulait
+           faire.
+
+           MESURÉ avant correction, page réellement chargée et clavier peint :
+           six frappes, « Corriger » 60 ms plus tard, puis attente de l'échéance
+           → {pastilles: 5, msgTexte: "Votre code comporte 6 chiffres.",
+           msgClasse: "msg error", etat: "5 chiffres saisis sur 6.", envois: 0}.
+           Aucune requête ne partait et aucune tentative n'était consommée : ce
+           n'était pas un envoi parasite, c'était un reproche injuste.
+
+           On n'annule QUE le départ d'une saisie que le client vient lui-même
+           de défaire. Le délai de 140 ms, le départ automatique, le verrou
+           anti-double-envoi (boutonCode.disabled) et le format {layoutId,
+           positions} sont inchangés. Au-delà de 140 ms le cas n'existe pas : la
+           requête est déjà partie, ce qui est le comportement voulu. */
+        var minuteurComplet = null;
+
+        function annulerDepartAutomatique() {
+          if (minuteurComplet) {
+            window.clearTimeout(minuteurComplet);
+            minuteurComplet = null;
+          }
+        }
+
         function majAffichage() {
           if (points) {
             points.textContent = "";
@@ -1304,11 +1612,17 @@
              une frappe très rapide, ou un clic sur le bouton resté dans le
              document, ne peut pas déclencher deux connexions. */
           if (typeof surComplet === "function" && saisie.length === LONGUEUR_CODE) {
-            window.setTimeout(surComplet, 140);
+            minuteurComplet = window.setTimeout(function () {
+              minuteurComplet = null;
+              surComplet();
+            }, 140);
           }
         }
 
         function peindre(nouvellesTouches, nouvelIdentifiant) {
+          /* Une disposition neuve efface la saisie : le départ armé sur
+             l'ancienne n'a plus rien à envoyer. */
+          annulerDepartAutomatique();
           touches = nouvellesTouches;
           identifiant = nouvelIdentifiant;
           saisie = [];
@@ -1331,6 +1645,7 @@
 
         /** Aucune disposition à peindre : on le DIT, on ne laisse pas un trou. */
         function indisponible(texte) {
+          annulerDepartAutomatique();
           touches = null;
           identifiant = null;
           saisie = [];
@@ -1346,14 +1661,19 @@
           peindre: peindre,
           indisponible: indisponible,
           ajouter: ajouter,
-          retirer: function () { if (saisie.length) { saisie.pop(); majAffichage(); } },
+          retirer: function () {
+            /* Annulé AVANT le test : la saisie raccourcit, le départ armé sur
+               la sixième frappe n'a plus lieu d'être. */
+            annulerDepartAutomatique();
+            if (saisie.length) { saisie.pop(); majAffichage(); }
+          },
           /** Clavier physique : le chiffre tapé est traduit en position ICI. */
           tapper: function (chiffre) {
             if (!touches) return;
             var position = touches.indexOf(chiffre);
             if (position >= 0) ajouter(position);
           },
-          vider: function () { saisie = []; majAffichage(); },
+          vider: function () { annulerDepartAutomatique(); saisie = []; majAffichage(); },
           pret: function () { return !!touches; },
           complet: function () { return saisie.length === LONGUEUR_CODE; },
           positions: function () { return saisie.slice(); },
@@ -1370,11 +1690,16 @@
 
       /** Numéro validé à l'étape 1 : il ne se resaisit plus. */
       var numeroValide = "";
-      /** Le client est-il entré par le repli « mot de passe » ? */
-      var connexionParMotDePasse = false;
-      /** Mot de passe employé, gardé le temps de définir le code (exigé par le serveur). */
-      var motDePasseUtilise = "";
-      var champMotDePasse = document.getElementById("password");
+      /**
+       * Le mot de passe de la PREUVE FORTE, saisi dans #definir-panel — jamais
+       * sur l'écran de connexion, qui n'en présente plus.
+       *
+       * Il n'est plus une variable de connexion : `connexionParMotDePasse`, qui
+       * décidait autrefois si l'on proposait de choisir un code, a disparu avec
+       * la porte qu'elle nommait. C'est désormais le SERVEUR qui dit s'il faut
+       * poser la question (`poseParConseiller`, GET /api/auth/client/code-connexion).
+       */
+      var champMotDePasse = document.getElementById("definir-motdepasse");
 
       /** Délai de réessai annoncé par le serveur (corps, en-tête, puis repli). */
       function secondesDAttente(res, data) {
@@ -1529,7 +1854,7 @@
             : "Clavier indisponible : serveur injoignable.");
           showMsg(zone, expire
             ? "Le serveur n'a pas répondu dans le temps imparti. Vérifiez votre connexion " +
-              "internet, puis réessayez — ou connectez-vous avec votre mot de passe ci-dessous."
+              "internet, puis réessayez : sans clavier, votre code ne peut pas être composé."
             : "Serveur injoignable. Vérifiez votre connexion internet, puis réessayez.", "error");
           return { ok: false, bloque: false };
         } finally {
@@ -1586,8 +1911,8 @@
         try {
           etat = await poserClavier(clavierConnexion, msgCode);
         } catch (err) {
-          showMsg(msgCode, "Le clavier n'a pas pu être préparé. Réessayez, ou connectez-vous " +
-            "avec votre mot de passe ci-dessous.", "error");
+          showMsg(msgCode, "Le clavier n'a pas pu être préparé. Utilisez « Changer de numéro " +
+            "client » pour reprendre : sans clavier, votre code ne peut pas être composé.", "error");
         } finally {
           await attenteNumero.arreter();
         }
@@ -1596,9 +1921,17 @@
         bouton.disabled = false;
         bouton.textContent = libelleInitial;
 
-        /* On bascule MÊME si la disposition n'a pas pu être tirée : l'écran
-           porte le repli par mot de passe, et la banque ne doit pas devenir
-           inaccessible parce qu'un clavier n'a pas pu être préparé.
+        /* On bascule MÊME si la disposition n'a pas pu être tirée.
+
+           ⚠️ LE RATIONNEL A CHANGÉ, et il fallait le réécrire : cette bascule
+           reposait sur le repli par mot de passe, qui offrait une issue à qui
+           voyait « Clavier indisponible ». Ce repli n'existe plus. Rester à
+           l'étape 1 ne serait pourtant pas mieux — c'est le MÊME appel qui
+           échouerait au clic suivant. L'écran du code, lui, porte deux issues
+           réelles : le message dit ce qui s'est passé, et « Changer de numéro
+           client » ramène au début pour une nouvelle tentative. Le clavier est
+           d'ailleurs redemandé à chaque envoi refusé, ce qui rattrape tout seul
+           une panne passagère.
 
            On bascule SURTOUT sans se demander si ce numéro existe — la page
            l'ignore, et c'est voulu. Un numéro bien formé mais inconnu mène
@@ -1615,7 +1948,8 @@
       async function envoyerCode() {
         if (boutonCode.disabled) return;
         if (!clavierConnexion.pret()) {
-          showMsg(msgCode, "Le clavier n'a pas pu être préparé. Réessayez, ou utilisez votre mot de passe.", "error");
+          showMsg(msgCode, "Le clavier n'a pas pu être préparé. Un nouveau vient d'être demandé : " +
+            "recomposez votre code lorsqu'il s'affiche.", "error");
           await poserClavier(clavierConnexion, msgCode);
           return;
         }
@@ -1654,6 +1988,13 @@
         }
 
         if (res.status === 429) {
+          /* « Connexion en cours… » est effacé AVANT le verrou, sinon deux zones
+             vivantes se contredisent sous les yeux du client : la bannière
+             annonce une suspension d'un quart d'heure pendant que le clavier
+             affiche encore une connexion en cours. C'est la bannière `#msg` qui
+             porte le compte à rebours — depuis le retrait du repli par mot de
+             passe, elle le porte SEULE, `#code-valider` étant masqué. */
+          showMsg(msgCode, "", "info");
           verrouiller(Date.now() + secondesDAttente(res, data) * 1000, numeroValide);
           return;
         }
@@ -1670,79 +2011,41 @@
         }
 
         if (!res.ok) {
-          showMsg(msgCode, messageErreur(data, res.status), "error");
+          var texte = messageErreur(data, res.status);
+          /* ── RAPPEL INCONDITIONNEL, SERVI À QUICONQUE ÉCHOUE ──────────────
+             Le serveur ne peut PAS dire « ce dossier n'a pas de code » : ce
+             serait annoncer « ce numéro existe », et tout routes/auth.ts est
+             écrit pour que le refus reste muet là-dessus — même 401, même
+             texte, même durée pour un numéro inventé, un code faux et un
+             dossier sans code.
+
+             La PAGE, elle, peut le rappeler à TOUT LE MONDE, sans rien
+             révéler : la phrase est la même pour tous, elle ne dépend d'aucun
+             état, et elle sort du navigateur. Sans elle, un titulaire sans
+             code — le cas de presque toute la clientèle au moment du
+             basculement — lisait « Numéro client ou code incorrect » et
+             recommençait jusqu'à épuiser ses essais, sans jamais apprendre
+             que ce code doit lui être ATTRIBUÉ.
+
+             Elle ouvre aussi le dépliant « Je n'ai pas de code » : c'est là
+             que se trouvent les coordonnées de son conseiller. */
+          if (res.status === 401) {
+            /* Le refus du serveur ne se termine pas par un point : on en pose
+               un, sinon les deux phrases se collent à la lecture. */
+            if (!/[.!?]$/.test(texte)) texte += ".";
+            texte += " Si vous n'avez jamais reçu de code à 6 chiffres, ou si vous l'avez " +
+              "oublié, c'est votre conseiller qui vous en attribue un après avoir vérifié " +
+              "votre identité : dépliez « Je n'ai pas de code à 6 chiffres » ci-dessous.";
+            if (replisSansCode) replisSansCode.open = true;
+          }
+          showMsg(msgCode, texte, "error");
           /* La disposition vient d'être brûlée par cette tentative : le clavier
              suivant est forcément neuf, et les chiffres changent de place. */
           await poserClavier(clavierConnexion, msgCode);
           return;
         }
 
-        connexionParMotDePasse = false;
         traiterSuccesConnexion(data, res.status, msgCode);
-      }
-
-      /* ── REPLI : LE MOT DE PASSE, POUR QUI N'A PAS ENCORE DE CODE ──────── */
-      if (formMdp) {
-        formMdp.addEventListener("submit", async function (e) {
-          e.preventDefault();
-          if (boutonMdp.disabled) return;
-          var motDePasse = champMotDePasse ? champMotDePasse.value : "";
-          if (!motDePasse) {
-            showMsg(msgCode, "Saisissez votre mot de passe.", "error");
-            if (champMotDePasse) champMotDePasse.focus();
-            return;
-          }
-
-          var libelle = boutonMdp.textContent;
-          boutonMdp.disabled = true;
-          boutonMdp.textContent = "Connexion…";
-          showMsg(msgCode, "", "info");
-
-          var res, data;
-          try {
-            res = await fetch("/api/auth/client/login", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ customerNumber: numeroValide, password: motDePasse }),
-            });
-            data = await res.json().catch(function () { return {}; });
-          } catch (err) {
-            boutonMdp.disabled = false;
-            boutonMdp.textContent = libelle;
-            showMsg(msgCode, "Serveur injoignable. Vérifiez votre connexion internet, puis réessayez.", "error");
-            return;
-          }
-
-          if (res.status === 429) {
-            verrouiller(Date.now() + secondesDAttente(res, data) * 1000, numeroValide);
-            return;
-          }
-
-          boutonMdp.disabled = false;
-          boutonMdp.textContent = libelle;
-
-          if (!res.ok) {
-            var texte = messageErreur(data, res.status);
-            /* RAPPEL INCONDITIONNEL, servi à quiconque échoue — jamais déduit de
-               l'état du compte visé. Le serveur, lui, ne peut pas le dire : ce
-               serait annoncer « ce numéro a un code », donc « ce numéro existe ».
-               La page peut le rappeler à tout le monde, sans rien révéler. */
-            if (res.status === 401) {
-              /* Le refus du serveur ne se termine pas par un point : on en pose
-                 un, sinon les deux phrases se collent à la lecture. */
-              if (!/[.!?]$/.test(texte)) texte += ".";
-              texte += " Si vous avez déjà choisi votre code à 6 chiffres, c'est lui " +
-                "qui vous connecte désormais : refermez cette section et composez-le " +
-                "sur le clavier.";
-            }
-            showMsg(msgCode, texte, "error");
-            return;
-          }
-
-          connexionParMotDePasse = true;
-          motDePasseUtilise = motDePasse;
-          traiterSuccesConnexion(data, res.status, msgCode);
-        });
       }
 
       /**
@@ -1788,7 +2091,7 @@
            • 200 → jeton : session ouverte ;
            • 401 → code faux (ou défi périmé) : on laisse réessayer sur place ;
            • 429 → défi brûlé, ou plafond atteint : le code ne servira plus,
-                   on ramène donc au mot de passe plutôt que de laisser le
+                   on ramène donc au numéro client plutôt que de laisser le
                    client s'acharner sur un champ devenu inutile.
          ════════════════════════════════════════════════════════════════════ */
       var panneau2FA = document.getElementById("twofa-panel");
@@ -1848,11 +2151,8 @@
       }
 
       /**
-       * Retour à l'ÉTAPE 1 — le numéro, et non plus le mot de passe.
-       *
-       * Le mot de passe n'est plus la porte principale : le renvoyer là serait
-       * mener le client vers le repli plutôt que vers son code. On repart donc
-       * du numéro, d'où les deux chemins restent ouverts.
+       * Retour à l'ÉTAPE 1 — le numéro. C'est le seul début possible : il n'y a
+       * plus qu'un chemin, le numéro puis les six chiffres.
        */
       function revenirAuDebut(texte, type) {
         defiCourant = null;
@@ -1865,11 +2165,16 @@
         champNumero.focus();
       }
 
-      /** Le mot de passe ne traîne ni dans le champ, ni en mémoire de la page. */
+      /**
+       * Le mot de passe ne traîne pas dans le champ de la PREUVE FORTE.
+       *
+       * Il n'y a plus de mot de passe « en mémoire de la page » : la variable
+       * qui le gardait entre la connexion et le choix du code a disparu avec la
+       * porte qui la remplissait. Le champ de #definir-panel est désormais la
+       * seule copie, et cette fonction l'efface à chaque retour en arrière.
+       */
       function oublierLeMotDePasse() {
-        motDePasseUtilise = "";
         if (champMotDePasse) champMotDePasse.value = "";
-        if (repliMdp) repliMdp.open = false;
       }
 
       if (retour2FA) {
@@ -2108,7 +2413,7 @@
           boutonValider.textContent = libelleValider;
 
           /* Jeton d'enrôlement expiré (15 min) : le champ ne sert plus à rien,
-             on ramène au mot de passe plutôt que de laisser s'acharner. */
+             on ramène au numéro client plutôt que de laisser s'acharner. */
           if (res.status === 401) {
             quitterEnrolement(messageErreur(data, res.status), "error");
             return;
@@ -2158,8 +2463,8 @@
           }
           var session = sessionEnrol;
           sessionEnrol = null;
-          /* Comme après le second facteur : un client entré par mot de passe
-             se voit d'abord proposer de choisir son code. */
+          /* Comme après le second facteur : si le code de ce titulaire a été
+             dicté par un conseiller, on lui propose d'abord de choisir le sien. */
           terminerConnexion(session.token, session.user);
         });
       }
@@ -2197,14 +2502,26 @@
 
       /**
        * Session en main : soit on entre, soit on propose d'abord de choisir un
-       * code. La question n'est posée qu'à qui est entré par MOT DE PASSE —
-       * celui qui vient de composer un code en a forcément un.
+       * code à soi.
+       *
+       * ⚠️ CE QUI DÉCIDE A CHANGÉ DE MAIN. La question était posée à qui était
+       * entré par MOT DE PASSE (`connexionParMotDePasse`), au motif que celui
+       * qui compose un code en a forcément un. Cette porte n'existe plus, et le
+       * raisonnement avec elle : on entre TOUJOURS par un code désormais — mais
+       * ce code peut avoir été DICTÉ PAR UN CONSEILLER, qui le connaît donc par
+       * cœur. C'est le seul cas où il faut poser la question, et c'est le
+       * SERVEUR qui le dit (`poseParConseiller`), jamais la page.
+       *
+       * Sans cet écran, ce titulaire n'aurait AUCUN moyen de reprendre son
+       * secret : la page de profil n'offre pas le changement de code, et un
+       * second dépannage lui donnerait un code que le conseiller connaîtrait
+       * tout autant.
        *
        * TOUTE panne de cette vérification mène au tableau de bord : on ne
-       * retient jamais un client dehors pour un écran de confort.
+       * retient jamais un client dehors pour un écran de confort. C'est aussi
+       * pourquoi rien n'est exigé ici — voir « Plus tard ».
        */
       async function terminerConnexion(token, profil) {
-        if (!connexionParMotDePasse) return entrer(token, profil);
         var etat = null;
         try {
           var res = await fetch("/api/auth/client/code-connexion", {
@@ -2215,16 +2532,23 @@
         } catch (err) {
           etat = null;
         }
-        if (!etat || etat.defini || !motDePasseUtilise) return entrer(token, profil);
+        if (!etat || etat.poseParConseiller !== true) return entrer(token, profil);
 
         sessionEnAttente = { token: token, user: profil };
         if (etat.customerNumber) numeroValide = String(etat.customerNumber);
         premiereSaisie = null;
+        if (champMotDePasse) champMotDePasse.value = "";
         if (boutonDefinir) boutonDefinir.textContent = libelleDefinir;
         montrerEtape(panneauDefinir);
-        showMsg(msgDefinir, "Choisissez un code de 6 chiffres, puis validez.", "info");
+        showMsg(msgDefinir,
+          "Saisissez votre mot de passe, puis composez le code de 6 chiffres de votre choix.",
+          "info");
         var pose = await poserClavier(clavierDefinition, msgDefinir);
-        if (pose.ok) {
+        /* Le focus va au MOT DE PASSE, pas au clavier : c'est le premier champ
+           à remplir, et le laisser au clavier ferait composer six chiffres avant
+           de découvrir qu'il manque une preuve. */
+        if (champMotDePasse) champMotDePasse.focus();
+        else if (pose.ok) {
           var premiere = document.querySelector("#definir-clavier button");
           if (premiere) premiere.focus();
         }
@@ -2233,6 +2557,17 @@
       /** Deux saisies, UNE SEULE disposition : le serveur décode les deux avec. */
       async function etapeDefinition() {
         if (!sessionEnAttente) return;
+        /* La PREUVE FORTE d'abord, et contrôlée ici : sans elle le serveur
+           répondrait « Mot de passe incorrect » après avoir brûlé la
+           disposition — le client devrait tout recomposer pour un champ vide
+           qu'on pouvait lui signaler tout de suite. */
+        if (champMotDePasse && !champMotDePasse.value) {
+          showMsg(msgDefinir,
+            "Saisissez votre mot de passe : il prouve que c'est bien vous qui changez ce code. " +
+            "Si vous ne le connaissez pas, choisissez « Plus tard ».", "error");
+          champMotDePasse.focus();
+          return;
+        }
         if (!clavierDefinition.pret()) {
           showMsg(msgDefinir, "Le clavier n'a pas pu être préparé. Réessayez, ou accédez à votre espace et définissez votre code plus tard.", "error");
           await poserClavier(clavierDefinition, msgDefinir);
@@ -2275,7 +2610,9 @@
               Authorization: "Bearer " + sessionEnAttente.token,
             },
             body: JSON.stringify({
-              password: motDePasseUtilise,
+              /* La preuve forte, lue au moment de l envoi et jamais gardée en
+                 mémoire de la page entre deux écrans. */
+              password: champMotDePasse ? champMotDePasse.value : "",
               layoutId: clavierDefinition.identifiant(),
               positions: premiereSaisie,
               positionsConfirmation: clavierDefinition.positions(),
@@ -2308,8 +2645,11 @@
       if (boutonPlusTard) {
         boutonPlusTard.addEventListener("click", function () {
           if (!sessionEnAttente) return;
-          /* Aucune porte affaiblie : tant qu'aucun code n'est défini, le mot de
-             passe reste le SEUL moyen d'entrer sur ce compte. */
+          /* Aucune porte fermée, et c'est ce qui rend ce bouton obligatoire :
+             le titulaire garde le code que son conseiller lui a dicté, il entre
+             avec, rien n'est perdu. Sans lui, celui qui ne connaît pas son mot
+             de passe resterait coincé sur cet écran — c'est-à-dire dehors,
+             alors qu'il vient précisément de réussir à entrer. */
           entrer(sessionEnAttente.token, sessionEnAttente.user);
         });
       }
@@ -2330,8 +2670,10 @@
         if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
 
         var tag = ev.target && ev.target.tagName;
-        /* Le repli « mot de passe » vit dans le même panneau : on ne lui vole
-           ni ses chiffres, ni sa touche Entrée. */
+        /* Le champ « mot de passe » de #definir-panel vit dans le même panneau
+           que son clavier : on ne lui vole ni ses chiffres, ni sa touche
+           Entrée. Le garde vaut pour tout champ de saisie, y compris ceux qu'on
+           ajouterait plus tard. */
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
         if (ev.key && ev.key.length === 1 && ev.key >= "0" && ev.key <= "9") {
@@ -2459,7 +2801,7 @@
           if (monTour !== generation) return;
           boutonRefresh.disabled = false;
           etat.textContent = "Serveur injoignable.";
-          afficher("Impossible de préparer un QR code. Vérifiez votre connexion, ou connectez-vous avec votre mot de passe.", "error");
+          afficher("Impossible de préparer un QR code. Vérifiez votre connexion, ou connectez-vous avec votre code à 6 chiffres.", "error");
           return;
         }
         if (monTour !== generation) return;
@@ -2469,7 +2811,7 @@
           etat.textContent = "QR code indisponible.";
           afficher(
             (data && typeof data.error === "string" && data.error) ||
-              "Impossible de préparer un QR code pour le moment. Utilisez votre mot de passe.",
+              "Impossible de préparer un QR code pour le moment. Utilisez votre code à 6 chiffres.",
             "error"
           );
           return;
@@ -2543,7 +2885,7 @@
           expirer("Demande refusée.");
           afficher(
             "La demande a été refusée depuis votre téléphone. Aucune session n'a été ouverte. " +
-              "Si ce refus ne vient pas de vous, connectez-vous avec votre mot de passe et changez-le.",
+              "Si ce refus ne vient pas de vous, connectez-vous et changez votre code de connexion.",
             "error"
           );
           return;
@@ -2636,10 +2978,26 @@
        intacte, repli affiché.
        ═══════════════════════════════════════════════════════════════════════ */
     (function () {
-      var repli = document.getElementById("oubli-repli");
-      var lignes = [
-        { li: document.getElementById("oubli-li-email"), valeur: document.querySelector('#oubli-numero [data-ek="contact-email"]') },
-        { li: document.getElementById("oubli-li-phone"), valeur: document.querySelector('#oubli-numero [data-ek="contact-phone"]') }
+      /* DEUX ENCADRÉS, LE MÊME TRAITEMENT. Le second — « Je n'a pas de code à
+         6 chiffres » — a remplacé le repli par mot de passe : c'est désormais
+         le seul chemin de retour d'un titulaire sans code, et il ne doit pas
+         plus que l'autre tomber sur un cadre vide. Les deux sont décrits ici
+         plutôt que dupliqués : une seule mécanique, un seul repli. */
+      var encadres = [
+        {
+          repli: document.getElementById("oubli-repli"),
+          lignes: [
+            { li: document.getElementById("oubli-li-email"), valeur: document.querySelector('#oubli-numero [data-ek="contact-email"]') },
+            { li: document.getElementById("oubli-li-phone"), valeur: document.querySelector('#oubli-numero [data-ek="contact-phone"]') }
+          ]
+        },
+        {
+          repli: document.getElementById("sanscode-repli"),
+          lignes: [
+            { li: document.getElementById("sanscode-li-email"), valeur: document.querySelector('#code-sans-code [data-ek="contact-email"]') },
+            { li: document.getElementById("sanscode-li-phone"), valeur: document.querySelector('#code-sans-code [data-ek="contact-phone"]') }
+          ]
+        }
       ];
 
       /** Une coordonnée n'est utilisable que si elle porte un texte ET reste visible. */
@@ -2650,15 +3008,18 @@
       }
 
       function majCoordonnees() {
-        var visibles = 0;
-        for (var i = 0; i < lignes.length; i++) {
-          var ok = utilisable(lignes[i].valeur);
-          if (lignes[i].li) lignes[i].li.hidden = !ok;
-          if (ok) visibles++;
+        for (var e = 0; e < encadres.length; e++) {
+          var lignes = encadres[e].lignes;
+          var visibles = 0;
+          for (var i = 0; i < lignes.length; i++) {
+            var ok = utilisable(lignes[i].valeur);
+            if (lignes[i].li) lignes[i].li.hidden = !ok;
+            if (ok) visibles++;
+          }
+          /* Le repli disparaît dès qu'une vraie coordonnée est affichée, et
+             réapparaît sinon : il n'y a jamais « ni l'un ni l'autre ». */
+          if (encadres[e].repli) encadres[e].repli.hidden = visibles > 0;
         }
-        /* Le repli disparaît dès qu'une vraie coordonnée est affichée, et
-           réapparaît sinon : il n'y a jamais « ni l'un ni l'autre ». */
-        if (repli) repli.hidden = visibles > 0;
       }
 
       majCoordonnees(); // état initial : puces masquées, repli affiché

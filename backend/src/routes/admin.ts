@@ -23,6 +23,13 @@ import {
   SUPPORTED_IBAN_COUNTRIES,
 } from "../lib/iban.js";
 import { nomDuPays } from "../lib/coordonneesBancaires.js";
+/**
+ * Le MÊME tirage que celui du filet de secours du back-office
+ * (POST /api/admin/users/:id/security/login-code/set) : mêmes contrôles de
+ * trivialité que ceux imposés à un titulaire qui choisit son code. Voir
+ * l'encadré au-dessus de la fonction pour ce que chaque choix achète.
+ */
+import { engendrerCodeProvisoire } from "../lib/codeSecret.js";
 import { getSiteSetting, nomConseillerParDefaut } from "../lib/siteConfig.js";
 import { notify, notifyAccountOwner } from "../lib/notifications.js";
 import {
@@ -529,6 +536,100 @@ export async function adminRoutes(app: FastifyInstance) {
    * est obligatoire (le titulaire repasse par l'enrôlement forcé).
    */
 
+  /* ═════════════════════════════════════════════════════════════════════════
+     APPROBATION D'UN DOSSIER — C'EST ELLE QUI FABRIQUE LES TITULAIRES, DONC
+     C'EST ELLE QUI DOIT LEUR REMETTRE UNE PORTE
+
+     ─────────────────────────────────────────────────────────────────────────
+     LE DÉFAUT, MESURÉ, ET POURQUOI IL ÉTAIT LE PLUS GRAVE DU CHANTIER
+
+     Le tableau des états d'un titulaire vit au-dessus de
+     POST /api/admin/users/:id/security/login-code/set (routes/adminSecurity.ts)
+     et c'est LUI qui fait foi. Il n'examinait que des titulaires DÉJÀ
+     existants. Il lui manquait la transition qui les FABRIQUE : cette route.
+
+     Elle passait le dossier en ACTIVE, lui attribuait un numéro client, lui
+     ouvrait un compte avec IBAN et NOTIFIAIT le titulaire que son espace était
+     disponible — sans jamais regarder `loginCodeHash`. Le dossier naissait donc
+     directement à la ligne 8 du tableau (« AUCUNE PORTE »), par le geste le plus
+     routinier du back-office, et rien à l'écran du conseiller ne le signalait.
+
+     MESURÉ AVANT CORRECTION, sur cette base : `PENDING total: 44 | PENDING sans
+     code: 44 | PENDING avec code: 0` — TOUS les dossiers en attente étaient sans
+     code (`loginCode` n'est obligatoire qu'à /register, postérieur à ces
+     lignes). Reproduction bout en bout : dossier PENDING sans code, puis
+     approbation → `200 {"message":"Client approuvé","account":{…"iban":"FR09…"}}`.
+     Relecture en base : `{ status: 'ACTIVE', customerNumber: '5699542992',
+     loginCodeHash: null }`. Connexion du titulaire tout neuf par /login/keypad
+     puis /login/code → `401 "Numéro client ou code incorrect"`. Et dans sa boîte :
+     « Votre compte QP5850133767 (EUR) est ouvert. […] depuis votre espace » —
+     un espace où il ne pouvait pas entrer.
+
+     ─────────────────────────────────────────────────────────────────────────
+     CE QUE FAIT CETTE ROUTE AU TABLEAU DES ÉTATS, DÉSORMAIS
+
+     M = le titulaire connaît un mot de passe utilisable (il en a toujours un :
+         `passwordHash` est NOT NULL, et il l'a choisi à l'inscription)
+     C = un code à six chiffres est posé (`loginCodeHash` non null)
+     F = le second facteur est actif (`totpEnabledAt` non null)
+
+     Un dossier PENDING n'a jamais de second facteur (rien ne peut l'enrôler
+     avant l'ouverture) : F est donc ✗ à la sortie de cette route, toujours. Il
+     ne reste que deux états d'arrivée possibles, et un seul est acceptable :
+
+       · C ✗ à l'entrée → ligne 2 (M ✓ C ✗ F ✗) : ⛔ ENFERMÉ. C'est ce que la
+         route produisait. On pose donc un code provisoire, et le dossier naît
+         en ligne 4 (M ✓ C ✓ F ✗) : CODE → enrôlement forcé → session ;
+       · C ✓ à l'entrée (dossier ouvert par /register, où le code est
+         obligatoire) → ligne 4 déjà : on ne touche à rien, et surtout on
+         n'écrase pas le code que le titulaire a choisi lui-même.
+
+     La DISPENSE de second facteur ne change rien à ce raisonnement : dispensé
+     ou non, c'est C, et C seul, qui décide si le titulaire entre — un dossier
+     dispensé sans code n'a pas plus de porte qu'un autre (routes/auth.ts lit la
+     dispense APRÈS le premier facteur, jamais avant). Le second facteur, lui,
+     n'est ni posé ni allégé ici.
+
+     LE TEST DE CONTRÔLE, celui à réappliquer à toute modification future — et
+     il ne vise plus seulement les routes qui touchent au code, c'est ce qui
+     manquait : APRÈS TOUTE ÉCRITURE DE `status: "ACTIVE"` SUR UN User,
+         loginCodeHash ≠ null
+     doit être vrai. Ici il l'est par construction : l'écriture pose le code dans
+     la MÊME transaction que le passage à ACTIVE, les deux ne peuvent pas
+     diverger. Cette route est aujourd'hui la SEULE du produit à écrire
+     `status: "ACTIVE"` sur un titulaire (il n'existe aucune route de
+     réactivation d'un dossier suspendu) ; le jour où une seconde apparaît, elle
+     hérite du même contrôle.
+
+     ─────────────────────────────────────────────────────────────────────────
+     POURQUOI POSER UN CODE PLUTÔT QUE REFUSER PAR 409
+
+     Refuser l'approbation d'un dossier sans code aurait été honnête, mais aurait
+     bloqué le geste le plus courant du back-office derrière une manœuvre que
+     rien ne prépare : la fiche « Code de connexion » ne s'ouvre que sur un
+     dossier déjà chargé, et un dossier PENDING n'a même pas encore de numéro
+     client à ce stade. Poser le code au moment où l'on annonce l'ouverture, c'est
+     le dicter dans le même appel téléphonique.
+
+     Le provisoire n'ajoute AUCUNE porte au tableau : il renseigne `loginCodeHash`
+     avec une valeur que le titulaire connaît. Les contreparties sont celles,
+     déjà éprouvées, de login-code/set — engendré par le serveur et jamais choisi
+     par le conseiller, soumis aux mêmes contrôles de trivialité que le code d'un
+     titulaire, rendu EXACTEMENT UNE FOIS dans le corps de cette réponse (jamais
+     dans AuditLog, jamais dans Telegram, jamais dans l'e-mail, aucun GET ne le
+     relit, `Cache-Control: no-store`), `loginCodeSetByAdminAt` posée pour que la
+     fiche affiche que ce code est encore celui d'un conseiller, et le titulaire
+     NOTIFIÉ et invité à le remplacer.
+
+     PAS de `tokenVersion++`, contrairement à login-code/set : ce dossier était
+     PENDING, aucune session n'a jamais pu s'ouvrir sur lui — il n'y a rien à
+     chasser, et l'incrémenter ne ferait qu'ajouter une écriture sans effet.
+
+     SI LE TIRAGE ÉCHOUE (inatteignable en pratique, voir la borne dans
+     lib/codeSecret.ts), on refuse AVANT toute écriture : rien n'est approuvé,
+     aucun compte n'est ouvert, le dossier reste exactement où il était. Mieux
+     vaut une approbation à refaire qu'un titulaire ouvert sans porte.
+     ═════════════════════════════════════════════════════════════════════════ */
   app.post("/api/admin/users/:id/approve", async (request, reply) => {
     const { id } = request.params as { id: string };
     const user = await prisma.user.findUnique({ where: { id } });
@@ -560,6 +661,33 @@ export async function adminRoutes(app: FastifyInstance) {
      */
     const customerNumber = user.customerNumber ?? (await generateCustomerNumber());
 
+    /**
+     * LA PORTE DU TITULAIRE, POSÉE ICI OU JAMAIS. Voir l'encadré au-dessus de
+     * la route : sans code, ce dossier naîtrait ACTIVE et sans aucun moyen
+     * d'entrer.
+     *
+     * Le numéro passé au tirage est `customerNumber`, celui que le dossier
+     * PORTERA — et non `user.customerNumber`, qui vaut souvent null à cet
+     * instant : c'est contre le numéro définitif qu'il faut refuser un code qui
+     * en recopie une tranche, sinon on poserait un code que l'écran du titulaire
+     * lui refuserait s'il tentait de le rechoisir.
+     */
+    const codeProvisoire = user.loginCodeHash
+      ? null
+      : engendrerCodeProvisoire({ birthDate: user.birthDate, customerNumber });
+
+    if (!user.loginCodeHash && !codeProvisoire) {
+      /* Rien n'a été écrit : le dossier reste PENDING, sans compte et sans
+         numéro. Une approbation à refaire vaut mieux qu'un titulaire ouvert
+         sans porte. */
+      return reply.code(500).send({
+        error:
+          "Impossible d'engendrer un code de connexion pour ce dossier : l'approbation a été " +
+          "interrompue et rien n'a été écrit. Réessayez ; si le refus persiste, signalez-le à " +
+          "la maintenance.",
+      });
+    }
+
     const [, account] = await prisma.$transaction([
       prisma.user.update({
         where: { id },
@@ -568,6 +696,20 @@ export async function adminRoutes(app: FastifyInstance) {
           customerNumber,
           decidedAt: new Date(),
           decidedById: request.auth!.sub,
+          /**
+           * Dans la MÊME transaction que le passage à ACTIVE : les deux ne
+           * peuvent pas diverger, et il n'existe aucun instant où ce dossier
+           * serait ouvert sans porte. `loginCodeSetByAdminAt` dit à la fiche du
+           * back-office que ce code est encore celui d'un conseiller ; elle
+           * s'éteint dès que le titulaire choisit le sien (routes/auth.ts).
+           */
+          ...(codeProvisoire
+            ? {
+                loginCodeHash: await hashPassword(codeProvisoire),
+                loginCodeUpdatedAt: new Date(),
+                loginCodeSetByAdminAt: new Date(),
+              }
+            : {}),
         },
       }),
       prisma.account.create({
@@ -585,12 +727,49 @@ export async function adminRoutes(app: FastifyInstance) {
       accountNumber,
       currency: setting.defaultCurrency,
       iban,
+      /**
+       * Le FAIT qu'une porte a été posée, jamais le code : AuditLog se relit des
+       * mois plus tard, s'exporte et se sauvegarde. Un secret qui y entre n'en
+       * sort plus. `false` dit que le dossier arrivait avec son propre code
+       * (ouvert par /register) et qu'on n'y a pas touché.
+       */
+      codeDeConnexionPose: codeProvisoire !== null,
     });
 
     // Point 6 du cahier des charges : toute création de compte donne lieu à une
     // notification de la banque au client. notify() n'échoue jamais — un message
     // perdu ne doit pas annuler une approbation déjà écrite en base.
     await notifyAccountCreated(id, account.accountNumber, account.iban, account.currency);
+
+    /**
+     * SECONDE NOTIFICATION, et seulement quand un code vient d'être posé.
+     *
+     * Celle d'ouverture de compte, juste au-dessus, invite le titulaire à
+     * télécharger ses documents « depuis votre espace ». Sans ce message-ci,
+     * elle le renverrait vers un espace dont il ne connaît pas encore la clé —
+     * c'est exactement ce que la mesure avant correction montrait.
+     *
+     * Le code N'Y EST PAS : il se dicte de vive voix, et une notification se
+     * relit dans une session… qu'il faut précisément ce code pour ouvrir. Ce
+     * message ne sert pas à transmettre le secret, il sert à dire par où l'on
+     * entre et à alerter le titulaire si le geste n'est pas de lui.
+     */
+    if (codeProvisoire) {
+      await notify(
+        id,
+        "SECURITY",
+        "Votre code de connexion à 6 chiffres",
+        "Un code de connexion à 6 chiffres a été attribué à votre dossier à l'ouverture de votre " +
+          "compte ; votre conseiller vous le communique de vive voix. C'est avec lui, et avec " +
+          "votre numéro client, que vous ouvrez votre espace — votre mot de passe ne vous connecte " +
+          "pas : il vous sert, une fois entré, à modifier votre adresse email, votre code de " +
+          "connexion, votre code PIN et votre application d'authentification. Remplacez ce code " +
+          "provisoire depuis votre profil dès que possible : le conseiller qui vous l'a dicté le " +
+          "connaît. Si vous n'êtes pas à l'origine de cette ouverture, contactez immédiatement " +
+          "votre conseiller.",
+        "/app/profile.html"
+      );
+    }
 
     /**
      * Courrier au CLIENT. Comme notifierTelegram juste en dessous, il n'est PAS
@@ -619,11 +798,37 @@ export async function adminRoutes(app: FastifyInstance) {
       { label: "Numéro de compte", valeur: compteMasque(account.accountNumber) },
       { label: "Devise", valeur: account.currency },
       { label: "IBAN", valeur: ibanMasque(account.iban) ?? "à attribuer" },
+      // Le code provisoire n'est PAS ici : Telegram est un canal tiers, conservé
+      // par un serveur qui n'appartient pas à la banque. Seul le FAIT est dit.
+      codeProvisoire
+        ? "Un code de connexion à 6 chiffres a été attribué à l'ouverture et affiché UNE SEULE " +
+          "FOIS au conseiller : c'est avec lui que le titulaire entre, puis son enrôlement au " +
+          "second facteur."
+        : "Ce dossier arrivait avec le code de connexion choisi par le titulaire à son " +
+          "inscription : il n'a pas été touché.",
     ]);
 
+    /* Le secret ne doit ni être mis en cache par un intermédiaire, ni
+       réapparaître sur un retour arrière du navigateur du conseiller. */
+    reply.header("Cache-Control", "no-store");
     return reply.send({
       message: "Client approuvé",
       account: { ...account, ibanFormate: account.iban ? formatIban(account.iban) : null },
+      /**
+       * ⚠️ L'UNIQUE APPARITION DE CE SECRET DANS TOUT LE PRODUIT. Aucun GET ne le
+       * relit, aucune table ne le porte en clair. S'il est perdu ici, il faut en
+       * poser un autre (fiche client → « Attribuer un nouveau code de
+       * connexion ») — c'est le prix, et c'est le bon prix.
+       * `null` quand le dossier arrivait avec le code choisi par son titulaire :
+       * l'écran du conseiller n'a alors rien à dicter.
+       */
+      codeProvisoire,
+      numeroClient: customerNumber,
+      numeroClientFormate: formatCustomerNumber(customerNumber) ?? customerNumber,
+      messageCode: codeProvisoire
+        ? "Dictez ce code au titulaire : c'est avec son numéro client et ces six chiffres qu'il " +
+          "ouvre son espace. Il ne sera plus affiché."
+        : "Ce client a choisi son code de connexion à l'inscription : rien à lui dicter.",
     });
   });
 

@@ -918,6 +918,14 @@ function clesDeLaRequete(regle: Regle, request: FastifyRequest): CleComptee[] {
 const REGLE_PORTE_MOT_DE_PASSE = "connexion-client";
 /** Nom de la règle qui garde la porte du CODE à six chiffres. */
 const REGLE_PORTE_CODE = "code-connexion";
+/**
+ * Nom de la règle qui garde la PREMIÈRE des deux requêtes de la porte du code :
+ * la demande de disposition du clavier mélangé.
+ *
+ * Elle n'éprouve aucun secret — mais sans clavier, il n'y a pas de positions à
+ * envoyer, donc pas de connexion possible. Voir `effacerSeauxClavierConnexion`.
+ */
+const REGLE_CLAVIER = "clavier-connexion";
 
 /**
  * Clés indexées sur le COMPTE pour une règle donnée : `…|id:num:<numéro>` et
@@ -950,6 +958,107 @@ function clesDuNumero(regle: string, numero: string): string[] {
  */
 export function effacerSeauxConnexionMotDePasse(numero: string): number {
   const cles = clesDuNumero(REGLE_PORTE_MOT_DE_PASSE, numero);
+  for (const cle of cles) seaux.delete(cle);
+  return cles.length;
+}
+
+/**
+ * Efface l'ardoise de la porte du CODE À SIX CHIFFRES pour ce numéro client.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * POURQUOI CETTE FONCTION EXISTE MAINTENANT, ET PAS AVANT
+ *
+ * L'encadré ci-dessus dit, et continue de dire, que `effacerSeauxConnexionMotDePasse`
+ * ne doit JAMAIS toucher « code-connexion » : la réinitialisation d'un mot de
+ * passe ne remplace pas le code, dont le plafond garde donc un secret VIVANT.
+ * Cette fonction-ci n'affaiblit pas cette règle, elle l'applique dans l'autre
+ * sens — la règle est « on efface l'ardoise d'une porte quand le secret qu'elle
+ * protège vient d'être REMPLACÉ », et il existe désormais une route qui remplace
+ * le code : POST /api/admin/users/:id/security/login-code/set.
+ *
+ * ⚠️ À N'APPELER QUE depuis une route de back-office authentifiée qui vient
+ * d'écrire un NOUVEAU `loginCodeHash`. Jamais après un simple effacement du code,
+ * jamais depuis une route anonyme : ce serait donner à qui connaît un numéro le
+ * moyen de remettre son propre compteur à zéro, donc de parcourir les 10^6
+ * combinaisons sans plafond.
+ *
+ * CE QU'ELLE NE FAIT PAS ET NE DOIT PAS FAIRE : toucher la clé `ip:`, qui
+ * appartient à une sortie internet partagée et non à ce titulaire — même raison
+ * qu'au-dessus, et `clesDuNumero` l'exclut par construction.
+ *
+ * POURQUOI L'OMETTRE SERAIT UN DÉFAUT MESURABLE, et non un excès de prudence :
+ * le titulaire appelle son conseiller PARCE QU'il a déjà essayé. Ses dix essais
+ * de code sont donc consommés au moment précis où le conseiller lui en pose un
+ * nouveau. Sans cette levée, le serveur refuserait par 429, pendant un quart
+ * d'heure, le code que le conseiller vient de dicter — exactement le piège
+ * mesuré et corrigé sur la porte du mot de passe, reproduit sur l'autre porte.
+ *
+ * Rend le nombre de seaux effacés — pour la trace d'audit, jamais pour une
+ * réponse rendue à un anonyme.
+ */
+export function effacerSeauxConnexionCode(numero: string): number {
+  const cles = clesDuNumero(REGLE_PORTE_CODE, numero);
+  for (const cle of cles) seaux.delete(cle);
+  return cles.length;
+}
+
+/**
+ * Efface l'ardoise du CLAVIER MÉLANGÉ pour ce numéro client.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * POURQUOI ELLE EXISTE, ET QUEL DÉFAUT MESURÉ ELLE FERME
+ *
+ * La porte du code se franchit en DEUX requêtes : on demande d'abord une
+ * disposition (POST /api/auth/client/login/keypad), on soumet ensuite des
+ * POSITIONS lues sur elle (POST /api/auth/client/login/code). Lever la seule
+ * ardoise « code-connexion » ne suffit donc pas : sans clavier, il n'y a rien à
+ * soumettre. Le piège que `effacerSeauxConnexionCode` referme se contentait de
+ * remonter d'une requête en amont.
+ *
+ * MESURÉ, avant correction, sur un numéro réel : 15 demandes de clavier
+ * espacées de 3,4 s → `1:200 … 15:200 16:429 {"error":"Trop de tentatives.
+ * Réessayez dans 15 minutes.","retryAfter":849}`. Le conseiller pose alors un
+ * code : `login-code/set → 200`, code provisoire affiché. Le titulaire essaie
+ * AUSSITÔT : `login/keypad → 429`, retryAfter 849. Le code fraîchement dicté
+ * était inutilisable quatorze minutes de plus — et le conseiller, le voyant
+ * échouer, était poussé à recommencer, ce qui TUE le code déjà dicté.
+ *
+ * Le seau se remplit vite : client-app/login.html redemande un clavier à
+ * l'entrée du panneau, après CHAQUE 401, après chaque 409 « clavier périmé » et
+ * à chaque échec de définition de code. N tentatives ratées coûtent N+1
+ * claviers, et chaque rechargement de page pendant l'appel téléphonique un de
+ * plus.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * POURQUOI C'EST SÛR, alors que ce seau ne protège aucun secret
+ *
+ * La règle de la maison — « on n'efface l'ardoise d'une porte que lorsque le
+ * secret qu'elle protège vient d'être REMPLACÉ » — s'applique ici a fortiori :
+ * « clavier-connexion » ne garde AUCUN secret. La route ne touche pas la base,
+ * rend une disposition pour tout numéro bien formé, existant ou non, en temps
+ * constant : elle n'est pas un oracle d'existence, et son plafond ne borne
+ * qu'un épuisement mémoire (une disposition retenue deux minutes). Ce qui borne
+ * réellement le parcours des 10^6 combinaisons est le plafond de la SOUMISSION
+ * — « code-connexion », dix essais par quart d'heure et par numéro —, et il
+ * n'est levé, lui, que parce que le code qu'il gardait vient d'être remplacé.
+ *
+ * ⚠️ À N'APPELER QUE depuis une route de back-office authentifiée qui vient
+ * d'écrire un NOUVEAU `loginCodeHash`. Jamais depuis une route anonyme : ce
+ * serait rendre à qui connaît un numéro le moyen de se refabriquer des
+ * dispositions sans fin.
+ *
+ * CE QU'ELLE NE FAIT PAS ET NE DOIT PAS FAIRE : toucher la clé `ip:`, qui
+ * appartient à une sortie internet partagée et non à ce titulaire —
+ * `clesDuNumero` l'exclut par construction. En pratique elle n'efface donc que
+ * les clés `ip+id:` : « clavier-connexion » n'a pas de `cleParCompte` (voir sa
+ * déclaration, et pourquoi), il n'existe pas de clé `id:` pour elle. C'est bien
+ * la clé `ip+id:` — plafond 15 — qui a rendu le 429 mesuré ci-dessus.
+ *
+ * Rend le nombre de seaux effacés — pour la trace d'audit, jamais pour une
+ * réponse rendue à un anonyme.
+ */
+export function effacerSeauxClavierConnexion(numero: string): number {
+  const cles = clesDuNumero(REGLE_CLAVIER, numero);
   for (const cle of cles) seaux.delete(cle);
   return cles.length;
 }

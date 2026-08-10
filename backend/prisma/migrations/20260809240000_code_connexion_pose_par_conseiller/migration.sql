@@ -1,0 +1,44 @@
+-- ===========================================================================
+-- CODE DE CONNEXION POSE PAR UN CONSEILLER
+--
+-- UNE seule colonne, NULLABLE ET SANS DEFAUT. C'est un pur ALTER TABLE ... ADD
+-- COLUMN : pas de reecriture de table, pas de verrou au-dela des metadonnees,
+-- aucune ligne existante invalidee, aucun titulaire mis dehors.
+--
+-- POURQUOI ELLE EXISTE
+--
+-- L'ecran de connexion ne propose plus que le code a six chiffres. Un titulaire
+-- qui n'en a pas — c'etait le cas de 88 dossiers sur 91 au moment de ce
+-- chantier — n'a donc plus aucune porte, et le seul recours est que son
+-- conseiller lui en pose un (POST /api/admin/users/:id/security/login-code/set).
+--
+-- Ce code-la, le conseiller le CONNAIT : il vient de le dicter au telephone. Et
+-- le titulaire ne peut le remplacer qu'en presentant son MOT DE PASSE
+-- (PUT /api/auth/client/code-connexion) : s'il l'a oublie, il entre pendant des
+-- mois avec un secret que quelqu'un d'autre sait par coeur, sans que rien ne le
+-- signale.
+--
+-- CE QU'ELLE VEUT DIRE, ET CE QU'ELLE NE VEUT PAS DIRE
+--
+-- Ce n'est PAS « date du dernier changement de code » : cette question-la est
+-- deja repondue par loginCodeUpdatedAt, et les deux colonnes ne bougent pas
+-- ensemble. C'est le drapeau « le titulaire utilise encore le code PROVISOIRE
+-- qu'un conseiller lui a dicte » :
+--   · la route login-code/set la POSE ;
+--   · PUT /api/auth/client/code-connexion la remet a NULL des que le titulaire
+--     choisit son propre code — exactement comme PUT /api/client/profile/password
+--     eteint passwordResetByAdminAt.
+--
+-- NULL a donc un sens METIER et non « valeur manquante » : « ce code n'a pas ete
+-- pose par un conseiller », ce qui est vrai de toute la clientele anterieure.
+--
+-- ELLE NE PORTE AUCUN SECRET : une date, rien d'autre. Le code provisoire n'est
+-- ecrit nulle part en clair — ni ici, ni dans AuditLog, ni dans les journaux, ni
+-- dans la notification, ni dans Telegram. Il n'existe que dans la reponse HTTP
+-- unique de la route, et dans la memoire du conseiller qui le dicte.
+--
+-- Le grand livre (LedgerEntry) et les montants ne sont touches par rien ici :
+-- ce chantier ne concerne que l'authentification.
+-- ===========================================================================
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "loginCodeSetByAdminAt" TIMESTAMP(3);
