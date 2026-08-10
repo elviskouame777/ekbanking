@@ -396,7 +396,29 @@
 
 .bank-card--compact {
   gap: var(--ek-sp-2);
-  min-height: clamp(158px, 46vw, 184px);
+  /* ══════════════════════════════════════════════════════════════════════
+     PROPORTION IMPOSÉE, ET NON PLUS DÉDUITE D'UN PLANCHER DE HAUTEUR.
+
+     La règle de base obtient sa silhouette de carte par `min-height`, calibré
+     pour une piste de 300 à 360 px. Au TABLEAU DE BORD, la colonne de droite
+     est plafonnée à 240 px : sous cette largeur le plancher ne suffit plus, le
+     contenu s'empile et pousse la boîte au-delà. Mesuré : 240 × 221 px, soit
+     un rapport de 1,086 — un carré, là où une carte ISO 7810 vaut 1,586.
+     Sur téléphone la carte occupe toute la largeur, elle restait donc juste :
+     le défaut ne se voyait QUE sur grand écran.
+
+     `aspect-ratio` fixe la silhouette quelle que soit la piste. Le plancher
+     descend à 0 : laissé à 184 px, il l'emporterait sur la proportion dès que
+     la piste passe sous 292 px et ramènerait le carré.
+
+     ⚠️ `.bank-card` porte `overflow: hidden` : une hauteur imposée peut ROGNER
+     le contenu au lieu de le laisser déborder — c'est précisément ce qui avait
+     déjà coupé les quatre derniers chiffres à taille de police élevée. La
+     silhouette est donc vérifiée AVEC le contenu, aux deux bouts de la piste
+     et à police agrandie, jamais sur la seule valeur du rapport.
+     ══════════════════════════════════════════════════════════════════════ */
+  aspect-ratio: 1.586;
+  min-height: 0;
   padding: var(--ek-sp-4);
   border-radius: 12px;
 }
@@ -469,8 +491,10 @@
   .bank-card-logo { height: 24px; max-width: 132px; }
 
   /* La variante compacte est DÉJÀ resserrée : la règle générique ci-dessus
-     la rallongerait (min-height 180px > 158px) au lieu de la réduire. On la
-     reprend donc explicitement, après elle. */
-  .bank-card--compact { min-height: clamp(158px, 50vw, 184px); }
+     la rallongerait (min-height 180px) au lieu de la réduire. On la reprend
+     donc explicitement, après elle — mais à ZÉRO : depuis que la silhouette
+     vient d'`aspect-ratio`, tout plancher non nul redevient un concurrent qui
+     l'emporterait dès que la piste se resserre, et ramènerait le carré. */
+  .bank-card--compact { min-height: 0; }
   .bank-card--compact .bank-card-logo { height: 22px; max-width: 124px; }
 }

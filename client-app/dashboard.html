@@ -127,8 +127,19 @@
      quatre chiffres visibles à racine 24 px). Voir shared/carte.css,
      `.bank-card--compact .bank-card-number`, qui porte l'autre moitié. */
   .balance-main { flex: 999 1 15rem; min-width: 0; }
+  /* ⚠️ BASE À 20rem, ET NON 15rem — c'est ce qui rend sa silhouette à la carte.
+     À 15rem (240 px) la piste était trop étroite pour le contenu : l'en-tête
+     « marque + badges » passait sur DEUX lignes (59 px au lieu de ~30) et le
+     pied « titulaire / expire » aussi (56 px). Le contenu réclamait alors
+     243 px de haut pour 152 disponibles au rapport d'une carte, et
+     `overflow: hidden` le rognait — au lieu que la carte s'allonge, comme
+     avant, en un carré de rapport 1,086.
+     À 20rem (320 px) l'en-tête et le pied tiennent chacun sur UNE ligne, et le
+     contenu rentre sous la hauteur qu'impose `aspect-ratio: 1.586`.
+     Le maximum reste 20rem : au-delà, une vignette de carte cesse d'être une
+     vignette et concurrence le montant, qui est le héros de cet écran. */
   .balance-aside {
-    flex: 1 1 15rem;
+    flex: 1 1 20rem;
     max-width: 20rem;
     min-width: 0;
     display: flex;
