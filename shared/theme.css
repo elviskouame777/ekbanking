@@ -131,6 +131,27 @@
   --ek-sp-1:  4px;   --ek-sp-2:  8px;   --ek-sp-3: 12px;   --ek-sp-4: 16px;
   --ek-sp-5: 24px;   --ek-sp-6: 32px;   --ek-sp-7: 48px;   --ek-sp-8: 72px;
 
+  /* --- Taille du logo à l'écran ------------------------------------------
+     RÉGLABLE PAR L'ADMINISTRATEUR (Site web → Affichage du logo). La valeur
+     est publiée par /api/site-config (brand.logoHeightPx) et posée sur <html>
+     par shared/site-config.js. Le serveur la borne à 16–56 px, la couche
+     frontale la reborne : voir backend/src/lib/siteConfig.ts pour les mesures
+     qui fixent ce maximum.
+
+     28px ÉCRIT ICI = LE REPLI. Configuration absente, API injoignable, base
+     antérieure à la colonne : cette valeur reste, et c'est exactement la
+     hauteur en dur qu'avait `.brand img` avant ce réglage. Rien ne bouge tant
+     que personne n'a rien réglé.
+
+     DEUX CONSOMMATEURS, ET DEUX SEULEMENT : `.brand img` (§4, barre de tête
+     des trois frontends) et `.foot-brand img` (§18.2, pied du site public).
+     Le visuel des cartes bancaires n'en fait PAS partie : il a son propre
+     fichier (cardLogoUrl) et ses propres paliers dans shared/carte.css.
+     Les e-mails et les PDF ne lisent pas cette variable — ils ont leurs
+     propres plafonds, posés pour des raisons qui ne sont pas esthétiques
+     (lib/mailer.ts, lib/pdf.ts). */
+  --ek-logo-h: 28px;
+
   /* --- Divers ------------------------------------------------------------ */
   --ek-container: 1080px;
   --ek-focus:     #2E7D57;  /* anneau de focus : 5,0:1 sur blanc             */
@@ -379,10 +400,29 @@ body > header {
 }
 .brand:hover { color: var(--ek-green); text-decoration: none; }
 /* Logo téléversé par l'administrateur (data-ek="logo") : posé en premier
-   enfant de .brand, il précède le nom écrit sur la même ligne. */
+   enfant de .brand, il précède le nom écrit sur la même ligne.
+
+   HAUTEUR RÉGLABLE — voir --ek-logo-h (§1). Sans réglage : 28px, à l'identique.
+
+   POURQUOI `object-fit: contain` ARRIVE AVEC LE RÉGLAGE. La règle globale de
+   §2 (`img { max-width: 100% }`) borne la LARGEUR pour que rien ne fasse
+   défiler la page horizontalement — et elle continue de s'appliquer ici.
+   Quand elle mord, la boîte de l'image est écrêtée en largeur alors que sa
+   HAUTEUR reste imposée : sans `object-fit`, le logo est ÉCRASÉ. Mesuré sur
+   téléphone 375px avec un logotype large (1200 × 100) : la boîte passe de
+   672px à 345px dès 40px de haut. `contain` fait dessiner l'image à son
+   rapport exact à l'intérieur de cette boîte — on perd un peu de place, jamais
+   la forme du logo. Sans écrêtage, la propriété est sans effet : le rendu par
+   défaut est inchangé.
+
+   Le comportement d'ÉCHELLE reste celui de `height` et non de `max-height` :
+   un logotype dont le fichier est petit doit lui aussi grandir quand
+   l'administrateur agrandit, sinon le réglage semblerait ne rien faire. */
 .brand img {
-  height: 28px;
+  height: var(--ek-logo-h);
   width: auto;
+  max-width: 100%;
+  object-fit: contain;
   margin-right: var(--ek-sp-2);
   vertical-align: middle;
 }
@@ -1823,10 +1863,18 @@ body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
    Si aucun logo n'est configuré, site-config.js masque l'image (display:none)
    et le rendu TEXTUEL de la marque reste seul : jamais de trou, jamais
    d'alternative vide. La hauteur est celle de l'en-tête, réduite de 28 à 26px
-   pour rester à l'échelle du logotype du pied (1,05rem contre 1,2rem). */
+   pour rester à l'échelle du logotype du pied (1,05rem contre 1,2rem).
+
+   CE RAPPORT DE 26/28 EST DÉSORMAIS CALCULÉ, PAS RECOPIÉ. La hauteur de
+   l'en-tête est réglable (--ek-logo-h, §1) : figer 26px ici ferait diverger les
+   deux logos dès le premier réglage — un logo agrandi dans la barre et un logo
+   resté petit dans le pied, sur la même page. `13/14` est exactement 26/28 :
+   sans réglage, la valeur calculée vaut 26px, à l'identique. */
 .foot-brand img {
-  height: 26px;
+  height: calc(var(--ek-logo-h) * 13 / 14);
   width: auto;
+  max-width: 100%;
+  object-fit: contain;   /* même raison qu'en §4 : la forme avant la place */
   margin-right: var(--ek-sp-2);
   flex: none;
 }
@@ -2428,4 +2476,119 @@ body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
    comble sans déplacer une ligne (box-sizing: border-box, §2). */
 @media (pointer: coarse) {
   .brand { min-height: 44px; }
+}
+
+
+/* ==========================================================================
+   19. PIED DE PAGE DE L'ESPACE CLIENT — <footer class="pied-client">
+   Construit par shared/pied-client.js et posé en ENFANT DIRECT de <body> :
+   il hérite donc SANS UNE LIGNE DE PLUS de `body > footer` (§12) — aplat
+   vert, couleur des liens, anneau de focus doré — et de `@media print`
+   (§16), qui le retire de toute impression. Il réemploie tel quel le
+   vocabulaire de classes du pied de la vitrine (§18.2) : .foot-inner,
+   .foot-brand (et son logo 26px), .foot-text, .foot-contact, .foot-title,
+   .foot-links, .foot-legal. Rien n'est redéfini ici.
+
+   TROIS classes seulement lui sont propres :
+   · .foot-mention — la mention légale, écrite en dur côté JS ;
+   · .foot-aide    — le renvoi vers la messagerie. Elle ne s'appelle PAS
+                     .foot-note : shared/aide.js replie tout .foot-note
+                     derrière un bouton « ? », or ces deux textes doivent
+                     rester lus sans un clic ;
+   · .pied-client  — le crochet qui identifie ce pied, et rien d'autre.
+   ========================================================================== */
+
+/* Pages courtes : sans cela, le pied s'arrête au milieu de l'écran et
+   laisse une bande blanche sous lui (un dossier vide, zéro notification).
+   La colonne flex plaque le pied en bas quand le contenu ne remplit pas la
+   fenêtre, et le laisse suivre le contenu quand il la dépasse — `body`
+   porte déjà min-height: 100vh (§2), et `min-height` n'est pas `height` :
+   rien n'est comprimé. Le sélecteur ne mord QUE sur une page réellement
+   pourvue de ce pied ; :has() est déjà une dépendance assumée du projet
+   (`.topbar:has(.brand small)`, §13).
+
+   ⚠️ « RIEN N'EST COMPRIMÉ » N'EST VRAI QUE SOUS min-height, ET C'EST TOUT
+   LE SUJET DE `data-coquille="hauteur-ferme"` CI-DESSOUS. Une page bâtie en
+   COQUILLE D'APPLICATION remplace ce plancher par une hauteur FERME
+   (client-app/messages.html : `body { height: 100dvh }`, pour que la page ne
+   défile pas et que le fil de conversation défile seul). Là, chaque enfant
+   de la colonne prend sa part d'un total figé, et le pied — 1008 px sur
+   téléphone — la prend au contenu : mesuré à 375 × 812, le fil tombait de
+   228,5 px à son plancher de secours de 132 px et le document passait de
+   812 à 1723 px, c'est-à-dire que l'écran conçu pour ne pas défiler se
+   remettait à défiler. La règle du conteneur ci-dessous y ajoutait sa part :
+   sa spécificité (0-2-2) écrase le `flex: 1 1 auto` que la page pose
+   délibérément (0-1-1), donc son `flex-shrink: 0` gagnait précisément contre
+   le mécanisme sur lequel la coquille repose.
+   Une telle page se signale par `data-coquille="hauteur-ferme"` sur <body> :
+   elle garde la colonne (qu'elle déclare elle-même) mais reprend la main sur
+   son conteneur, et sort le pied du partage par un `position: absolute;
+   top: 100%` posé chez elle. Toute page future en hauteur ferme doit porter
+   ce marqueur. */
+body:has(> footer.pied-client) {
+  display: flex;
+  flex-direction: column;
+}
+/* La topbar garde sa hauteur naturelle : jamais comprimée par la colonne. */
+body:has(> footer.pied-client) > .topbar { flex: none; }
+/* Le contenu prend toute la place restante. width: 100% parce qu'un item de
+   colonne flex se dimensionne sur son contenu dès qu'on lui donne un
+   max-width ; le duo max-width + margin auto de .container (§3) continue de
+   le centrer. */
+body:has(> footer.pied-client):not([data-coquille="hauteur-ferme"]) > .container {
+  flex: 1 0 auto;
+  width: 100%;
+}
+body:has(> footer.pied-client) > footer.pied-client { flex: none; }
+
+/* La mention légale. Séparée par un filet du bloc de navigation : c'est un
+   texte de nature différente, pas une quatrième colonne.
+   ALIGNÉE À GAUCHE EN TOUTES LARGEURS, y compris sous 720px où .foot-inner
+   se centre : un paragraphe de six lignes centré est illisible sur
+   téléphone. La couleur est celle des textes secondaires sur aplat vert
+   (8,1:1), et les passages en gras repassent en blanc plein. */
+.pied-client .foot-mention {
+  max-width: var(--ek-container);
+  margin: var(--ek-sp-5) auto 0;
+  padding-top: var(--ek-sp-4);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--ek-on-green-muted);
+  /* --ek-fs-sm (13px) et NON --ek-fs-xs (11px). §1 réserve le xs aux
+     sur-titres, labels et badges ; le sm est la taille des « mentions ».
+     Mesuré à 375px, cette mention fait six lignes : la passer sous la
+     taille de base du pied (`body > footer` est déjà en sm) reviendrait à
+     écrire en plus petit précisément le paragraphe qu'il faut lire. */
+  font-size: var(--ek-fs-sm);
+  line-height: 1.65;
+  text-align: left;
+}
+.pied-client .foot-mention strong {
+  color: var(--ek-white);
+  font-weight: 600;
+}
+
+/* Renvoi vers la messagerie : même rendu que le .foot-note de la vitrine,
+   sous un autre nom (voir l'en-tête de section). */
+.pied-client .foot-aide {
+  margin: var(--ek-sp-3) 0 0;
+  font-size: var(--ek-fs-xs);
+  line-height: 1.6;
+  color: var(--ek-on-green-muted);
+}
+
+/* Ligne de mentions : ici enfant direct du pied (et non de .foot-about
+   comme sur la vitrine), donc à réaligner sur la grille — sans quoi elle
+   hériterait du text-align: center de `body > footer`. */
+.pied-client > .foot-legal {
+  max-width: var(--ek-container);
+  margin: var(--ek-sp-4) auto 0;
+  text-align: left;
+}
+
+@media (max-width: 720px) {
+  /* .foot-inner se centre (§18.2) : la ligne de mentions le suit. La
+     mention légale, elle, reste à gauche — c'est un paragraphe, pas une
+     signature. */
+  .pied-client > .foot-legal { text-align: center; }
+  .pied-client .foot-aide { text-align: center; }
 }

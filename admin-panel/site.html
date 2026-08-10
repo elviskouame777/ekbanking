@@ -30,6 +30,67 @@
     background: var(--ek-bad-bg);
   }
   .media-preview.absent .media-none { color: var(--ek-bad-ink); font-weight: 600; }
+
+  /* ── Réglage de la taille du logo ────────────────────────────────────────
+     Le curseur hérite de `input { width:100%; padding; border }` du socle :
+     on le remet à plat, sinon la glissière est enfermée dans un cadre de
+     champ de saisie. La hauteur de 44px est la cible tactile du socle
+     (theme.css §15 bis), reprise telle quelle pour les deux boutons. */
+  .logo-size-row {
+    display: flex;
+    align-items: center;
+    gap: var(--ek-sp-3);
+    flex-wrap: wrap;
+    margin-bottom: var(--ek-sp-4);
+  }
+  .logo-size-step {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 1.25rem;
+    line-height: 1;
+  }
+  #logo-height {
+    flex: 1 1 200px;
+    width: auto;
+    min-width: 150px;
+    height: 44px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    accent-color: var(--ek-green);
+    cursor: pointer;
+  }
+  #logo-height:hover { border: 0; }
+  .logo-size-value {
+    flex: none;
+    min-width: 5ch;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--ek-ink);
+  }
+  /* APERÇU : une barre de tête factice, qui applique la variable `--ek-logo-h`
+     LOCALEMENT. C'est donc la règle `.brand img` de shared/theme.css — celle
+     des vraies pages — qui dessine cet aperçu : il ne peut pas mentir sur ce
+     que donnera l'enregistrement, et aucune taille n'est recalculée ici. */
+  .logo-size-preview {
+    display: flex;
+    align-items: center;
+    min-height: 62px;
+    padding: 12px clamp(12px, 3vw, 20px);
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+    overflow: hidden;
+  }
+  .logo-size-preview .brand { cursor: default; }
+  .logo-size-vide {
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-xs);
+    line-height: 1.5;
+  }
 </style>
 </head>
 <body class="admin">
@@ -149,6 +210,47 @@
             une image muette. Tant qu'aucun logo n'est téléversé, le nom écrit reste affiché de toute
             façon — sinon la marque disparaîtrait entièrement.
           </p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Taille du logo à l'écran</legend>
+          <label for="logo-height">Hauteur du logo dans la barre de tête</label>
+          <div class="logo-size-row">
+            <button type="button" class="secondary logo-size-step" id="logo-height-minus"
+                    aria-label="Réduire la hauteur du logo de 2 pixels">−</button>
+            <input type="range" id="logo-height" min="16" max="56" step="2" value="28"
+                   aria-describedby="logo-height-hint" />
+            <button type="button" class="secondary logo-size-step" id="logo-height-plus"
+                    aria-label="Augmenter la hauteur du logo de 2 pixels">+</button>
+            <!-- <output> porte role="status" d'origine : la valeur est annoncée
+                 à chaque déplacement, et shared/aide.js ne la replie jamais
+                 derrière le « ? ». -->
+            <output for="logo-height" id="logo-height-value" class="logo-size-value">28 px</output>
+          </div>
+
+          <span class="field-label">Aperçu à la taille choisie</span>
+          <div class="logo-size-preview" id="logo-height-preview"></div>
+
+          <p class="hint" id="logo-height-hint">
+            Réglable de <strong>16 à 56 pixels</strong> ; <strong>28 px</strong> est la taille
+            d'origine. Le maximum n'est pas arbitraire : mesuré sur un téléphone de 375 px de large,
+            la barre de tête passe de 81 px de haut à 28 px, à 109 px à 56 px — et à
+            <strong>72 px le nom de la banque quitte la ligne du bouton de menu</strong>, la barre
+            occupant alors près du quart de l'écran. Le réglage s'arrête avant ce point.
+          </p>
+          <p class="hint">
+            Cette taille vaut pour l'<strong>affichage à l'écran</strong> : l'en-tête du site public,
+            de l'espace client et du back-office, ainsi que le pied du site public (où le logo reste
+            légèrement plus petit, à l'échelle du nom qui l'accompagne). Elle ne change
+            <strong>ni les e-mails</strong> — leur logo est plafonné à 44 px de haut et n'est jamais
+            agrandi, faute de quoi il ressortirait flou et ferait sauter la mise en page du message —
+            <strong>ni les documents PDF</strong>, dont le cadre de logo est calé sur la largeur de la
+            page. Le logo imprimé sur les cartes bancaires est un visuel distinct, avec sa propre
+            taille.
+          </p>
+          <div class="actions">
+            <button type="button" class="secondary" id="logo-height-reset">Rétablir 28 px</button>
+          </div>
         </fieldset>
 
         <fieldset>
@@ -843,7 +945,10 @@
 
     var logoField = mediaField({
       label: "Logo du site",
-      hint: "Affiché dans l'en-tête des pages publiques et de l'espace client, à côté du nom écrit."
+      hint: "Affiché dans l'en-tête des pages publiques et de l'espace client, à côté du nom écrit.",
+      /* Le réglage de taille montre CE logo : changer de fichier ici doit
+         changer l'aperçu là-bas, sans passer par un enregistrement. */
+      onChange: function () { paintLogoHeight(); }
     });
     var cardLogoField = mediaField({
       label: "Logo imprimé sur les cartes bancaires",
@@ -1056,14 +1161,114 @@
     var logoDisplaySelect = byId("logo-display-mode");
     var pdfLogoCheckbox = byId("pdf-logo-enabled");
 
+    /* ---------------- taille du logo à l'écran ----------------
+
+       LES MÊMES BORNES QUE LE SERVEUR (backend/src/lib/siteConfig.ts, qui les
+       applique à l'écriture ET à la lecture). Elles sont répétées ici pour que
+       l'écran ne PROPOSE jamais une valeur que la route refusera : un curseur
+       qui va jusqu'à 200 px et une erreur au moment d'enregistrer, c'est un
+       piège. Le refus du serveur reste, lui, le dernier mot.
+
+       LE PAS EST DE 2 px : au pixel près, le curseur donne 41 positions pour un
+       écart visible tous les 4 ou 5 px — on ne règle pas un logotype à cette
+       finesse-là, et les deux boutons deviendraient inutilisables. */
+    var LOGO_H_MIN = 16;
+    var LOGO_H_MAX = 56;
+    var LOGO_H_DEFAUT = 28;   /* la hauteur en dur d'avant ce réglage */
+
+    var logoHeightInput = byId("logo-height");
+    var logoHeightValue = byId("logo-height-value");
+    var logoHeightPreview = byId("logo-height-preview");
+
+    function bornerHauteurLogo(v) {
+      var n = Math.round(Number(v));
+      if (!isFinite(n)) return LOGO_H_DEFAUT;
+      return Math.min(LOGO_H_MAX, Math.max(LOGO_H_MIN, n));
+    }
+
+    function hauteurLogoChoisie() { return bornerHauteurLogo(logoHeightInput.value); }
+
+    /**
+     * Repeint la valeur affichée et l'aperçu.
+     *
+     * L'APERÇU N'INVENTE AUCUNE TAILLE : il pose la variable `--ek-logo-h` sur
+     * son propre conteneur et laisse la règle `.brand img` de shared/theme.css
+     * — celle qui dessinera les vraies pages — faire le travail. Une hauteur
+     * recopiée ici finirait par diverger de la feuille de style, et l'aperçu
+     * mentirait sans que rien ne le signale.
+     */
+    function paintLogoHeight() {
+      var h = hauteurLogoChoisie();
+      logoHeightValue.textContent = h + " px";
+      logoHeightPreview.style.setProperty("--ek-logo-h", h + "px");
+
+      clear(logoHeightPreview);
+
+      var url = safeUrl(logoField.get());
+      if (!url) {
+        /* Sans logo, ce réglage ne fait rien : le dire vaut mieux que de
+           laisser régler un curseur devant un cadre vide. */
+        logoHeightPreview.appendChild(el("span", {
+          class: "logo-size-vide",
+          text: "Aucun logo n'est enregistré : cette taille ne s'appliquera qu'une fois un logo " +
+                "choisi ci-dessus. Le nom écrit, lui, garde sa taille."
+        }));
+        return;
+      }
+
+      var marque = el("span", { class: "brand" });
+      marque.appendChild(el("img", {
+        src: url, alt: "", "aria-hidden": "true",
+        /* Le fichier peut manquer (le diagnostic du serveur le dit déjà plus
+           haut) : l'aperçu ne doit pas se contenter de l'icône cassée du
+           navigateur, qui laisserait croire à un logo minuscule. */
+        onerror: function () {
+          clear(logoHeightPreview);
+          logoHeightPreview.appendChild(el("span", {
+            class: "logo-size-vide",
+            text: "Le fichier de ce logo est introuvable : impossible d'en montrer l'aperçu. " +
+                  "La taille s'enregistre quand même, mais rien ne s'affichera tant que le " +
+                  "fichier manquera."
+          }));
+        }
+      }));
+      marque.appendChild(txt(prefixInput.value || ""));
+      marque.appendChild(el("span", { text: suffixInput.value || "" }));
+      logoHeightPreview.appendChild(marque);
+    }
+
+    function poserHauteurLogo(valeur) {
+      logoHeightInput.value = String(bornerHauteurLogo(valeur));
+      paintLogoHeight();
+    }
+
+    logoHeightInput.addEventListener("input", paintLogoHeight);
+    logoHeightInput.addEventListener("change", paintLogoHeight);
+    byId("logo-height-minus").addEventListener("click", function () {
+      poserHauteurLogo(hauteurLogoChoisie() - 2);
+    });
+    byId("logo-height-plus").addEventListener("click", function () {
+      poserHauteurLogo(hauteurLogoChoisie() + 2);
+    });
+    byId("logo-height-reset").addEventListener("click", function () {
+      poserHauteurLogo(LOGO_H_DEFAUT);
+    });
+    /* Renommer la banque change le logotype montré à côté du logo : l'aperçu
+       de taille suit la même saisie que l'aperçu du nom. */
+    prefixInput.addEventListener("input", paintLogoHeight);
+    suffixInput.addEventListener("input", paintLogoHeight);
+
     byId("logo-display-form").addEventListener("submit", function (e) {
       e.preventDefault();
       clearFlash();
       var mode = logoDisplaySelect.value === "logo_seul" ? "logo_seul" : "logo_et_nom";
       var pdfLogo = !!pdfLogoCheckbox.checked;
+      var hauteur = hauteurLogoChoisie();
       putSettings(
-        { logoDisplayMode: mode, pdfLogoEnabled: pdfLogo },
+        { logoDisplayMode: mode, pdfLogoEnabled: pdfLogo, logoHeightPx: hauteur },
         (mode === "logo_seul" ? "Le site affichera le logo seul. " : "Le site affichera le logo et le nom. ") +
+          "Logo affiché à " + hauteur + " px de haut à l'écran" +
+          (hauteur === LOGO_H_DEFAUT ? " (taille d'origine). " : ". ") +
           (pdfLogo
             ? "Le logo est imprimé sur les relevés et les attestations d'IBAN."
             : "Les documents PDF repartent sur le rendu texte (nom de la banque) — aucun logo n'y est imprimé."),
@@ -1624,6 +1829,13 @@
       // les valeurs par défaut, c'est-à-dire le comportement historique.
       logoDisplaySelect.value = s.logoDisplayMode === "logo_seul" ? "logo_seul" : "logo_et_nom";
       pdfLogoCheckbox.checked = s.pdfLogoEnabled !== false;
+      /* Même règle pour la taille : champ absent ou nul = 28 px, la hauteur
+         qu'avait le logo avant que ce réglage n'existe. On ne laisse jamais le
+         curseur à sa position de repos du HTML sans le dire — poserHauteurLogo
+         repeint la valeur ET l'aperçu. */
+      poserHauteurLogo(
+        s.logoHeightPx === null || s.logoHeightPx === undefined ? LOGO_H_DEFAUT : s.logoHeightPx
+      );
 
       accountPrefixInput.value = s.accountPrefix || "";
       paintAccountPrefixPreview();

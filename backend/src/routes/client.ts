@@ -13,6 +13,42 @@ const cardRequestSchema = z.object({
   accountId: z.string().uuid(),
 });
 
+/* ─── « DERNIÈRES OPÉRATIONS » : CE QUE L'ÉCRAN SERT, ET COMMENT ON REMONTE ──
+   Cette route servait `take: 100` sans le dire. Deux défauts en un :
+
+   · l'écran était trop long — cent lignes déroulées sous le solde, personne ne
+     les lit ;
+   · et surtout il TRONQUAIT EN SILENCE. Sur le dossier de démonstration, le
+     compte porte 269 écritures depuis janvier 2025 : les 169 plus anciennes
+     n'étaient atteignables par AUCUN chemin de l'écran. Un plafond muet est
+     pire qu'une liste longue — le titulaire qui cherche une opération de l'an
+     dernier ne trouve rien et appelle son conseiller.
+
+   La réponse est donc en deux temps, et c'est le patron DÉJÀ ÉCRIT de la
+   messagerie (routes/messages.ts, PAGE_INITIALE / PAGE_ANTERIEURE / `avant`) :
+   une première page courte, puis des pages antérieures à la demande. Il n'y a
+   plus de plafond du tout — on remonte jusqu'à la première écriture du compte.
+
+   `plusAnciens` n'est JAMAIS déduit de la taille de la page rendue : on lit UNE
+   écriture de plus que demandé et c'est ce surplus qui prouve qu'il en reste.
+   Déduire le drapeau de `entries.length === taille` mentirait sur un compte
+   dont le nombre d'écritures tombe pile sur un multiple de la page — le bouton
+   « plus anciennes » resterait offert pour ne rien rendre.
+
+   AUCUNE ÉCRITURE N'EST TOUCHÉE : findMany/count en lecture seule, lib/ledger.ts
+   n'est ni importé ni appelé. Paginer un relevé ne change pas un grand livre. */
+
+/** Écritures rendues au premier affichage du relevé. */
+const LEDGER_PAGE_INITIALE = 20;
+
+/** Écritures rendues par « opérations plus anciennes » (`?avant=`). */
+const LEDGER_PAGE_ANTERIEURE = 50;
+
+/** Curseur d'historique : l'identifiant de la DERNIÈRE écriture déjà affichée. */
+const ledgerQuerySchema = z.object({
+  avant: z.string().uuid().optional(),
+});
+
 export async function clientRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireClient);
 
@@ -55,11 +91,67 @@ export async function clientRoutes(app: FastifyInstance) {
     });
     if (!account) return reply.code(404).send({ error: "Compte introuvable" });
 
-    return prisma.ledgerEntry.findMany({
-      where: { accountId: id },
-      orderBy: { createdAt: "desc" },
-      take: 100,
+    const params = ledgerQuerySchema.safeParse(request.query);
+    if (!params.success) {
+      return reply.code(400).send({ error: "Curseur d'historique invalide." });
+    }
+    const { avant } = params.data;
+
+    /* L'ANCRE EST RELUE SUR CE COMPTE, jamais crue sur parole. Sans ce
+       `accountId`, un curseur pris sur le relevé d'un autre compte — le sien ou
+       celui d'un tiers — aurait servi de point de départ à une page d'ici : la
+       vérification de propriété faite plus haut ne porte que sur `:id`. */
+    let ancre: { id: string; createdAt: Date } | null = null;
+    if (avant) {
+      ancre = await prisma.ledgerEntry.findFirst({
+        where: { id: avant, accountId: id },
+        select: { id: true, createdAt: true },
+      });
+      if (!ancre) {
+        return reply.code(404).send({
+          error: "Cette opération n'appartient pas à ce compte : rechargez la page.",
+        });
+      }
+    }
+
+    /* DÉCOUPE ÉCRITE À LA MAIN plutôt que le curseur de Prisma : deux écritures
+       peuvent porter la MÊME date à la seconde près (un virement en crée deux),
+       et un tri sur la seule date rendrait un ordre libre entre elles — une
+       ligne serait servie deux fois, une autre jamais. Le couple (date, id) est
+       unique et totalement ordonné : « strictement plus ancien que l'ancre »
+       s'écrit alors sans ambiguïté, et la page suivante reprend exactement là où
+       la précédente s'est arrêtée. */
+    const taille = avant ? LEDGER_PAGE_ANTERIEURE : LEDGER_PAGE_INITIALE;
+    const page = await prisma.ledgerEntry.findMany({
+      where: {
+        accountId: id,
+        ...(ancre
+          ? {
+              OR: [
+                { createdAt: { lt: ancre.createdAt } },
+                { createdAt: ancre.createdAt, id: { lt: ancre.id } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: taille + 1,
     });
+
+    /* Le total est servi À CHAQUE page : c'est lui qui permet à l'écran d'écrire
+       « 20 opérations affichées sur 269 » au lieu de laisser croire que le
+       compte n'en porte que vingt. Le relire à chaque fois plutôt que le figer
+       au premier appel garde le compteur juste si un conseiller passe une
+       écriture pendant que la page est ouverte. */
+    const total = await prisma.ledgerEntry.count({ where: { accountId: id } });
+
+    return {
+      entries: page.slice(0, taille),
+      plusAnciens: page.length > taille,
+      total,
+      pageInitiale: LEDGER_PAGE_INITIALE,
+      pageAnterieure: LEDGER_PAGE_ANTERIEURE,
+    };
   });
 
   app.get("/api/client/transfers", async (request) => {

@@ -4,7 +4,12 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { requireAdmin } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
-import { getSiteSetting, SINGLETON_ID } from "../lib/siteConfig.js";
+import {
+  getSiteSetting,
+  SINGLETON_ID,
+  LOGO_HAUTEUR_MIN,
+  LOGO_HAUTEUR_MAX,
+} from "../lib/siteConfig.js";
 import { storeUpload, deleteUploadFile, UploadError, MAX_UPLOAD_BYTES } from "../lib/uploads.js";
 import { SUPPORTED_IBAN_COUNTRIES } from "../lib/iban.js";
 import { encryptSecret, decryptSecret } from "../lib/crypto.js";
@@ -129,6 +134,30 @@ const settingsSchema = z.object({
   /// « logo_seul » ou « logo_et_nom ». En « logo_seul », le nom de la banque
   /// reste dans l'arbre d'accessibilité (aria-label / .visually-hidden).
   logoDisplayMode: z.enum(["logo_seul", "logo_et_nom"]).optional(),
+
+  /**
+   * Hauteur d'affichage du logo À L'ÉCRAN, en pixels.
+   *
+   * REFUSÉ hors bornes plutôt que rogné en silence : un administrateur qui
+   * demande 200 px doit lire pourquoi il ne les aura pas, sinon il enregistrera
+   * trois fois de suite en croyant à une panne. Les bornes viennent de
+   * lib/siteConfig.ts — elles sont aussi appliquées à la LECTURE, pour le cas
+   * d'une ligne modifiée hors de cette route.
+   *
+   * Ce réglage ne concerne que l'écran : ni lib/mailer.ts (plafond 44 × 200 px,
+   * qui n'agrandit jamais un logo) ni lib/pdf.ts (cadre 120 × 40 pt) ne le
+   * lisent. Voir la note du schéma Prisma pour le détail de ce choix.
+   */
+  logoHeightPx: z
+    .number()
+    .int("La hauteur du logo doit être un nombre entier de pixels.")
+    .min(LOGO_HAUTEUR_MIN, `La hauteur du logo ne peut pas descendre sous ${LOGO_HAUTEUR_MIN} px.`)
+    .max(
+      LOGO_HAUTEUR_MAX,
+      `La hauteur du logo ne peut pas dépasser ${LOGO_HAUTEUR_MAX} px : au-delà, ` +
+        `la barre de tête déborde sur téléphone et la marque quitte la ligne du bouton de menu.`
+    )
+    .optional(),
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════

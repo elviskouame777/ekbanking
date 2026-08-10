@@ -51,6 +51,39 @@
   body { display: flex; flex-direction: column; height: 100dvh; }
   /* Sans cela, la barre du haut se laisse écraser par le flex sur écran court. */
   body > .topbar { flex: none; }
+
+  /* ── LE PIED DE PAGE NE PARTAGE PAS LA HAUTEUR FERME ──────────────────────
+     MESURÉ, session réelle, conversation de 150 messages. Le pied de l'espace
+     client (shared/pied-client.js) est posé en enfant direct de <body>. Sur
+     toutes les autres pages ce <body> porte un min-height : le pied s'y ajoute
+     sans rien prendre à personne. ICI il porte une hauteur FERME (100dvh,
+     ci-dessus) : tout enfant de la colonne prend sa part de cette hauteur, et
+     le pied en fait 1008 px sur téléphone. Le conteneur tombait donc à son
+     contenu minimal, le fil à son plancher de secours de 132 px — le cas
+     dégradé devenu le cas nominal — et la page redevenait défilante :
+       375 × 812  → fil 132 px (au lieu de 228,5), document 1723 px ;
+       1280 × 800 → fil 132 px (au lieu de 280), document 1045 px.
+     Une seule bulle restait lisible là où il en tenait deux.
+
+     LA CORRECTION : le pied SORT du partage. `position: absolute; top: 100%`
+     sur un <body> rendu positionné le place exactement sous la ligne de
+     flottaison — la colonne ferme retrouve topbar + conteneur, le moteur lui
+     refait sa soustraction, et le pied se rejoint en défilant de sa seule
+     hauteur. Rien n'est masqué : la zone de rédaction reste à y = 557-779 sur
+     téléphone (au-dessus des 812 px), le pied commence à y = 812 pile.
+
+     `data-coquille="hauteur-ferme"` sur <body> n'est pas décoratif : theme.css
+     §19 s'en sert pour ne PAS écraser le `flex: 1 1 auto` ci-dessous, dont sa
+     règle (spécificité 0-2-2 contre 0-1-1) prenait le pas. C'est le marqueur
+     de « cette page a une hauteur ferme » — à reporter sur toute page future
+     bâtie en coquille d'application. */
+  body { position: relative; }
+  body > footer.pied-client {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+  }
   body > .container {
     flex: 1 1 auto;
     min-height: 0;
@@ -267,7 +300,7 @@
   }
 </style>
 </head>
-<body>
+<body data-coquille="hauteur-ferme">
   <div class="topbar">
     <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
     <div class="nav" id="nav"></div>
@@ -401,6 +434,11 @@
 <!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
      module s execute apres renderNav(), donc sur une barre deja construite. -->
 <script src="/shared/mobile-nav.js" defer></script>
+<!-- Pied de page commun a l espace client (logo, coordonnees, mention
+     legale ecrite en dur). `defer` : le module s execute sur un document
+     entierement analyse, donc avant aide.js et avant le premier balayage
+     de site-config.js. Voir shared/pied-client.js. -->
+<script src="/shared/pied-client.js" defer></script>
   <script>
   /* ======================================================================
      MESSAGERIE — ESPACE CLIENT

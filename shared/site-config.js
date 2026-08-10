@@ -75,6 +75,14 @@
      le nom complet configuré.
    · favicon : si brand.faviconUrl est renseigné, le <link rel="icon"> est mis
      à jour (créé s'il n'existe pas).
+   · TAILLE DU LOGO : brand.logoHeightPx est posé sur la variable CSS
+     `--ek-logo-h` de <html>. C'est shared/theme.css qui décide ensuite QUI la
+     consomme — la barre de tête (.brand img) et le pied du site public
+     (.foot-brand img). Aucun sélecteur n'est écrit ici : une seule valeur
+     traverse, la mise en page reste entièrement dans la feuille de style.
+     Le champ absent (serveur antérieur à ce réglage, ou API injoignable)
+     ne pose RIEN : la valeur par défaut de theme.css — 28 px, la hauteur
+     historique — reste en place.
 
    --------------------------------------------------------------------------
    API PUBLIQUE — window.EKSite
@@ -119,6 +127,16 @@
   var ENDPOINT = "/api/site-config";
   var TIMEOUT_MS = 8000;      // au-delà, on abandonne et on garde le HTML en dur
   var PLACEHOLDER = "EKBANKING"; // jeton remplacé dans le <title>
+
+  /* Bornes de la hauteur du logo. Le serveur les applique déjà deux fois
+     (validation à l'écriture, bornage à la lecture — backend/src/lib/
+     siteConfig.ts) ; on les réapplique ici parce que cette couche s'exécute
+     aussi devant une réponse qu'on n'a pas fabriquée : serveur d'une autre
+     version, mandataire qui réécrit du JSON, réponse tronquée. La barre de
+     tête des trois frontends est trop facile à casser pour dépendre d'un seul
+     verrou, et une valeur folle n'a ici aucun coût à repousser. */
+  var LOGO_H_MIN = 16;
+  var LOGO_H_MAX = 56;
 
   var callbacks = [];
   var applied = false;        // la première application a-t-elle eu lieu ?
@@ -175,6 +193,18 @@
     if (!section || typeof section !== "object") return null;
     var value = section[key];
     return typeof value === "string" ? value : null;
+  }
+
+  /* Même lecture, pour une valeur NUMÉRIQUE. Renvoie null — et pas 0 — dès que
+     la valeur manque ou n'est pas un nombre fini : l'appelant doit pouvoir
+     distinguer « rien de configuré » de « configuré à zéro ». */
+  function pickNumber(cfg, group, key) {
+    var section = cfg && cfg[group];
+    if (!section || typeof section !== "object") return null;
+    var value = section[key];
+    if (typeof value === "string" && value.trim() !== "") value = Number(value);
+    if (typeof value !== "number" || !isFinite(value)) return null;
+    return value;
   }
 
   /* ----------------------------------------------------------------------
@@ -425,6 +455,43 @@
     }
   }
 
+  /**
+   * Pose brand.logoHeightPx sur la variable CSS `--ek-logo-h` de <html>.
+   *
+   * TROIS CHOSES À NE PAS PERDRE :
+   *
+   * 1. LE REPLI EST L'ABSENCE D'ACTION. Champ manquant, nul, non numérique
+   *    (serveur antérieur au réglage, API injoignable, JSON abîmé) : on ne
+   *    touche à rien et la valeur écrite dans theme.css — 28 px, la hauteur
+   *    historique — continue de s'appliquer. On ne pose JAMAIS « 0 » ni une
+   *    chaîne vide : le logo disparaîtrait de la barre sans la moindre erreur.
+   *
+   * 2. AUCUN SÉLECTEUR ICI. On ne mesure pas, on ne dimensionne pas d'élément :
+   *    on publie une valeur, theme.css décide seul de ce qu'elle atteint (la
+   *    barre de tête et le pied du site public) et de ce qu'elle n'atteint pas
+   *    (le visuel des cartes, qui a son propre fichier et ses propres paliers).
+   *
+   * 3. APPELÉE SANS ATTENDRE LE DOM. <html> existe dès l'analyse du document et
+   *    ce script est chargé en `defer` : poser la variable à l'arrivée de la
+   *    configuration, plutôt qu'au DOMContentLoaded, évite au logo d'être
+   *    dessiné à 28 px puis de sauter à sa taille réglée.
+   */
+  function applyLogoHeight(cfg) {
+    try {
+      var brut = pickNumber(cfg, "brand", "logoHeightPx");
+      if (brut === null) return;
+      var n = Math.round(brut);
+      if (n < LOGO_H_MIN) n = LOGO_H_MIN;
+      if (n > LOGO_H_MAX) n = LOGO_H_MAX;
+      var racine = document.documentElement;
+      if (racine && racine.style && typeof racine.style.setProperty === "function") {
+        racine.style.setProperty("--ek-logo-h", n + "px");
+      }
+    } catch (err) {
+      /* Une taille de logo ne vaut pas une page cassée. */
+    }
+  }
+
   function applyDocument(cfg) {
     try {
       var full = brandFull(cfg);
@@ -554,6 +621,11 @@
   EKSite.ready = fetchConfig().then(function (cfg) {
     if (cfg) {
       EKSite.config = cfg;
+      /* AVANT le DOMContentLoaded, volontairement : <html> est déjà là et une
+         variable CSS n'a besoin d'aucun élément. Attendre le DOM ferait
+         dessiner le logo à sa taille par défaut puis sauter à sa taille réglée
+         — exactement le saut de mise en page que l'on évite ailleurs. */
+      applyLogoHeight(cfg);
     } else {
       EKSite.failed = true;
     }

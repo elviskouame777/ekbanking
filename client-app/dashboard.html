@@ -229,6 +229,39 @@
 
   /* Sous-titre du relevé : rappelle de quel compte viennent les opérations. */
   .ledger-caption { margin: calc(-1 * var(--ek-sp-3)) 0 var(--ek-sp-4); }
+
+  /* ── Pied du relevé : compteur, « plus anciennes », renvoi vers le PDF ──
+     Posé sous la carte, jamais dedans : #ledger défile horizontalement sur
+     téléphone et ces trois éléments doivent rester en place. */
+  .ledger-foot {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ek-sp-2);
+    margin-top: var(--ek-sp-3);
+  }
+  .ledger-count,
+  .ledger-archive {
+    margin: 0;
+    color: var(--ek-gray);
+    font-size: var(--ek-fs-sm);
+  }
+  .ledger-actions { display: flex; }
+  /* Pleine largeur sur téléphone : c'est la cible tactile la plus utilisée de
+     l'écran, elle ne doit pas se réduire à un timbre-poste. */
+  #ledger-plus { padding: 10px 20px; }
+  @media (max-width: 560px) {
+    .ledger-actions { display: block; }
+    #ledger-plus { width: 100%; }
+  }
+  /* Renvoi vers le relevé PDF : une vraie ancre vers le sélecteur de période
+     du compte affiché. Le navigateur y va et lui donne le focus tout seul. */
+  .ledger-archive a {
+    color: var(--ek-green);
+    font-weight: 600;
+    /* Cible tactile : la ligne fait déjà 44 px de haut avec ce remplissage,
+       sans casser le fil du texte (l'ancre reste en ligne). */
+    padding: 2px 0;
+  }
 </style>
 </head>
 <body>
@@ -252,8 +285,34 @@
     <div class="section-title">
       <h2>Dernières opérations</h2>
     </div>
-    <p class="hint ledger-caption" id="ledger-caption" hidden></p>
+    <!-- data-aide="non" : cette ligne dit DE QUEL COMPTE et DANS QUELLE DEVISE
+         sont les montants du tableau. C'est une donnée, pas un commentaire —
+         la replier derrière un « ? » la masquerait, exactement comme la ligne
+         d'état du fil de messagerie (client-app/messages.html). Elle l'était
+         d'ailleurs par intermittence : shared/aide.js ne l'épargnait que
+         lorsqu'elle était encore vide au moment de sa passe, c'est-à-dire
+         seulement quand l'API répondait plus lentement que le chargement. -->
+    <p class="hint ledger-caption" id="ledger-caption" data-aide="non" hidden></p>
     <div id="ledger" class="card" tabindex="0" role="region" aria-label="Dernières opérations"></div>
+
+    <!-- PIED DU RELEVÉ. Il est HORS de #ledger : cette carte défile
+         horizontalement sous 560 px (le tableau y est plus large que l'écran),
+         et le compteur comme le bouton doivent rester là où on les cherche.
+
+         Le compteur porte role="status" : c'est une réponse à une action, elle
+         ne se replie donc jamais derrière le « ? » de shared/aide.js, et le
+         nouveau total est annoncé aux lecteurs d'écran après chaque ajout.
+         Même raison pour les deux textes : ni « hint » ni « note » dans leurs
+         classes — une indication qui dit OÙ retrouver une opération n'est pas
+         un commentaire qu'on peut masquer. -->
+    <div class="ledger-foot" id="ledger-foot" hidden>
+      <p class="ledger-count" id="ledger-count" role="status" aria-live="polite"></p>
+      <div class="ledger-actions">
+        <button type="button" class="btn secondary" id="ledger-plus" hidden>Opérations plus anciennes</button>
+      </div>
+      <p class="msg" id="ledger-msg" role="status" aria-live="polite" style="display:none"></p>
+      <p class="ledger-archive" id="ledger-archive"></p>
+    </div>
   </div>
 
   <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
@@ -885,9 +944,74 @@
       return bloc;
     }
 
+    // ===============================================================
+    // LE RELEVÉ — UNE FENÊTRE COURTE, ET DE QUOI REMONTER
     // ---------------------------------------------------------------
-    // Rendu du relevé
-    // ---------------------------------------------------------------
+    // L'écran servait cent lignes d'un coup, et s'arrêtait là. Deux défauts :
+    // trop long à lire, et surtout MUET sur ce qu'il ne montrait pas — au-delà
+    // de la centième opération, plus rien n'était atteignable depuis cette page.
+    //
+    // Trois chemins remplacent le mur, du plus court au plus complet :
+    //   1. les 20 dernières opérations, tout de suite ;
+    //   2. « Voir les N opérations plus anciennes », par pages de 50, sans
+    //      plafond — on remonte jusqu'à la première écriture du compte ;
+    //   3. le relevé PDF, qui couvre l'historique entier sur la période
+    //      demandée. Il existait déjà sous chaque compte : ce qui manquait,
+    //      c'était de le DIRE à l'endroit où l'on cherche une opération.
+    //
+    // Le compteur « X sur Y » est le pivot des trois : sans lui, une liste
+    // coupée ressemble à un compte sans passé.
+    //
+    // RIEN ICI N'ÉCRIT : cet écran lit un relevé, il ne le fabrique pas.
+    // ===============================================================
+
+    /* Ce que la fenêtre affichée tient déjà, et par où reprendre.
+       `curseur` est l'identifiant de la ligne la PLUS ANCIENNE rendue : le
+       serveur sert ce qui la précède. Un rang (« la 20ᵉ ») ne conviendrait
+       pas — il se décale dès qu'une écriture est passée entre deux clics. */
+    const ledgerEtat = {
+      compte: null,
+      corps: null,
+      curseur: null,
+      affiches: 0,
+      total: 0,
+      page: 50,
+      encours: false,
+    };
+
+    /* Lecture TOLÉRANTE de la réponse : un serveur antérieur à ce chantier
+       renvoie un tableau nu. Dans ce cas la page affiche ce qu'elle reçoit et
+       n'offre pas de bouton — jamais un écran vide, jamais un bouton mort. */
+    function lireChargeLedger(charge) {
+      if (Array.isArray(charge)) {
+        return { entries: charge, plusAnciens: false, total: charge.length, pageAnterieure: 50 };
+      }
+      const c = charge || {};
+      const entries = Array.isArray(c.entries) ? c.entries : [];
+      return {
+        entries,
+        plusAnciens: c.plusAnciens === true,
+        total: Number.isFinite(c.total) ? c.total : entries.length,
+        pageAnterieure: Number.isFinite(c.pageAnterieure) && c.pageAnterieure > 0 ? c.pageAnterieure : 50,
+      };
+    }
+
+    /* Une ligne. Extraite du tableau exprès : « plus anciennes » AJOUTE ses
+       lignes au tableau déjà posé au lieu de le reconstruire — le titulaire
+       garde sa place de lecture et le défilement horizontal de la carte. */
+    function ligneLedger(e, account) {
+      const tr = el("tr");
+      const credit = e.type === "CREDIT";
+      tr.appendChild(el("td", null, formatDate(e.createdAt)));
+      tr.appendChild(el("td", null, credit ? "Crédit" : "Débit"));
+      // Le montant du relevé est libellé dans la devise DU COMPTE consulté.
+      tr.appendChild(el("td", credit ? "ledger-credit" : "ledger-debit",
+        `${credit ? "+" : "-"}${money(e.amount, account.currency)}`));
+      tr.appendChild(el("td", "num", money(e.balanceAfter, account.currency)));
+      tr.appendChild(el("td", "ledger-note", e.note || ""));
+      return tr;
+    }
+
     function renderLedger(entries, account) {
       const table = el("table");
       const thead = el("thead");
@@ -897,21 +1021,79 @@
       table.appendChild(thead);
 
       const tbody = el("tbody");
-      entries.forEach((e) => {
-        const tr = el("tr");
-        const credit = e.type === "CREDIT";
-        tr.appendChild(el("td", null, formatDate(e.createdAt)));
-        tr.appendChild(el("td", null, credit ? "Crédit" : "Débit"));
-        // Le montant du relevé est libellé dans la devise DU COMPTE consulté.
-        const amount = el("td", credit ? "ledger-credit" : "ledger-debit",
-          `${credit ? "+" : "-"}${money(e.amount, account.currency)}`);
-        tr.appendChild(amount);
-        tr.appendChild(el("td", "num", money(e.balanceAfter, account.currency)));
-        tr.appendChild(el("td", "ledger-note", e.note || ""));
-        tbody.appendChild(tr);
-      });
+      entries.forEach((e) => tbody.appendChild(ligneLedger(e, account)));
       table.appendChild(tbody);
       return table;
+    }
+
+    /* Renvoi vers le relevé PDF. Une VRAIE ancre vers le sélecteur de période
+       du compte affiché (« Mes documents », posé plus haut par
+       renderDocuments) : le navigateur y défile et lui donne le focus sans
+       une ligne de script. Si ce panneau manquait, on écrit la phrase sans
+       lien plutôt qu'un lien qui ne mène nulle part. */
+    function poserRenvoiReleve(account) {
+      const cible = document.getElementById("ledger-archive");
+      if (!cible) return;
+      const ancreId = `doc-periode-${account.id}`;
+      cible.replaceChildren();
+      cible.appendChild(document.createTextNode(
+        "Votre historique complet, depuis l'ouverture du compte, s'édite en relevé de compte PDF"));
+
+      if (document.getElementById(ancreId)) {
+        cible.appendChild(document.createTextNode(" : "));
+        const lien = document.createElement("a");
+        lien.href = `#${ancreId}`;
+        lien.textContent = "choisir une période et éditer le relevé";
+        lien.addEventListener("click", () => {
+          /* Le défilement natif suffit ; ce complément le rend doux et
+             recentre la cible sur un petit écran, où l'ancre atterrirait
+             sinon collée en haut, sous la barre de tête. */
+          const champ = document.getElementById(ancreId);
+          if (champ && champ.scrollIntoView) {
+            champ.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        });
+        cible.appendChild(lien);
+        cible.appendChild(document.createTextNode(
+          " (3 mois, 12 mois ou dates personnalisées, sans limite d'ancienneté)."));
+      } else {
+        cible.appendChild(document.createTextNode(
+          ", dans « Mes documents », sous le compte concerné."));
+      }
+    }
+
+    /* Compteur et bouton, réécrits après CHAQUE page. Le compteur porte
+       role="status" : il annonce le nouveau total sans déplacer le focus, qui
+       reste sur le bouton pour enchaîner les pages au clavier. */
+    function majPiedLedger(plusAnciens) {
+      const compteur = document.getElementById("ledger-count");
+      const bouton = document.getElementById("ledger-plus");
+      const n = ledgerEtat.affiches;
+      const total = Math.max(ledgerEtat.total, n);
+
+      /* « Toutes affichées » n'est écrit QUE si le compte affiché tombe sur le
+         total. Le cas contraire existe : si une écriture est passée pendant que
+         le titulaire remontait son historique, le serveur n'a plus rien de plus
+         ANCIEN à servir alors qu'il manque une ligne PLUS RÉCENTE en haut. Le
+         compteur dit alors « 220 sur 270 » — un rechargement la fera venir —
+         plutôt que d'affirmer un « tout est là » démenti par ses propres
+         chiffres. */
+      if (compteur) {
+        compteur.textContent = plusAnciens || n < total
+          ? `${n} opération${n > 1 ? "s" : ""} affichée${n > 1 ? "s" : ""} sur ${total}, de la plus récente à la plus ancienne.`
+          : `Toutes les opérations de ce compte sont affichées (${total}).`;
+      }
+
+      if (!bouton) return;
+      /* Pas de curseur (serveur antérieur, ou ligne sans identifiant) : le
+         bouton ne peut rien demander, on ne le montre pas. */
+      bouton.hidden = !plusAnciens || !ledgerEtat.curseur;
+      if (!bouton.hidden) {
+        const reste = total > n ? Math.min(ledgerEtat.page, total - n) : 0;
+        bouton.textContent = reste > 0
+          ? `Voir les ${reste} opérations plus anciennes`
+          : "Voir les opérations plus anciennes";
+      }
     }
 
     // ---------------------------------------------------------------
@@ -972,23 +1154,104 @@
       captionEl.textContent = `Compte ${account.accountNumber} · montants en ${account.currency}`;
       captionEl.hidden = false;
 
-      let entries;
+      let charge;
       try {
-        entries = await api(`/api/client/accounts/${encodeURIComponent(account.id)}/ledger`);
+        charge = await api(`/api/client/accounts/${encodeURIComponent(account.id)}/ledger`);
       } catch (err) {
         ledgerEl.replaceChildren(el("div", "msg error", err && err.message ? err.message : "Opérations indisponibles."));
         return;
       }
 
-      ledgerEl.replaceChildren(
-        entries.length
-          ? renderLedger(entries, account)
-          : el("div", "empty", "Aucune opération pour le moment.")
-      );
+      const lot = lireChargeLedger(charge);
+      if (!lot.entries.length) {
+        /* Aucune écriture : pas de compteur, pas de bouton, et pas de renvoi
+           vers un relevé qui sortirait blanc. Le pied reste caché. */
+        ledgerEl.replaceChildren(el("div", "empty", "Aucune opération pour le moment."));
+        return;
+      }
+
+      const table = renderLedger(lot.entries, account);
+      ledgerEl.replaceChildren(table);
+
+      const derniere = lot.entries[lot.entries.length - 1];
+      ledgerEtat.compte = account;
+      ledgerEtat.corps = table.tBodies[0];
+      ledgerEtat.curseur = derniere && derniere.id ? derniere.id : null;
+      ledgerEtat.affiches = lot.entries.length;
+      ledgerEtat.total = lot.total;
+      ledgerEtat.page = lot.pageAnterieure;
+
+      poserRenvoiReleve(account);
+      majPiedLedger(lot.plusAnciens);
+      const pied = document.getElementById("ledger-foot");
+      if (pied) pied.hidden = false;
     }
+
+    /* ------------------------------------------------------------------
+       OPÉRATIONS PLUS ANCIENNES
+       Le serveur sert ce qui PRÉCÈDE la dernière ligne affichée. Les lignes
+       reçues s'ajoutent au bas du tableau : rien n'est redessiné, la place de
+       lecture ne bouge pas. `encours` tient le verrou — deux clics rapides
+       demanderaient deux fois la même page et l'écriraient deux fois.
+       ------------------------------------------------------------------ */
+    (function brancherPlusAnciennes() {
+      const bouton = document.getElementById("ledger-plus");
+      const msg = document.getElementById("ledger-msg");
+      if (!bouton) return;
+
+      bouton.addEventListener("click", async () => {
+        if (ledgerEtat.encours || !ledgerEtat.curseur || !ledgerEtat.corps) return;
+        ledgerEtat.encours = true;
+        const libelle = bouton.textContent;
+        bouton.disabled = true;
+        bouton.textContent = "Chargement…";
+        if (msg) showMsg(msg, "", "info");
+
+        try {
+          const charge = await api(
+            `/api/client/accounts/${encodeURIComponent(ledgerEtat.compte.id)}/ledger` +
+            `?avant=${encodeURIComponent(ledgerEtat.curseur)}`
+          );
+          const lot = lireChargeLedger(charge);
+
+          lot.entries.forEach((e) => {
+            ledgerEtat.corps.appendChild(ligneLedger(e, ledgerEtat.compte));
+          });
+          if (lot.entries.length) {
+            const derniere = lot.entries[lot.entries.length - 1];
+            ledgerEtat.curseur = derniere && derniere.id ? derniere.id : null;
+            ledgerEtat.affiches += lot.entries.length;
+          }
+          ledgerEtat.total = lot.total;
+          majPiedLedger(lot.plusAnciens && lot.entries.length > 0);
+          if (!lot.entries.length && msg) {
+            showMsg(msg, "Vous êtes au début de l'historique de ce compte.", "info");
+          }
+        } catch (err) {
+          bouton.textContent = libelle;
+          if (msg) {
+            showMsg(msg, (err && err.message ? err.message : "Chargement impossible.") + " Réessayez.", "error");
+          }
+        } finally {
+          bouton.disabled = false;
+          ledgerEtat.encours = false;
+        }
+      });
+    })();
 
     load();
   </script>
+  <!-- Pied de page commun a l espace client (logo, coordonnees, mention
+       legale ecrite en dur). `defer` : le module s execute sur un document
+       entierement analyse, donc avant aide.js et avant le premier balayage
+       de site-config.js. Voir shared/pied-client.js.
+       CETTE PAGE EN A LE PLUS BESOIN : c est le seul ecran ou le titulaire
+       lit ses soldes, son IBAN, sa carte et ses operations, donc le seul ou
+       la mention « sans licence bancaire, sans connexion aux reseaux
+       bancaires reels » doit etre sous les yeux. La carte du tableau de bord
+       a ete remesuree apres la pose : 320 x 201,8 a 1280x800 et 311 x 196,1
+       a 375x812, rapport 1,586 dans les deux cas, aucun enfant debordant. -->
+  <script src="/shared/pied-client.js" defer></script>
   <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
        DERNIER et en defer : les scripts de la page ont deja pose leurs
        ecouteurs, et les reponses aux actions (.msg role="status") sont

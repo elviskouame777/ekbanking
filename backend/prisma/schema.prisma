@@ -1106,6 +1106,34 @@ model SiteSetting {
   /// revient de lui-même — sinon la marque disparaîtrait entièrement.
   logoDisplayMode String @default("logo_et_nom")
 
+  /// HAUTEUR D'AFFICHAGE DU LOGO, EN PIXELS — À L'ÉCRAN SEULEMENT.
+  ///
+  /// PORTÉE, ET POURQUOI ELLE S'ARRÊTE LÀ. Ce réglage pilote la barre de tête
+  /// des trois frontends et le pied du site public (variable CSS `--ek-logo-h`,
+  /// shared/theme.css). Il NE TOUCHE PAS :
+  ///   · les e-mails — lib/mailer.ts plafonne à 44 × 200 px et n'AGRANDIT
+  ///     jamais (« un logo agrandi est flou »), après avoir lu les dimensions
+  ///     RÉELLES du fichier pour écrire width/height et empêcher la mise en page
+  ///     de sauter au chargement. C'est un choix de délivrabilité, pas
+  ///     d'esthétique : dans une boîte de réception l'image est de toute façon
+  ///     bloquée par défaut ;
+  ///   · les documents PDF — lib/pdf.ts pose `fit: [120, 40]` en points sur une
+  ///     largeur de page fixe, et le nom qui suit rétrécit déjà de 20 à 12 pt
+  ///     pour ne pas heurter l'intitulé. Un logo plus grand reprendrait la place
+  ///     que ce code vient de négocier ;
+  ///   · le visuel des cartes bancaires — c'est un AUTRE fichier (cardLogoUrl)
+  ///     avec ses propres paliers dans shared/carte.css.
+  ///
+  /// BORNES 16 → 56 px, MESURÉES (téléphone 375 × 812, logo 282 × 100) :
+  /// 28 px (défaut) = barre de 81 px ; 56 px = 109 px ; 64 px = 117 px ;
+  /// 72 px = la marque quitte la ligne du bouton à trois traits et la barre
+  /// passe à 181 px, soit 22 % de la hauteur d'écran. Le maximum est posé à
+  /// 56 px — le double du défaut, et une marge nette avant ce point de rupture.
+  ///
+  /// DEFAULT 28 = la valeur écrite en dur jusqu'ici dans theme.css : une base
+  /// antérieure à cette colonne se comporte exactement comme avant.
+  logoHeightPx Int @default(28)
+
   /// BIC / SWIFT de l'établissement, imprimé sur l'attestation d'IBAN.
   /// NULLABLE et sans défaut : tant qu'aucun code n'est saisi, l'attestation
   /// sort SANS ligne BIC. Un BIC inventé ferait rejeter le virement par la

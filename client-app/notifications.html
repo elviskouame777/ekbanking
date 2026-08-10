@@ -138,6 +138,11 @@
 <!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
      module s execute apres renderNav(), donc sur une barre deja construite. -->
 <script src="/shared/mobile-nav.js" defer></script>
+<!-- Pied de page commun a l espace client (logo, coordonnees, mention
+     legale ecrite en dur). `defer` : le module s execute sur un document
+     entierement analyse, donc avant aide.js et avant le premier balayage
+     de site-config.js. Voir shared/pied-client.js. -->
+<script src="/shared/pied-client.js" defer></script>
   <script>
     requireAuth();
     renderNav("notifications.html");
