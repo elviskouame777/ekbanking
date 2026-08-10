@@ -44,6 +44,7 @@ import {
   readPrivateDocument,
   deletePrivateDocument,
   nomDeTelechargement,
+  normaliserNomDepose,
   PrivateFileError,
   MAX_DOCUMENT_BYTES,
 } from "../lib/privateFiles.js";
@@ -942,8 +943,13 @@ async function clientTransferRoutes(app: FastifyInstance) {
       where: { id },
       data: {
         documentPath: stored.storedName,
-        // Nom du client : conservé pour l'AFFICHER, jamais pour nommer un fichier.
-        documentOriginalName: file.filename?.slice(0, 200) ?? "justificatif",
+        /* Nom du client : conservé pour l'AFFICHER, jamais pour nommer un fichier.
+           ⚠️ NORMALISÉ AVANT D'ÊTRE ÉCRIT (normaliserNomDepose, lib/privateFiles) :
+           il s'affiche dans le back-office là où le conseiller décide d'ouvrir,
+           et un caractère bidirectionnel y retournait le nom lu. Même filtre que
+           la messagerie et que la pièce du dossier. */
+        documentOriginalName:
+          normaliserNomDepose(file.filename).slice(0, 200) || "justificatif",
         documentMimeType: stored.mimeType,
         documentUploadedAt: new Date(),
         documentVerifiedAt: null,

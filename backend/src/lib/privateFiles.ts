@@ -130,6 +130,59 @@ export function nomDeTelechargement(libelle: string, mimeType: string | null | u
   return `${base}${ext}`;
 }
 
+/**
+ * NOM DÉPOSÉ PAR LE CLIENT, RENDU SÛR À AFFICHER — le seul filtre, pour les
+ * trois chemins de dépôt.
+ *
+ * ⚠️ CE N'EST PAS nomDeTelechargement(). Les deux fonctions répondent à deux
+ * questions différentes et NE SE REMPLACENT PAS :
+ *   · nomDeTelechargement() compose le nom du FICHIER ÉCRIT SUR LE DISQUE du
+ *     conseiller, à partir de l'extension que les octets prouvent. Le déposant
+ *     n'y contribue rien.
+ *   · celle-ci nettoie le nom que le déposant a CHOISI et que l'écran AFFICHE,
+ *     parce qu'il aide le conseiller à faire le lien avec ce que le client dit
+ *     avoir envoyé. On le garde ; on le rend seulement incapable de mentir.
+ *
+ * CE QU'ELLE EMPÊCHE. Les caractères de formatage bidirectionnel d'Unicode ne
+ * dessinent rien : ils réordonnent ce que l'œil lit. Dans un NOM DE FICHIER,
+ * « justificatif<U+202E>gnp.exe » s'affiche « justificatif.exe » retourné en
+ * « justificatifexe.png » — un nom rassurant à l'endroit précis où le
+ * conseiller décide d'OUVRIR. La vérification des signatures binaires empêche
+ * déjà l'exécutable d'ENTRER ; ce filtre-ci empêche le MENSONGE D'AFFICHAGE,
+ * qui est un problème distinct et qui survivrait à l'ajout d'un format.
+ *
+ * ⚠️ ELLE VIT ICI, ET PAS DANS UNE ROUTE. Elle est née dans routes/messages.ts
+ * et n'y couvrait donc qu'un tiers du risque : les pièces du dossier client
+ * (routes/clientDocuments.ts) et les justificatifs de virement
+ * (routes/transfers.ts) enregistraient le nom du déposant tel quel, et le
+ * back-office les affichait tels quels. Un seul contrôle pour un seul risque,
+ * au même endroit que la vérification des signatures : tout nouveau chemin de
+ * dépôt doit passer par ici.
+ */
+export function normaliserNomDepose(brut: string | null | undefined): string {
+  /* Certains navigateurs anciens envoient un CHEMIN complet
+     (« C:\Users\… \photo.png »). On ne garde que le dernier segment : un
+     séparateur affiché n'apprend rien et suggère une arborescence serveur. */
+  const dernierSegment = String(brut ?? "").replace(/\\/g, "/").split("/").pop() ?? "";
+  return (
+    dernierSegment
+      // Contrôles C0/C1 — SANS exception : un nom de fichier n'a ni saut de
+      // ligne ni tabulation, et l'un comme l'autre cassent une mise en page en
+      // ligne (ou tronquent un nom dans un journal).
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u001F\u007F-\u009F]/g, "")
+      // Bidirectionnel et largeur nulle — voir ci-dessus. Même classe que la
+      // normalisation du CORPS d'un message (routes/messages.ts), volontairement.
+      // eslint-disable-next-line no-misleading-character-class
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
+      // Empilement de diacritiques combinants : quatre marques couvrent tout
+      // alphabet réel, au-delà c'est de l'encre par-dessus la ligne voisine.
+      .replace(/([\u0300-\u036F]{4})[\u0300-\u036F]+/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+}
+
 /* ═════════════════════════════════════════════════════════════════════════
    2. CHIFFREMENT AU REPOS
 

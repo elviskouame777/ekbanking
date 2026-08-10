@@ -83,6 +83,11 @@
       '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/>',
     info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.6h.01"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.2 1.9"/>',
+    /* Trombone — bouton « joindre un fichier » de la messagerie. */
+    paperclip:
+      '<path d="M20 11.5 12.4 19a4.6 4.6 0 0 1-6.5-6.5l7.9-7.9a3.1 3.1 0 0 1 4.4 4.4l-7.9 7.9a1.6 1.6 0 0 1-2.2-2.2l7.2-7.2"/>',
+    /* Double coche « lu » des bulles envoyées (une seule pour « remis »). */
+    "check-double": '<path d="m2.5 12.5 4 4L14 9"/><path d="m11 16.5 1 1L21.5 8"/>',
   };
 
   var TAILLE_PAR_DEFAUT = "1.05em";

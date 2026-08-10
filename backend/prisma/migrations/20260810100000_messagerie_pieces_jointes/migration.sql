@@ -1,0 +1,97 @@
+-- ===========================================================================
+-- MESSAGERIE : PIECES JOINTES
+--
+-- Le titulaire et son conseiller peuvent joindre UN fichier a un message.
+-- CINQ COLONNES, toutes NULLABLES ET SANS DEFAUT, sur la table "Message" : de
+-- purs ALTER TABLE ... ADD COLUMN, pas de reecriture de table, pas de verrou
+-- au-dela des metadonnees, aucune ligne existante invalidee. Tous les messages
+-- deja echanges restent exactement ce qu'ils sont : des messages sans piece.
+--
+-- AUCUNE COLONNE N'EST AJOUTEE A "Conversation" : le compteur de non-lus,
+-- l'apercu de la corbeille et le rang de masquage ne changent pas de nature
+-- parce qu'un fichier voyage. Le grand livre (LedgerEntry) et les montants ne
+-- sont touches par rien ici.
+--
+-- ---------------------------------------------------------------------------
+-- POURQUOI SUR LA LIGNE "Message" ET NON DANS UNE TABLE FILLE
+--
+-- Le frein anti-inondation de la messagerie compte des LIGNES de "Message"
+-- (20 envois par tranche de 5 minutes), DANS la transaction qui incremente
+-- Conversation."lastSeq" et sous le verrou de ligne que cet UPDATE prend.
+-- C'est ce qui rend le plafond exact : 120 envois simultanes plafonnent a 20.
+--
+-- Une piece jointe logee dans une SECONDE ligne de "Message" aurait double ce
+-- plafond sans qu'une seule ligne de code ne change. Une table fille
+-- "MessageAttachment" aurait ete correcte de ce point de vue, mais elle aurait
+-- introduit un SECOND identifiant a garder (donc une seconde surface d'IDOR a
+-- proteger) la ou l'identifiant du message suffit. Cinq colonnes nullables :
+-- une piece jointe EST un message, elle ne s'ajoute pas a lui.
+--
+-- ---------------------------------------------------------------------------
+-- LE FICHIER N'EST PAS DANS CETTE TABLE
+--
+-- Il est ecrit par lib/privateFiles.ts, exactement comme une piece du dossier
+-- client :
+--   . le type est DEDUIT DES OCTETS (%PDF, ffd8ff, 89504e470d0a1a0a) ; le type
+--     MIME declare par le client ne vaut rien — un executable, une page HTML a
+--     script et un fichier HTA passaient tous sous l'etiquette « image/png » ;
+--   . le contenu est CHIFFRE AU REPOS (cadre EKB1 + AES-256-GCM), avec une cle
+--     DISTINCTE de celle des cartes ;
+--   . il vit dans PRIVATE_DIR, qui n'est monte dans AUCUN fastifyStatic : rien
+--     n'atterrit dans uploads/, servi publiquement.
+-- Une piece jointe de messagerie est aussi sensible qu'une piece du dossier :
+-- c'est par la que passeront un RIB, une fiche de paie, un passeport. Lui
+-- ouvrir un second chemin, plus faible, aurait ete le pire choix du chantier.
+--
+-- ---------------------------------------------------------------------------
+-- "Message"."attachmentStoredName"
+--    Nom sur le disque : 32 hexadecimaux + extension REELLE. NE SORT JAMAIS
+--    D'UNE PROJECTION (meme regle que ClientDocument."storedName"). Repasse a
+--    NULL quand la banque efface le fichier — la ligne cesse alors de designer
+--    quoi que ce soit sur le disque.
+--
+-- "Message"."attachmentName"
+--    Nom AFFICHE. Compose par le SERVEUR : radical nettoye du nom depose +
+--    extension REELLE. Le deposant ne choisit donc ni le nom sur le disque, ni
+--    le nom telecharge, ni l'extension lue a l'ecran. Les caracteres de
+--    formatage BIDIRECTIONNEL d'Unicode en sont retires a l'ecriture, comme
+--    dans le corps du message : sans cela « photo<U+202E>gnp.exe » se lit
+--    « photo.exe » a l'endroit meme ou l'on decide de l'ouvrir. CONSERVE apres
+--    un effacement, pour que l'ecran puisse dire « piece jointe supprimee »
+--    plutot que de ne rien dire.
+--
+-- "Message"."attachmentMime"
+--    Type CANONIQUE prouve par les octets. Sert le Content-Type du
+--    telechargement et l'icone affichee.
+--
+-- "Message"."attachmentSize"
+--    Taille du contenu EN CLAIR, en octets (le fichier sur le disque porte 32
+--    octets de cadre en plus). Affichee, jamais recalculee.
+--
+-- "Message"."attachmentDeletedAt"
+--    LE SEUL CHEMIN D'EFFACEMENT DE CE MODELE. Aucune route ne supprime un
+--    message — c'est assume, une correspondance bancaire est une trace. Mais
+--    une piece jointe qui heriterait telle quelle de cette immuabilite serait
+--    le PREMIER fichier du systeme sans aucun chemin d'effacement : les pieces
+--    du dossier en ont un (DELETE /api/admin/client-documents/:id, motif ecrit
+--    obligatoire), une carte d'identite envoyee par la messagerie n'en aurait
+--    eu aucun. DELETE /api/admin/messages/:id/piece efface LE FICHIER, vide
+--    "attachmentStoredName", pose cette date, journalise l'acte et previent le
+--    titulaire — et LAISSE le message : corps, rang, horodatage, nom du
+--    fichier. NULL = la piece jointe est toujours disponible.
+--
+-- ---------------------------------------------------------------------------
+-- ET UNE CONVERSATION MASQUEE ? La piece jointe SUIT SON MESSAGE.
+-- "Message"."hiddenAt" la retire des deux ecrans et des deux routes de
+-- telechargement ; .../messages/restore la ramene ; le fichier reste sur le
+-- disque, chiffre. Detruire le fichier au masquage rendrait « Retablir »
+-- menteur, alors que c'est precisement ce qui rend le bouton « Vider »
+-- supportable. Rien n'est ajoute ici pour cela : "hiddenAt" existe deja et
+-- porte la regle a lui seul.
+-- ===========================================================================
+
+ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "attachmentStoredName" TEXT;
+ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "attachmentName" TEXT;
+ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "attachmentMime" TEXT;
+ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "attachmentSize" INTEGER;
+ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "attachmentDeletedAt" TIMESTAMP(3);

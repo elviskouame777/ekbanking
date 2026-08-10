@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
@@ -7,6 +7,20 @@ import { logAdminAction } from "../lib/audit.js";
 import { notify } from "../lib/notifications.js";
 import { notifierTelegram, nomClient } from "../lib/telegram.js";
 import { notifierParEmail, baseUrlPublique } from "../lib/mailer.js";
+/* ⚠️ LE MÊME CHEMIN QUE LES PIÈCES DU DOSSIER CLIENT, ET C'EST LE POINT LE PLUS
+   IMPORTANT DE CE FICHIER APRÈS LA RÈGLE D'INJECTION. Voir § PIÈCES JOINTES
+   dans l'en-tête ci-dessous. Aucune écriture de fichier de ce fichier ne
+   contourne lib/privateFiles.ts. */
+import {
+  storePrivateDocument,
+  readPrivateDocument,
+  deletePrivateDocument,
+  nomDeTelechargement,
+  normaliserNomDepose,
+  PrivateFileError,
+  MAX_DOCUMENT_BYTES,
+  type PieceStockee,
+} from "../lib/privateFiles.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -158,6 +172,85 @@ import { notifierParEmail, baseUrlPublique } from "../lib/mailer.js";
  * servi aux deux frontends (`masqueeJusqua`) : ils le comparent d'un tour à
  * l'autre et reconstruisent le fil quand il change. C'est le SEUL signal de
  * retrait de ce protocole.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * PIÈCES JOINTES — UN SEUL CHEMIN DE FICHIER DANS TOUT LE PRODUIT
+ *
+ * Un titulaire joint un RIB, une fiche de paie, la photo d'un chèque ; un
+ * conseiller renvoie une attestation. C'est aussi sensible qu'une pièce du
+ * dossier client, et cela emprunte donc EXACTEMENT le même chemin :
+ * lib/privateFiles.ts. Ouvrir un second chemin, plus faible, pour la même
+ * sensibilité aurait été le pire choix possible — d'autant que le premier a
+ * déjà été audité et corrigé.
+ *
+ * CE QUE CE CHEMIN GARANTIT, ET QU'AUCUNE LIGNE D'ICI NE CONTOURNE :
+ *  1. LE TYPE EST DÉDUIT DES OCTETS. Les signatures binaires (%PDF, ffd8ff,
+ *     89504e470d0a1a0a) sont le SEUL juge. Le `Content-Type` d'une partie
+ *     multipart est une chaîne que l'émetteur écrit à sa guise : un exécutable
+ *     Windows, une page HTML porteuse de script et un fichier HTA passaient
+ *     tous sous l'étiquette « image/png » avant ce contrôle.
+ *  2. LE CONTENU EST CHIFFRÉ AU REPOS (cadre EKB1 + AES-256-GCM), avec une clé
+ *     DISTINCTE de celle des cartes.
+ *  3. LE NOM VIENT DU SERVEUR. Ni le nom sur le disque (32 hexadécimaux), ni
+ *     le nom du `Content-Disposition` (composé par nomDeTelechargement à partir
+ *     du RANG du message et de l'extension RÉELLE), ni même le nom AFFICHÉ
+ *     (radical nettoyé + extension réelle) ne sont repris tels quels du client.
+ *  4. RIEN N'ATTERRIT DANS uploads/, servi publiquement.
+ *
+ * ── QUI PEUT RELIRE UNE PIÈCE JOINTE, ET JUSQU'À QUAND ────────────────────
+ *
+ * QUI. Deux routes, deux gardes, et pas une de plus :
+ *  · le TITULAIRE PROPRIÉTAIRE DU FIL. `GET /api/client/messages/:id/piece`
+ *    est la PREMIÈRE route cliente de ce fichier à accepter un identifiant :
+ *    télécharger exige de désigner quelque chose. La propriété « il n'y a pas
+ *    de surface d'IDOR du tout » cesse donc d'être vraie ici, et elle est
+ *    remplacée par une clause qui REMONTE JUSQU'AU PORTEUR DU JETON EN UNE
+ *    SEULE EXPRESSION — `conversation: { userId: request.auth!.sub }` —, jamais
+ *    par une vérification en deux temps qu'un remaniement pourrait dissocier.
+ *    L'identifiant employé est celui du MESSAGE, déjà servi dans chaque bulle :
+ *    aucun second identifiant n'est mis en circulation. La pièce d'un autre
+ *    titulaire est indiscernable d'une pièce inexistante : 404.
+ *  · TOUT ADMINISTRATEUR. C'est déjà le régime des pièces du dossier, et c'est
+ *    le métier du conseiller — il n'y a pas de conseiller attitré en base
+ *    (schema.prisma), n'importe qui au guichet doit pouvoir traiter le dossier.
+ *    La contrepartie est la TRACE : `DOWNLOAD_MESSAGE_ATTACHMENT` est journalisé
+ *    comme l'est déjà l'ouverture d'une carte d'identité. Sans elle, rien ne
+ *    distinguerait un examen légitime d'un employé qui feuillette.
+ *    ⚠️ La LECTURE DU FIL, elle, reste non journalisée (elle est sondée toutes
+ *    les 30 s et noierait AuditLog) : c'est l'OUVERTURE DU FICHIER qui est un
+ *    acte, pas l'affichage de la conversation.
+ *
+ * CONVERSATION MASQUÉE. La pièce jointe SUIT SON MESSAGE, sans exception :
+ * `hiddenAt` la retire des deux écrans ET des deux routes de téléchargement,
+ * `/restore` la ramène, le fichier reste sur le disque, chiffré. Trois raisons,
+ * toutes tirées du code au-dessus : le masquage est RÉVERSIBLE, le frein
+ * compte les lignes masquées, et l'export RGPD les rend au titulaire. Détruire
+ * le fichier au masquage rendrait « Rétablir » MENTEUR — or c'est exactement ce
+ * qui rend « Vider » supportable.
+ *
+ * JUSQU'À QUAND. Aucune durée de conservation n'est écrite ni appliquée dans ce
+ * produit (schema.prisma le dit). Ce n'était pas grave tant que chaque fichier
+ * avait un chemin d'effacement ; une pièce jointe héritant de l'immuabilité du
+ * message n'en aurait eu AUCUN — elle aurait été le premier fichier du système
+ * dans ce cas, alors qu'une pièce du dossier, elle, s'efface (motif écrit
+ * obligatoire, journal). D'où `DELETE /api/admin/messages/:id/piece` : elle
+ * efface LE FICHIER et vide `attachmentStoredName`, et elle LAISSE le message —
+ * corps, rang, horodatage, nom du fichier. La correspondance reste une trace ;
+ * seul l'objet sensible s'en va. Réponse à « jusqu'à quand » : jusqu'à ce que
+ * la banque l'efface, et il existe désormais un geste pour cela.
+ *
+ * ── LE FREIN ANTI-INONDATION N'EST PAS DÉRÉGLÉ, ET C'EST DÉLIBÉRÉ ─────────
+ * UNE pièce jointe = UNE ligne `Message`, jamais deux. Une seconde ligne (ou
+ * une table fille comptée par le même frein) aurait doublé le plafond sans
+ * qu'une ligne de code ne change : 120 envois simultanés en auraient laissé
+ * passer 40 au lieu de 20.
+ * Et l'ÉCRITURE SUR LE DISQUE SE FAIT AVANT LA TRANSACTION, jamais dedans :
+ * une transaction interactive Prisma tient une connexion, y loger une E/S de
+ * 5 Mo la retiendrait pendant tout l'écrit — sur la ligne même que tous les
+ * envois concurrents attendent. Conséquence à ne pas oublier : quand le frein
+ * lève, la transaction est annulée mais LE FICHIER EST DÉJÀ SUR LE DISQUE. Il
+ * est donc effacé dans le `catch` du 429. Sans cela, 120 envois simultanés
+ * laisseraient 100 fichiers chiffrés orphelins pour 20 messages acceptés.
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
@@ -217,6 +310,26 @@ const EXPEDITEUR_ADMIN = "ADMIN";
 const STATUT_OUVERTE = "OPEN";
 const STATUT_CLASSEE = "CLOSED";
 
+/* ─── PIÈCES JOINTES : ce qui est servi aux deux frontends ─────────────────
+   Le plafond et la liste des formats voyagent dans CHAQUE réponse de lecture,
+   comme `maxCaracteres`. Les écrans s'y alignent au lieu de tenir leur propre
+   copie, qui dériverait — c'est déjà la règle du plafond de caractères, et
+   c'est ce qui garantit qu'un format ajouté dans lib/privateFiles.ts n'oblige
+   pas à modifier deux pages HTML. Le SERVEUR reste seul juge : le contrôle
+   d'écran ne fait qu'éviter un aller-retour inutile. */
+const PIECES_JOINTES = {
+  maxOctets: MAX_DOCUMENT_BYTES,
+  /** Ce que le client peut proposer dans son sélecteur (`accept`). */
+  extensions: [".pdf", ".jpg", ".jpeg", ".png"],
+  /** Idem, côté type MIME — indicatif : les OCTETS tranchent au dépôt. */
+  types: ["application/pdf", "image/jpeg", "image/png"],
+  /** Phrase affichée sous le bouton de dépôt. */
+  libelle: "PDF, JPEG ou PNG, 5 Mo au plus",
+} as const;
+
+/** Longueur du nom de fichier AFFICHÉ (le nom téléchargé, lui, est composé). */
+const LONGUEUR_NOM_PIECE = 100;
+
 /* ─────────────────────────────────────────────────────────────
    NORMALISATION DU CORPS
 
@@ -269,11 +382,57 @@ function normaliserCorps(brut: string): string {
   );
 }
 
+/* ─────────────────────────────────────────────────────────────
+   NORMALISATION DU NOM D'UNE PIÈCE JOINTE
+
+   ⚠️ RÈGLE I, ÉTENDUE AUX NOMS DE FICHIERS. Le filtre lui-même a QUITTÉ ce
+   fichier : il vit maintenant dans lib/privateFiles.ts, sous le nom
+   normaliserNomDepose(), à côté de la vérification des signatures binaires.
+
+   POURQUOI IL A DÉMÉNAGÉ. Écrit ici, il ne couvrait qu'un tiers du risque :
+   les deux autres chemins de dépôt — pièce du dossier client
+   (routes/clientDocuments.ts) et justificatif de virement
+   (routes/transfers.ts) — enregistraient le nom du déposant tel quel, et le
+   back-office l'affichait tel quel, exactement à l'endroit où le conseiller
+   décide d'ouvrir. Un seul contrôle pour un seul risque, au même endroit que
+   les signatures : c'est le chemin, pas la route, qui doit porter la règle.
+   ───────────────────────────────────────────────────────────── */
+
+/**
+ * Nom AFFICHÉ d'une pièce jointe. Composé par le SERVEUR, pas par le déposant.
+ *
+ * L'extension du nom déposé est JETÉE et remplacée par l'extension RÉELLE,
+ * celle que les octets ont prouvée. Sans cela, un fichier annoncé « photo.png »
+ * dont le contenu est un PDF s'afficherait « photo.png » des deux côtés :
+ * l'écran contredirait le fichier qu'il sert. Le nom du TÉLÉCHARGEMENT est
+ * composé ailleurs (nomDeTelechargement, à partir du rang) et ne dépend pas
+ * de celui-ci : deux barrières indépendantes, comme pour les pièces du dossier.
+ */
+function nomAffichePiece(brut: string | null | undefined, extension: string): string {
+  const propre = normaliserNomDepose(brut);
+  const radical =
+    propre.replace(/\.[A-Za-z0-9]{1,8}$/, "").slice(0, LONGUEUR_NOM_PIECE).trim() || "piece-jointe";
+  return `${radical}${extension}`;
+}
+
 /** Début du message, conservé sur la conversation pour la corbeille admin.
- *  ⚠️ TEXTE ÉCRIT PAR UN UTILISATEUR : `textContent` côté back-office. */
-function apercuDe(corps: string): string {
+ *  ⚠️ TEXTE ÉCRIT PAR UN UTILISATEUR : `textContent` côté back-office.
+ *
+ *  Le nom de la pièce jointe entre dans l'aperçu, et il le fallait : un message
+ *  qui ne porte QU'un fichier a un corps vide, et la corbeille affichait alors
+ *  « Aucun message » sur un fil où un titulaire venait d'envoyer son RIB. Le
+ *  nom est déjà passé par normaliserNomDepose — c'est du texte inerte, et il
+ *  descend en `textContent` comme le reste. */
+function apercuDe(corps: string, nomPiece?: string | null): string {
   const plat = corps.replace(/\s+/g, " ").trim();
-  return plat.length <= LONGUEUR_APERCU ? plat : `${plat.slice(0, LONGUEUR_APERCU - 1)}…`;
+  const texte = plat
+    ? nomPiece
+      ? `${plat} (pièce jointe)`
+      : plat
+    : nomPiece
+      ? `Pièce jointe : ${nomPiece}`
+      : "";
+  return texte.length <= LONGUEUR_APERCU ? texte : `${texte.slice(0, LONGUEUR_APERCU - 1)}…`;
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -295,8 +454,20 @@ type LigneMessage = {
   body: string;
   createdAt: Date;
   readAt: Date | null;
+  attachmentName: string | null;
+  attachmentMime: string | null;
+  attachmentSize: number | null;
+  attachmentDeletedAt: Date | null;
 };
 
+/**
+ * ⚠️ `attachmentStoredName` N'EST PAS ICI, ET IL NE DOIT JAMAIS Y ENTRER.
+ * Même règle que ClientDocument.storedName (routes/clientDocuments.ts, règle 3) :
+ * le nom sur le disque ne quitte pas le serveur. Une pièce jointe ne s'obtient
+ * que par sa route de téléchargement, qui revérifie l'identité du demandeur.
+ * Ce `select` est EXPLICITE justement pour que l'ajout d'un champ oblige à
+ * relire cette phrase.
+ */
 const SELECT_MESSAGE = {
   id: true,
   seq: true,
@@ -305,6 +476,10 @@ const SELECT_MESSAGE = {
   body: true,
   createdAt: true,
   readAt: true,
+  attachmentName: true,
+  attachmentMime: true,
+  attachmentSize: true,
+  attachmentDeletedAt: true,
 } as const;
 
 function vueMessage(m: LigneMessage) {
@@ -322,6 +497,25 @@ function vueMessage(m: LigneMessage) {
     envoyeAt: m.createdAt,
     /** Instant où le DESTINATAIRE l'a relevé. null = pas encore lu. */
     luAt: m.readAt,
+    /**
+     * PIÈCE JOINTE, ou null. Le téléchargement passe par l'identifiant du
+     * MESSAGE (`id`, ci-dessus) : aucun second identifiant ne circule.
+     *
+     * ⚠️ `nom` EST DU TEXTE VENU D'UN UTILISATEUR, comme `corps`. Il a été
+     * nettoyé à l'écriture (bidirectionnel, contrôles) et son extension est
+     * celle que les octets ont prouvée — mais il descend en `textContent`, et
+     * jamais dans un `innerHTML` ni dans un attribut `href` fabriqué.
+     */
+    piece: m.attachmentName
+      ? {
+          nom: m.attachmentName,
+          type: m.attachmentMime,
+          octets: m.attachmentSize,
+          /** false = la banque a effacé le fichier ; la mention, elle, reste. */
+          disponible: m.attachmentDeletedAt === null,
+          supprimeeAt: m.attachmentDeletedAt,
+        }
+      : null,
   };
 }
 
@@ -454,6 +648,18 @@ const envoiSchema = z.object({
   corps: z.string().min(1).max(MAX_CARACTERES * 2),
 });
 
+/**
+ * Envoi MULTIPART (message accompagné d'un fichier).
+ *
+ * Le corps y est FACULTATIF, et c'est le seul point où les deux formes
+ * diffèrent : « voici mon RIB » n'a pas à être écrit pour que le RIB parte.
+ * `min(1)` du schéma JSON reste, lui, indispensable — un envoi JSON sans corps
+ * et sans fichier n'est rien du tout.
+ */
+const envoiPieceSchema = z.object({
+  corps: z.string().max(MAX_CARACTERES * 2).optional(),
+});
+
 /** Curseurs de lecture. Deux entiers positifs, mutuellement exclusifs. */
 const curseurSchema = z
   .object({
@@ -497,6 +703,19 @@ const idSchema = z.string().uuid();
  */
 const motifSchema = z.object({
   motif: z.string().trim().min(3).max(500),
+});
+
+/**
+ * Motif exigé pour EFFACER une pièce jointe — cinq caractères, pas trois.
+ *
+ * Le moule n'est pas celui du masquage juste au-dessus, et c'est délibéré :
+ * masquer est réversible, effacer un fichier ne l'est pas. On s'aligne donc sur
+ * le seul autre geste irréversible du produit qui touche un fichier,
+ * `DELETE /api/admin/client-documents/:id` (routes/clientDocuments.ts), qui
+ * exige lui aussi cinq caractères. Deux gestes de même gravité, même exigence.
+ */
+const motifSuppressionSchema = z.object({
+  motif: z.string().trim().min(5).max(500),
 });
 
 /* ─────────────────────────────────────────────────────────────
@@ -618,9 +837,21 @@ async function ajouterMessage(params: {
   rouvrir?: boolean;
   /** Frein anti-inondation, compté SOUS LE VERROU (voir TropDeMessages). */
   plafond?: { fenetreMs: number; max: number };
+  /**
+   * PIÈCE JOINTE DÉJÀ ÉCRITE SUR LE DISQUE.
+   *
+   * ⚠️ DÉJÀ ÉCRITE : cette fonction ouvre une transaction interactive, qui
+   * tient une connexion et surtout LE VERROU DE LIGNE de la conversation —
+   * celui que tous les envois concurrents attendent. Y loger une écriture de
+   * 5 Mo l'y retiendrait pendant tout l'écrit. L'appelant appelle donc
+   * storePrivateDocument() AVANT, et efface le fichier si l'on lève ici (le
+   * frein annule la transaction, pas le disque).
+   */
+  piece?: { stocke: PieceStockee; nom: string } | null;
 }) {
   const maintenant = new Date();
   const versLaBanque = params.expediteur === EXPEDITEUR_CLIENT;
+  const nomPiece = params.piece ? params.piece.nom : null;
 
   return prisma.$transaction(async (tx) => {
     const fil = await tx.conversation.update({
@@ -629,7 +860,7 @@ async function ajouterMessage(params: {
         lastSeq: { increment: 1 },
         lastMessageAt: maintenant,
         lastSenderType: params.expediteur,
-        lastPreview: apercuDe(params.corps),
+        lastPreview: apercuDe(params.corps, nomPiece),
         ...(versLaBanque
           ? { unreadForAdmin: { increment: 1 } }
           : { unreadForClient: { increment: 1 } }),
@@ -692,6 +923,18 @@ async function ajouterMessage(params: {
         senderName: params.adminNom ?? null,
         body: params.corps,
         createdAt: maintenant,
+        /* UNE SEULE LIGNE, PIÈCE JOINTE COMPRISE. Le frein ci-dessus compte des
+           lignes de cette table : une seconde ligne pour le fichier aurait
+           doublé le plafond sans qu'un caractère du comptage ne change. */
+        ...(params.piece
+          ? {
+              attachmentStoredName: params.piece.stocke.storedName,
+              attachmentName: params.piece.nom,
+              // Type PROUVÉ PAR LES OCTETS, jamais celui annoncé au dépôt.
+              attachmentMime: params.piece.stocke.mimeType,
+              attachmentSize: params.piece.stocke.sizeBytes,
+            }
+          : {}),
       },
       select: SELECT_MESSAGE,
     });
@@ -737,7 +980,13 @@ async function realignerFil(
   const dernier = await tx.message.findFirst({
     where: { conversationId, hiddenAt: null },
     orderBy: { seq: "desc" },
-    select: { senderType: true, body: true, createdAt: true },
+    /* `attachmentName` est lu ICI pour la même raison qu'il entre dans
+       apercuDe() : un message qui ne porte QU'un fichier a un corps vide, et
+       la corbeille afficherait « Aucun message » sur un fil où le titulaire
+       vient d'envoyer son RIB. Les deux chemins qui écrivent `lastPreview` —
+       ajouterMessage() et celui-ci — doivent composer la MÊME phrase, sans
+       quoi un masquage suivi d'un rétablissement changerait l'aperçu. */
+    select: { senderType: true, body: true, createdAt: true, attachmentName: true },
   });
 
   /* Les non-lus se recomptent sur les messages VISIBLES et NON RELEVÉS, de
@@ -757,7 +1006,7 @@ async function realignerFil(
       unreadForAdmin: nonLusAdmin,
       unreadForClient: nonLusClient,
       lastSenderType: dernier ? dernier.senderType : null,
-      lastPreview: dernier ? apercuDe(dernier.body) : null,
+      lastPreview: dernier ? apercuDe(dernier.body, dernier.attachmentName) : null,
       /* Non nullable en base : sans message visible, le fil retombe sur sa
          propre date d'ouverture. Il redescend donc au fond de la corbeille
          plutôt que d'y trôner vide — et les projections n'affichent pas cette
@@ -770,9 +1019,130 @@ async function realignerFil(
 }
 
 /* ═════════════════════════════════════════════════════════════
+   PIÈCES JOINTES — TRANSPORT, ÉCRITURE, RESTITUTION
+
+   Trois fonctions, écrites UNE fois et utilisées par les deux côtés : c'est
+   ce qui garantit qu'un client et un conseiller déposent par le même contrôle
+   et relisent par les mêmes en-têtes. Les dupliquer, c'est laisser l'un des
+   deux côtés perdre un jour le contrôle des signatures.
+   ═════════════════════════════════════════════════════════════ */
+
+/** Ce qu'un envoi apporte, quel que soit son emballage (JSON ou multipart). */
+type EnvoiRecu =
+  | { ok: true; corps: string; fichier: Buffer | null; nomDepose: string | null }
+  | { ok: false; code: number; error: string };
+
+/**
+ * Lit un envoi, en JSON **ou** en multipart, et rend la même forme dans les
+ * deux cas. N'ÉCRIT RIEN sur le disque : elle rend des octets en mémoire, et
+ * c'est l'appelant qui décide — après ses propres validations — de les
+ * confier à storePrivateDocument(). Cet ordre n'est pas cosmétique : il fait
+ * qu'un refus pour message trop long ne laisse aucun fichier derrière lui.
+ *
+ * ⚠️ DEUX LIMITES DE TAILLE, ET IL FAUT LES DEUX.
+ *  · `request.file({ limits })` relève à 5 Mo la limite globale de 4 Mo posée
+ *    par server.ts — elle vaut pour CETTE requête seulement.
+ *  · `file.file.truncated` est revérifié malgré cela : sans ce second
+ *    contrôle, un fichier trop gros peut être enregistré AMPUTÉ, sans la
+ *    moindre erreur, et le destinataire ouvre une image illisible. C'est
+ *    exactement le filet de routes/clientDocuments.ts, reproduit à l'identique.
+ */
+async function lireEnvoi(request: {
+  isMultipart(): boolean;
+  body: unknown;
+  file(options?: { limits?: { fileSize?: number } }): Promise<
+    | {
+        filename?: string;
+        file: { truncated: boolean };
+        fields: unknown;
+        toBuffer(): Promise<Buffer>;
+      }
+    | undefined
+  >;
+}): Promise<EnvoiRecu> {
+  const tropGros = `Fichier trop volumineux (${MAX_DOCUMENT_BYTES / 1024 / 1024} Mo au maximum).`;
+
+  if (!request.isMultipart()) {
+    const parsed = envoiSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return { ok: false, code: 400, error: "Le message est vide ou trop long." };
+    }
+    return { ok: true, corps: normaliserCorps(parsed.data.corps), fichier: null, nomDepose: null };
+  }
+
+  const file = await request.file({ limits: { fileSize: MAX_DOCUMENT_BYTES } }).catch(() => null);
+  if (!file) {
+    return {
+      ok: false,
+      code: 400,
+      error: "Aucun fichier reçu. Joignez un fichier, ou envoyez votre message sans pièce jointe.",
+    };
+  }
+
+  let buffer: Buffer;
+  try {
+    buffer = await file.toBuffer();
+  } catch {
+    return { ok: false, code: 413, error: tropGros };
+  }
+  if (file.file.truncated) return { ok: false, code: 413, error: tropGros };
+
+  /* Le champ texte est lu DANS les parties multipart. Les frontends l'écrivent
+     AVANT le fichier — busboy remplit `fields` au fil de l'analyse, et une
+     partie postérieure au fichier ne serait pas garantie présente ici. */
+  const champs = (file.fields ?? {}) as Record<string, { value?: unknown } | undefined>;
+  const brut = champs.corps && typeof champs.corps.value === "string" ? champs.corps.value : "";
+  const parsed = envoiPieceSchema.safeParse({ corps: brut });
+  if (!parsed.success) {
+    return { ok: false, code: 400, error: "Le message accompagnant la pièce jointe est trop long." };
+  }
+
+  return {
+    ok: true,
+    corps: normaliserCorps(parsed.data.corps ?? ""),
+    fichier: buffer,
+    // Nom DÉPOSÉ, jamais utilisé tel quel : nomAffichePiece() en tire un
+    // radical nettoyé auquel il recolle l'extension RÉELLE.
+    nomDepose: typeof file.filename === "string" ? file.filename : null,
+  };
+}
+
+/**
+ * Restitue une pièce jointe. MÊMES EN-TÊTES que routes/clientDocuments.ts, et
+ * pour les mêmes raisons : `attachment` (jamais rendu en ligne), une CSP qui
+ * n'autorise rien et met le document en bac à sable, `nosniff` pour qu'aucun
+ * navigateur ne re-devine le type, `no-store` parce qu'une pièce bancaire n'a
+ * rien à faire dans un cache partagé.
+ *
+ * ⚠️ LE NOM RENDU EST COMPOSÉ ICI, À PARTIR DU RANG DU MESSAGE ET DU TYPE
+ * PROUVÉ AU DÉPÔT. Il ne reprend RIEN du déposant — ni `attachmentName`, qui
+ * n'est qu'un libellé d'écran. Les en-têtes ci-dessus n'y suffiraient pas : ils
+ * gouvernent une navigation, pas un fetch() suivi d'un `a.download`, et c'est
+ * précisément par là que passent les deux frontends.
+ */
+function envoyerPieceJointe(reply: FastifyReply, seq: number, mimeType: string, buffer: Buffer) {
+  const nom = nomDeTelechargement(`piece-jointe-${seq}`, mimeType);
+  reply.header("Content-Type", mimeType || "application/octet-stream");
+  // Composé, donc déjà en ASCII sans guillemet : les deux formes coïncident.
+  reply.header(
+    "Content-Disposition",
+    `attachment; filename="${nom}"; filename*=UTF-8''${encodeURIComponent(nom)}`
+  );
+  reply.header("Content-Security-Policy", "default-src 'none'; sandbox");
+  reply.header("X-Content-Type-Options", "nosniff");
+  reply.header("Content-Length", String(buffer.length));
+  reply.header("Cache-Control", "no-store");
+  return reply.send(buffer);
+}
+
+/* ═════════════════════════════════════════════════════════════
    ROUTES CLIENT
 
-   AUCUNE n'accepte d'identifiant. Le fil est celui de request.auth.sub.
+   AUCUNE n'accepte d'identifiant — À UNE EXCEPTION PRÈS, ET ELLE EST
+   ARGUMENTÉE : la route de téléchargement d'une pièce jointe désigne un
+   MESSAGE, parce que télécharger exige de désigner quelque chose. Sa garde
+   remonte au porteur du jeton en une seule clause (voir l'en-tête du fichier,
+   § PIÈCES JOINTES). Partout ailleurs, le fil est celui de request.auth.sub.
    ═════════════════════════════════════════════════════════════ */
 
 async function clientMessageRoutes(app: FastifyInstance) {
@@ -813,6 +1183,7 @@ async function clientMessageRoutes(app: FastifyInstance) {
         incrementiel: apres !== undefined,
         plusAnciens: false,
         maxCaracteres: MAX_CARACTERES,
+        piecesJointes: PIECES_JOINTES,
       };
     }
 
@@ -826,6 +1197,9 @@ async function clientMessageRoutes(app: FastifyInstance) {
       /** true s'il reste des messages avant le premier rendu (`?avant=`). */
       plusAnciens,
       maxCaracteres: MAX_CARACTERES,
+      /** Plafond et formats des pièces jointes : l'écran s'y aligne au lieu
+       *  d'en tenir une copie, exactement comme pour `maxCaracteres`. */
+      piecesJointes: PIECES_JOINTES,
     };
   });
 
@@ -837,13 +1211,13 @@ async function clientMessageRoutes(app: FastifyInstance) {
    * client.
    */
   app.post("/api/client/messages", async (request, reply) => {
-    const parsed = envoiSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: "Le message est vide ou trop long." });
-    }
+    /* JSON ou multipart : une seule route, une seule forme lue. Rien n'est
+       encore écrit sur le disque à ce stade — voir lireEnvoi(). */
+    const recu = await lireEnvoi(request);
+    if (!recu.ok) return reply.code(recu.code).send({ error: recu.error });
 
-    const corps = normaliserCorps(parsed.data.corps);
-    if (!corps) {
+    const corps = recu.corps;
+    if (!corps && !recu.fichier) {
       return reply.code(400).send({ error: "Votre message est vide." });
     }
     if (corps.length > MAX_CARACTERES) {
@@ -853,6 +1227,36 @@ async function clientMessageRoutes(app: FastifyInstance) {
     }
 
     const userId = request.auth!.sub;
+
+    /* ── LE FICHIER EST ÉCRIT ICI, ET SEULEMENT ICI ────────────────────────
+       APRÈS toutes les validations qui pouvaient refuser (un refus ne laisse
+       donc jamais d'orphelin) et AVANT la transaction (une E/S de 5 Mo n'a
+       rien à faire sous le verrou de ligne que tous les envois attendent).
+
+       storePrivateDocument() lit les PREMIERS OCTETS et n'accepte que ce
+       qu'il reconnaît : un exécutable ou une page HTML annoncés « image/png »
+       ressortent ici en PrivateFileError, donc en 400 lisible. Le type qu'il
+       renvoie est celui que le contenu PROUVE — c'est lui qu'on enregistre. */
+    let piece: { stocke: PieceStockee; nom: string } | null = null;
+    if (recu.fichier) {
+      try {
+        const stocke = await storePrivateDocument(recu.fichier);
+        piece = { stocke, nom: nomAffichePiece(recu.nomDepose, stocke.extension) };
+      } catch (err) {
+        if (err instanceof PrivateFileError) return reply.code(400).send({ error: err.message });
+        throw err;
+      }
+    }
+
+    /* ⚠️ LE FIL NAÎT APRÈS LE DERNIER REFUS POSSIBLE, PAS AVANT.
+       assurerFil() était appelé plus haut, avant storePrivateDocument() : un
+       titulaire dont le tout premier geste était un fichier refusé pour
+       signature invalide sortait en 400 — et laissait derrière lui une
+       conversation vide (lastSeq 0, aperçu null), listée dans la corbeille du
+       back-office comme un fil réel. Le nettoyage du bloc `catch` ci-dessous ne
+       l'attrapait pas : ce refus-là sort plus tôt.
+       Descendu ici, le fil ne naît que d'un envoi que le serveur a ACCEPTÉ,
+       exactement comme avant l'ajout des pièces jointes. */
     const conversationId = await assurerFil(userId);
 
     /* Anti-inondation. Le quota par IP de server.ts protège le SERVEUR ; celui-ci
@@ -871,8 +1275,16 @@ async function clientMessageRoutes(app: FastifyInstance) {
         corps,
         rouvrir: true,
         plafond: { fenetreMs: FLOOD_FENETRE_MS, max: FLOOD_MAX_MESSAGES },
+        piece,
       });
     } catch (erreur) {
+      /* ⚠️ LE FREIN ANNULE LA TRANSACTION, PAS LE DISQUE. Le fichier a été
+         écrit juste au-dessus, hors transaction : sans cette ligne, 120 envois
+         simultanés laisseraient 100 fichiers chiffrés orphelins dans
+         PRIVATE_DIR pour 20 messages acceptés. Le même nettoyage vaut pour
+         toute autre panne d'écriture — une ligne qui n'existe pas ne doit
+         jamais laisser un fichier qui, lui, existe. */
+      await deletePrivateDocument(piece?.stocke.storedName);
       if (erreur instanceof TropDeMessages) {
         return reply.code(429).send({
           error:
@@ -884,12 +1296,17 @@ async function clientMessageRoutes(app: FastifyInstance) {
     }
     const { fil, message } = resultat;
 
-    /* Alerte à l'exploitant, SANS le texte du message : ces alertes sortent de
-       l'infrastructure de la banque (lib/telegram.ts, en-tête « CONFIDENTIALITÉ »).
+    /* Alerte à l'exploitant, SANS le texte du message NI le nom du fichier :
+       ces alertes sortent de l'infrastructure de la banque (lib/telegram.ts,
+       en-tête « CONFIDENTIALITÉ ») — et un nom de fichier en dit souvent plus
+       long qu'un message (« licenciement.pdf », « ordonnance.jpg »).
        Fire-and-forget : la réponse du client ne l'attend pas. */
     notifierTelegram("message_client", "Message d'un client", async () => [
       { label: "Client", valeur: await nomClient(userId) },
       { label: "Longueur", valeur: `${corps.length} caractères` },
+      ...(piece
+        ? [{ label: "Pièce jointe", valeur: `${piece.stocke.mimeType}, ${piece.stocke.sizeBytes} octets` }]
+        : []),
       "Le contenu se lit dans le back-office, il n'est pas repris ici.",
     ]);
 
@@ -938,6 +1355,80 @@ async function clientMessageRoutes(app: FastifyInstance) {
 
     reply.header("Cache-Control", "no-store");
     return reply.send({ ok: true, marques: marquage.count, nonLus: 0 });
+  });
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     LE TITULAIRE RELIT UNE PIÈCE JOINTE DE SON FIL
+
+     ⚠️ LA SEULE ROUTE CLIENTE DE CE FICHIER QUI ACCEPTE UN IDENTIFIANT.
+     Jusqu'ici, la confidentialité n'était pas « protégée » : elle était
+     INEXPRIMABLE — aucune route ne permettait de nommer le fil d'un autre.
+     Télécharger un fichier oblige à désigner quelque chose, et cette
+     propriété-là cesse donc d'être vraie ici. Ce qui la remplace :
+
+      1. UNE SEULE CLAUSE, QUI REMONTE JUSQU'AU PORTEUR DU JETON.
+         `conversation: { userId: request.auth!.sub }` est dans le MÊME `where`
+         que l'identifiant. Ce n'est pas une vérification en deux temps qu'un
+         remaniement pourrait dissocier : il n'existe aucun état intermédiaire
+         où la pièce est trouvée mais la propriété pas encore vérifiée.
+      2. L'IDENTIFIANT EST CELUI DU MESSAGE, déjà servi dans chaque bulle.
+         Aucun second identifiant n'entre en circulation, donc aucune seconde
+         chose à garder.
+      3. LA PIÈCE D'UN AUTRE EST INDISCERNABLE D'UNE PIÈCE INEXISTANTE : 404
+         dans les deux cas, sans un mot de plus. Même règle que
+         routes/clientDocuments.ts.
+      4. `attachmentStoredName` NE SORT PAS : il est lu ici pour ouvrir le
+         fichier, il n'entre dans aucune réponse.
+
+     `hiddenAt: null` : un message masqué par la banque n'est servi à AUCUN des
+     deux écrans — sa pièce jointe non plus. La cohérence est le point : si le
+     fichier restait téléchargeable, « vider la conversation » ne retirerait
+     que le texte, et le lien d'un onglet resté ouvert continuerait de rendre
+     la pièce. Rétablir l'historique la ramène ; rien n'est détruit.
+     ═══════════════════════════════════════════════════════════════════════ */
+  app.get("/api/client/messages/:id/piece", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!idSchema.safeParse(id).success) {
+      return reply.code(404).send({ error: "Pièce jointe introuvable." });
+    }
+
+    const message = await prisma.message.findFirst({
+      where: {
+        id,
+        hiddenAt: null,
+        // ⚠️ NE JAMAIS SÉPARER CETTE LIGNE DE L'IDENTIFIANT CI-DESSUS.
+        conversation: { userId: request.auth!.sub },
+      },
+      select: {
+        seq: true,
+        attachmentStoredName: true,
+        attachmentMime: true,
+        attachmentName: true,
+        attachmentDeletedAt: true,
+      },
+    });
+    if (!message || !message.attachmentName) {
+      return reply.code(404).send({ error: "Pièce jointe introuvable." });
+    }
+
+    /* 410 et non 404 : le message existe, la pièce a EXISTÉ, et le titulaire a
+       le droit de savoir laquelle des deux choses est vraie. Un 404 laisserait
+       croire à une panne. */
+    if (message.attachmentDeletedAt || !message.attachmentStoredName) {
+      return reply.code(410).send({
+        error:
+          "Cette pièce jointe a été supprimée du serveur par votre banque. " +
+          "Le message, lui, est conservé. Votre conseiller peut vous la redemander.",
+      });
+    }
+
+    try {
+      const buffer = await readPrivateDocument(message.attachmentStoredName);
+      return envoyerPieceJointe(reply, message.seq, message.attachmentMime ?? "", buffer);
+    } catch {
+      // Le chemin sur le disque n'est JAMAIS divulgué, même dans une erreur.
+      return reply.code(404).send({ error: "Pièce jointe introuvable sur le serveur." });
+    }
   });
 }
 
@@ -1095,6 +1586,9 @@ async function adminMessageRoutes(app: FastifyInstance) {
         statutClient: client.status,
       },
       maxCaracteres: MAX_CARACTERES,
+      /** Mêmes plafond et formats que côté client : un conseiller qui répond
+       *  avec une attestation passe par le même contrôle de signatures. */
+      piecesJointes: PIECES_JOINTES,
     };
 
     if (!fil) {
@@ -1135,12 +1629,14 @@ async function adminMessageRoutes(app: FastifyInstance) {
       return reply.code(404).send({ error: "Client introuvable" });
     }
 
-    const parsed = envoiSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: "Le message est vide ou trop long." });
-    }
-    const corps = normaliserCorps(parsed.data.corps);
-    if (!corps) return reply.code(400).send({ error: "Le message est vide." });
+    /* Même lecture que côté client : JSON ou multipart, une seule forme. Le
+       conseiller peut donc renvoyer une attestation, un relevé, un formulaire
+       — par le MÊME contrôle de signatures et le MÊME chiffrement au repos. */
+    const recu = await lireEnvoi(request);
+    if (!recu.ok) return reply.code(recu.code).send({ error: recu.error });
+
+    const corps = recu.corps;
+    if (!corps && !recu.fichier) return reply.code(400).send({ error: "Le message est vide." });
     if (corps.length > MAX_CARACTERES) {
       return reply
         .code(400)
@@ -1164,14 +1660,39 @@ async function adminMessageRoutes(app: FastifyInstance) {
 
     const conversationId = await assurerFil(id);
     const nomConseiller = auteur?.name?.trim() || auteur?.email || "Votre conseiller";
-    const { fil, message } = await ajouterMessage({
-      conversationId,
-      expediteur: EXPEDITEUR_ADMIN,
-      corps,
-      adminId: request.auth!.sub,
-      adminNom: nomConseiller,
-      rouvrir: true,
-    });
+
+    /* Le fichier est écrit APRÈS les validations et AVANT la transaction —
+       même ordre et mêmes raisons que côté client. */
+    let piece: { stocke: PieceStockee; nom: string } | null = null;
+    if (recu.fichier) {
+      try {
+        const stocke = await storePrivateDocument(recu.fichier);
+        piece = { stocke, nom: nomAffichePiece(recu.nomDepose, stocke.extension) };
+      } catch (err) {
+        if (err instanceof PrivateFileError) return reply.code(400).send({ error: err.message });
+        throw err;
+      }
+    }
+
+    let ecrit;
+    try {
+      ecrit = await ajouterMessage({
+        conversationId,
+        expediteur: EXPEDITEUR_ADMIN,
+        corps,
+        adminId: request.auth!.sub,
+        adminNom: nomConseiller,
+        rouvrir: true,
+        piece,
+      });
+    } catch (erreur) {
+      /* Pas de frein anti-inondation sur la réponse du conseiller, mais la
+         règle « aucun fichier sans ligne » vaut tout autant : une panne
+         d'écriture ne doit pas laisser d'orphelin dans PRIVATE_DIR. */
+      await deletePrivateDocument(piece?.stocke.storedName);
+      throw erreur;
+    }
+    const { fil, message } = ecrit;
 
     await logAdminAction(request.auth!.sub, "REPLY_CLIENT_MESSAGE", "Conversation", fil.id, {
       client: id,
@@ -1181,13 +1702,23 @@ async function adminMessageRoutes(app: FastifyInstance) {
       // JSON en ferait une seconde copie, hors de portée d'un droit à
       // l'effacement, et exposée à qui lit le journal d'audit.
       longueur: corps.length,
+      /* La PRÉSENCE d'une pièce est un fait de l'acte, pas son contenu : elle
+         est journalisée, son nom ne l'est pas (il vit sur la ligne du message,
+         lisible en contexte, et il est souvent plus parlant que le message). */
+      pieceJointe: piece ? piece.stocke.mimeType : null,
     });
 
     await notify(
       id,
       "MESSAGE",
       "Réponse de votre conseiller",
-      "Vous avez reçu un message dans votre messagerie sécurisée.",
+      /* La PRÉSENCE d'un document est annoncée, son NOM ne l'est pas : une
+         notification s'affiche dans une liste et sur un écran verrouillé, et
+         un nom de fichier en dit souvent plus long qu'un message. La
+         correspondance ne se lit qu'après authentification. */
+      piece
+        ? "Vous avez reçu un message accompagné d'un document dans votre messagerie sécurisée."
+        : "Vous avez reçu un message dans votre messagerie sécurisée.",
       "/app/messages.html"
     );
 
@@ -1552,6 +2083,223 @@ async function adminMessageRoutes(app: FastifyInstance) {
         retablis > 0
           ? `${retablis} message${retablis > 1 ? "s" : ""} rétabli${retablis > 1 ? "s" : ""} des deux côtés.`
           : "Aucun message à rétablir.",
+    });
+  });
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     PIÈCES JOINTES, CÔTÉ BANQUE — LIRE, PUIS POUVOIR EFFACER
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  /**
+   * Le conseiller ouvre une pièce jointe — ET C'EST TRACÉ.
+   *
+   * La lecture du FIL, elle, ne l'est pas : cet écran est sondé toutes les
+   * 30 s et une trace par relevé noierait AuditLog sous des milliers de lignes
+   * qui ne disent rien. Ouvrir un FICHIER est autre chose : c'est un acte
+   * ponctuel, décidé, et c'est déjà le régime de la carte d'identité du
+   * dossier client (DOWNLOAD_CLIENT_DOCUMENT). Sans cette trace, rien ne
+   * distinguerait l'examen d'un dossier d'un employé qui feuillette les pièces
+   * d'identité de la clientèle.
+   *
+   * TOUT administrateur y a accès, et c'est voulu : il n'existe pas de
+   * conseiller attitré en base (schema.prisma) — le fil est « client ↔ banque »,
+   * n'importe qui au guichet doit pouvoir reprendre un dossier. La trace est la
+   * contrepartie de cette latitude, pas un ornement.
+   *
+   * `hiddenAt: null` s'applique ICI AUSSI, y compris pour un administrateur :
+   * « vider la conversation » retire les messages des DEUX écrans, et une
+   * pièce qui resterait téléchargeable ferait de ce geste un demi-geste. Le
+   * chemin existe et il est écrit : « Rétablir ».
+   */
+  app.get("/api/admin/messages/:id/piece", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!idSchema.safeParse(id).success) {
+      return reply.code(404).send({ error: "Pièce jointe introuvable." });
+    }
+
+    const message = await prisma.message.findUnique({
+      where: { id },
+      select: {
+        seq: true,
+        hiddenAt: true,
+        attachmentStoredName: true,
+        attachmentMime: true,
+        attachmentName: true,
+        attachmentSize: true,
+        attachmentDeletedAt: true,
+        conversation: { select: { userId: true } },
+      },
+    });
+    if (!message || !message.attachmentName) {
+      return reply.code(404).send({ error: "Pièce jointe introuvable." });
+    }
+
+    /* 409 et non 404, parce que le conseiller PEUT agir : il lui manque un
+       geste, pas un droit. Un 404 l'enverrait chercher une panne. */
+    if (message.hiddenAt) {
+      return reply.code(409).send({
+        error:
+          "L'historique de cette conversation est masqué : ses pièces jointes ne sont servies " +
+          "à personne, pas plus au back-office qu'au titulaire. Rétablissez l'historique pour " +
+          "y accéder — rien n'a été supprimé.",
+      });
+    }
+
+    if (message.attachmentDeletedAt || !message.attachmentStoredName) {
+      return reply.code(410).send({
+        error: "Cette pièce jointe a été supprimée du serveur. Le message est conservé.",
+      });
+    }
+
+    let buffer: Buffer;
+    try {
+      buffer = await readPrivateDocument(message.attachmentStoredName);
+    } catch {
+      return reply.code(404).send({ error: "Pièce jointe introuvable sur le serveur." });
+    }
+
+    /* Journalisé AVANT l'envoi : une fois le flux binaire parti, plus rien ne
+       garantit qu'un travail asynchrone restant s'exécute. Même ordre que
+       routes/clientDocuments.ts. */
+    await logAdminAction(request.auth!.sub, "DOWNLOAD_MESSAGE_ATTACHMENT", "Message", id, {
+      client: message.conversation.userId,
+      seq: message.seq,
+      /* Le NOM est consigné, pas le contenu : c'est ce qui permet de relire une
+         trace six mois plus tard et de savoir de quelle pièce on parlait. Il a
+         été nettoyé à l'écriture (bidirectionnel, contrôles). */
+      nom: message.attachmentName,
+      octets: message.attachmentSize,
+    });
+
+    return envoyerPieceJointe(reply, message.seq, message.attachmentMime ?? "", buffer);
+  });
+
+  /**
+   * EFFACER UNE PIÈCE JOINTE — le seul chemin d'effacement de ce modèle.
+   *
+   * Aucune route ne supprime un message, et c'est assumé : une correspondance
+   * bancaire est une trace, et un client qui pourrait effacer ce qu'il a écrit
+   * effacerait aussi la preuve de ce que la banque lui a répondu. Mais une
+   * pièce jointe qui héritait telle quelle de cette immuabilité serait le
+   * PREMIER FICHIER DU SYSTÈME SANS AUCUN CHEMIN D'EFFACEMENT : une carte
+   * d'identité déposée dans le dossier s'efface (motif écrit obligatoire,
+   * journal, DELETE /api/admin/client-documents/:id) ; la même carte envoyée
+   * par la messagerie serait restée indéfiniment, sans qu'aucune ligne de code
+   * ne puisse honorer une demande d'effacement ni une purge de clôture. Il
+   * aurait fallu intervenir en base et sur le disque à la main, c'est-à-dire
+   * sans la moindre trace.
+   *
+   * CE QUI PART : le fichier, et le pointeur qui le désignait.
+   * CE QUI RESTE : la ligne du message — son corps, son rang, son horodatage,
+   * et le NOM du fichier. Les deux écrans disent donc « pièce jointe
+   * supprimée le … » au lieu de faire disparaître un échange dont il ne
+   * resterait aucune mention. Le message reste, la conversation reste, seule
+   * la donnée sensible s'en va.
+   *
+   * ⚠️ L'ORDRE EST VOULU, et c'est le même arbitrage que clientDocuments.ts :
+   * la ligne d'abord, la trace ensuite, le fichier en dernier. Si l'effacement
+   * du fichier échoue, il reste un orphelin — ennui mineur, rattrapable, et
+   * plus AUCUNE route ne le sert. L'ordre inverse laisserait une ligne qui
+   * promet un fichier détruit.
+   */
+  app.delete("/api/admin/messages/:id/piece", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!idSchema.safeParse(id).success) {
+      return reply.code(404).send({ error: "Pièce jointe introuvable." });
+    }
+
+    const parsed = motifSuppressionSchema.safeParse(request.body);
+    if (!parsed.success) {
+      /* Une CHAÎNE, pas l'objet zod : un corps absent donne « Required », un
+         mot anglais qu'aucun conseiller n'a à lire. */
+      return reply.code(400).send({
+        error:
+          "Un motif écrit est obligatoire pour supprimer une pièce jointe (5 caractères au moins). " +
+          "Il est enregistré dans le journal d'audit.",
+      });
+    }
+
+    const message = await prisma.message.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        seq: true,
+        senderType: true,
+        attachmentStoredName: true,
+        attachmentName: true,
+        attachmentSize: true,
+        attachmentDeletedAt: true,
+        conversation: { select: { id: true, userId: true } },
+      },
+    });
+    if (!message || !message.attachmentName) {
+      return reply.code(404).send({ error: "Pièce jointe introuvable." });
+    }
+    if (message.attachmentDeletedAt) {
+      return reply
+        .code(409)
+        .send({ error: "Cette pièce jointe a déjà été supprimée. Rechargez la conversation." });
+    }
+
+    /* Revendication CONDITIONNELLE, comme l'examen d'une pièce du dossier :
+       deux administrateurs qui cliquent en même temps ne doivent pas produire
+       deux effacements ni deux traces. Le second ne trouve plus de ligne. */
+    const maintenant = new Date();
+    const revendication = await prisma.message.updateMany({
+      where: { id: message.id, attachmentDeletedAt: null },
+      data: {
+        // Le pointeur s'en va AVEC le fichier : la ligne cesse de désigner
+        // quoi que ce soit sur le disque, même si l'effacement échoue plus bas.
+        attachmentStoredName: null,
+        attachmentDeletedAt: maintenant,
+      },
+    });
+    if (revendication.count === 0) {
+      return reply
+        .code(409)
+        .send({ error: "Cette pièce jointe a déjà été supprimée entre-temps. Rechargez la conversation." });
+    }
+
+    /* ⚠️ LA TRACE EST ÉCRITE ENTRE LA LIGNE ET LE FICHIER. Avant la ligne, elle
+       consignerait des effacements qui n'ont pas eu lieu (le 409 ci-dessus).
+       Après le fichier, un journal en panne laisserait une pièce détruite SANS
+       AUCUNE TRACE. Ici, le pire cas est une ligne marquée dont le fichier
+       survit : rattrapable, et il reste de quoi comprendre. */
+    await logAdminAction(request.auth!.sub, "DELETE_MESSAGE_ATTACHMENT", "Message", message.id, {
+      client: message.conversation.userId,
+      conversation: message.conversation.id,
+      seq: message.seq,
+      deposePar: message.senderType,
+      nom: message.attachmentName,
+      octets: message.attachmentSize,
+      motif: parsed.data.motif,
+    });
+
+    await deletePrivateDocument(message.attachmentStoredName);
+
+    /* Le titulaire est prévenu DANS SON ESPACE — même règle que le masquage :
+       ce n'est pas un événement de sécurité (rien ne s'ouvre, aucun secret ne
+       change), donc pas de courriel ; mais c'est un changement de SON écran, et
+       la banque ne fait pas disparaître une pièce de sa correspondance en
+       silence. Le MOTIF ne lui est pas transmis : c'est une phrase d'employé,
+       elle va au journal. */
+    await notify(
+      message.conversation.userId,
+      "MESSAGE",
+      "Pièce jointe supprimée",
+      `Le fichier « ${message.attachmentName} » échangé dans votre messagerie sécurisée a été ` +
+        "supprimé du serveur par votre banque. Le message auquel il était joint est conservé.",
+      "/app/messages.html"
+    );
+
+    reply.header("Cache-Control", "no-store");
+    return reply.send({
+      ok: true,
+      id: message.id,
+      supprimeeAt: maintenant,
+      message:
+        `Pièce jointe « ${message.attachmentName} » effacée du serveur. Le message reste en place, ` +
+        "l'acte est journalisé et le titulaire en est informé dans son espace.",
     });
   });
 }

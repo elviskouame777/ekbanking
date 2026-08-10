@@ -24,6 +24,101 @@
   .card--fil { padding: 0; overflow: hidden; }
   .card--fil .ek-compose { border-top: 1px solid var(--ek-line); }
 
+  /* ── LA CONVERSATION EST BORNÉE PAR LA FENÊTRE ────────────────────────────
+     LE DÉFAUT QUE CECI CORRIGE, MESURÉ à 1280 × 800 — le gabarit de bureau le
+     plus courant : le fil prenait 56 vh (448 px) SANS RIEN SAVOIR des 395 px
+     que la barre du haut, le chapô et l'en-tête de conversation occupaient
+     au-dessus de lui. Résultat : champ de saisie à y = 860, bouton « Envoyer »
+     à y = 880, trombone à y = 880 — les trois SOUS la ligne de flottaison
+     d'une fenêtre de 800 px. On ouvrait sa messagerie et on ne voyait aucun
+     endroit où écrire. Reproduit sur une conversation VIDE : c'était
+     structurel, pas un effet du volume de messages.
+
+     LE PRINCIPE : la page est une colonne de la hauteur EXACTE de la fenêtre.
+     La barre du haut et le chapô prennent ce qu'il leur faut, la carte de
+     conversation prend TOUT LE RESTE, et à l'intérieur d'elle la zone de
+     rédaction est incompressible tandis que le fil — qui défile déjà, donc ne
+     perd rien — absorbe la différence. La hauteur du fil n'est plus une
+     supposition sur la fenêtre : c'est une soustraction faite par le moteur de
+     rendu, juste quand il faut, quelle que soit la hauteur du chapô.
+
+     `height` et non `min-height` : avec `min-height`, un contenu plus haut que
+     la fenêtre rallongerait la colonne et rendrait au fil la place qu'on vient
+     de lui reprendre — c'est-à-dire exactement le défaut. Si la fenêtre est
+     trop courte pour tout tenir, le fil descend jusqu'à son plancher
+     (`#fil { min-height }`) puis la colonne défile : rien n'est jamais rendu
+     inatteignable. */
+  body { display: flex; flex-direction: column; height: 100dvh; }
+  /* Sans cela, la barre du haut se laisse écraser par le flex sur écran court. */
+  body > .topbar { flex: none; }
+  body > .container {
+    flex: 1 1 auto;
+    min-height: 0;
+    /* ⚠️ `width: 100%` EST OBLIGATOIRE ICI, ET C'EST CONTRE-INTUITIF.
+       `.container` porte `margin: 0 auto` (thème). Dans une colonne flex, une
+       marge AUTOMATIQUE sur l'axe transversal ANNULE l'étirement : la colonne
+       cesse d'être large comme son parent et se dimensionne à son contenu.
+       Mesuré à 375 px : elle passait à 530 px — sa largeur mini-contenu — et
+       la page débordait horizontalement de 155 px, un défaut que la mise en
+       blocs ne produisait pas. `width: 100%` la ramène à la largeur du parent,
+       `max-width` du thème continue de la borner sur grand écran. */
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    /* Le grand rembourrage bas du thème (72 px) sert à ne pas coller le
+       contenu au bord quand la PAGE défile. Ici la page ne défile plus : ces
+       72 px seraient 72 px de conversation en moins, pour rien. */
+    padding-bottom: var(--ek-sp-4);
+    /* Filet, jamais le cas nominal : si la fenêtre est trop courte pour tenir
+       le chapô ET le contenu minimal de la carte, la colonne défile. Sans lui,
+       la carte sortirait sous le bord de la fenêtre sans aucun moyen d'aller
+       la chercher. */
+    overflow-y: auto;
+  }
+  /* ⚠️ `min-width: 0` SUR CHAQUE ÉLÉMENT FLEX. Un élément flex vaut
+     `min-width: auto` par défaut : il REFUSE de descendre sous la largeur de
+     son plus long mot insécable. Un nom de pièce jointe de cinquante
+     caractères élargissait alors toute la carte, et la page débordait
+     horizontalement de 155 px à 375 px de large — un défaut que la mise en
+     blocs ne pouvait pas produire. */
+  .page-head { flex: none; min-width: 0; }
+  /* ⚠️ `min-height: min-content` ET NON `auto`. La carte porte `overflow:
+     hidden` (ci-dessus, pour les coins arrondis), et un élément flex dont le
+     débordement n'est PAS `visible` voit sa taille minimale automatique
+     tomber à ZÉRO : elle se laissait donc écraser et ROGNAIT sa propre zone de
+     rédaction, sans même rendre la colonne défilante (mesuré à 320 × 640 :
+     bouton « Envoyer » à y = 704, conteneur non défilant — commande
+     inatteignable). `min-content` lui rend son plancher réel : en-tête +
+     plancher du fil + zone de rédaction. Sur une fenêtre trop courte, c'est
+     alors la COLONNE qui déborde et défile — rien n'est jamais rogné. */
+  .card--fil {
+    flex: 1 1 auto;
+    min-height: min-content;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .fil-entete { flex: none; min-width: 0; }
+  /* ⚠️ LE PLANCHER DU FIL SE POSE ICI, SUR LA BOÎTE — JAMAIS SUR LE CONTENEUR
+     DE DÉFILEMENT. `#fil` est l'élément flex : c'est lui que la carte connaît
+     quand elle répartit la hauteur. Posé un cran plus bas, sur `.ek-fil`, le
+     plancher est INVISIBLE pour ce calcul : la boîte se laisse écraser à 53 px,
+     le fil en déborde de 43 px et la conversation vient se peindre PAR-DESSUS
+     le champ de saisie (mesuré à 812 × 330 : fil 132→228, saisie à 185).
+     132 px = deux bulles. */
+  .card--fil > #fil { flex: 1 1 auto; min-height: 132px; min-width: 0; }
+  /* ⚠️ `height: 0` — ET C'EST LE PIVOT DE TOUT CE BLOC.
+     Le fil garde `flex: 1 1 auto` (shared/messagerie.css) : il remplit donc sa
+     boîte, exactement comme avant. Mais sa hauteur DÉCLARÉE entrerait aussi
+     dans le calcul du `min-content` de la carte ci-dessus, et une base de
+     448 px y ramenait le défaut d'origine par la porte de derrière — la carte
+     redevenait plus haute que la fenêtre. Base 0 : la carte ne se réserve que
+     l'incompressible (en-tête + plancher de la boîte + zone de rédaction). */
+  .card--fil .ek-fil--autonome { height: 0; min-height: 0; }
+  /* INCOMPRESSIBLE : c'est le seul endroit de la page où l'on écrit. */
+  .card--fil .ek-compose { flex: none; min-width: 0; }
+
   .fil-entete {
     display: flex;
     flex-wrap: wrap;
@@ -63,6 +158,112 @@
     .page-head h1 { margin-bottom: var(--ek-sp-2); }
     .page-head p { font-size: var(--ek-fs-sm); }
     .fil-entete { padding: var(--ek-sp-3); }
+  }
+
+  /* ── ÉCRAN COURT : LE CHAPÔ REND SA PLACE AU BOUTON D'ENVOI ────────────
+     MESURÉ à 320 × 640 : titre en 36 px + chapô de cinq lignes + en-tête du
+     fil occupaient 328 px avant la première bulle, et le bouton « Envoyer »
+     finissait 94 px SOUS la ligne de flottaison. Le fil a déjà rendu ce
+     qu'il pouvait (shared/messagerie.css, palier de hauteur) ; le reste doit
+     venir d'ici.
+
+     Le TEXTE N'EST PAS AMPUTÉ — il porte une affirmation de sécurité, et on
+     n'en retire pas un mot. Il est seulement composé plus serré : le titre
+     descend d'un cran, le chapô passe au corps secondaire. Rien ne disparaît,
+     tout reste lisible, et la zone de rédaction remonte dans le premier
+     écran — sur le format où le client écrit le plus. */
+  @media (max-height: 720px) {
+    .page-head h1 { font-size: var(--ek-fs-h2); margin-bottom: var(--ek-sp-2); }
+    .page-head p { font-size: var(--ek-fs-sm); }
+    .page-head { margin-bottom: var(--ek-sp-3); }
+    .fil-entete { padding: var(--ek-sp-3); }
+  }
+
+  /* ── TÉLÉPHONE COUCHÉ, LARGE : LE CHAPÔ PASSE À CÔTÉ, PAS AU-DESSUS ──────
+     LE DÉFAUT, MESURÉ à 812 × 330 (téléphone tenu à l'horizontale) : NI la
+     conversation NI le champ de saisie n'étaient à l'écran au chargement. Le
+     bord SUPÉRIEUR du fil était à y = 342 — déjà sous une ligne de flottaison
+     à 330 —, la saisie à y = 519. La règle « téléphone couché » de
+     shared/messagerie.css resserrait bien le fil à 160 px, mais elle ne
+     touchait pas aux 342 px de chapô et d'en-tête qui le précédaient : les
+     74 px gagnés sur le fil ne servaient à rien.
+
+     POURQUOI DEUX COLONNES ET NON UN CHAPÔ RÉTRÉCI. À 330 px de hauteur,
+     resserrer ne suffit pas : il faut retirer le chapô de la COLONNE
+     VERTICALE, pas le rendre plus petit. Posé à gauche, il ne coûte plus un
+     seul pixel de hauteur à la conversation — et il reste ENTIER, lisible,
+     défilant s'il le faut. Aucun mot n'est retiré : le paragraphe porte une
+     affirmation de sécurité (voir le commentaire du HTML plus bas).
+     C'est le mouvement que fait déjà `.auth-aside` au même palier.
+
+     Réservé à ≥ 640 px de large : sous cette largeur deux colonnes ne
+     laisseraient pas de quoi lire une bulle. Le cas étroit et court reste en
+     une colonne, simplement resserrée (bloc précédent). */
+  @media (max-height: 520px) and (orientation: landscape) and (min-width: 640px) {
+    body > .container {
+      display: grid;
+      grid-template-columns: minmax(190px, 300px) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: var(--ek-sp-4);
+      padding-top: var(--ek-sp-3);
+      padding-bottom: var(--ek-sp-3);
+      /* La colonne de gauche défile pour son propre compte. Celle de droite
+         n'a normalement rien à faire défiler — mais si la fenêtre est trop
+         courte même pour l'incompressible, mieux vaut défiler que rogner. */
+      overflow-y: auto;
+    }
+    /* Le chapô garde tous ses mots ; c'est LUI qui défile si la fenêtre est
+       trop courte pour eux, sans rien coûter à la conversation. */
+    .page-head {
+      margin-bottom: 0;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .page-head h1 { font-size: var(--ek-fs-h3); margin-bottom: var(--ek-sp-2); }
+    /* La carte occupe toute la hauteur de la rangée. */
+    .card--fil { margin-bottom: 0; height: 100%; min-height: 0; }
+    /* Chaque pixel repris ici est un pixel de conversation : l'en-tête et le
+       pied de la zone de rédaction se resserrent, le fil descend à une bulle. */
+    .fil-entete { padding: var(--ek-sp-2) var(--ek-sp-3); }
+    .fil-interlocuteur .rond { width: 28px; height: 28px; }
+    /* ⚠️ PLUS DE PLANCHER SUR LE FIL À CE PALIER, ET C'EST VOULU. 330 px de
+       fenêtre ne peuvent pas porter à la fois l'en-tête, une bulle entière et
+       la zone de rédaction. Entre les deux, on garde ce qui PERMET D'AGIR :
+       le champ, le trombone et « Envoyer » restent entiers à l'écran, et le
+       fil prend tout ce qui reste — il défile, donc il ne perd rien. Un
+       plancher ici pousserait la zone de rédaction hors de la fenêtre pour
+       gagner quelques pixels de conversation : le mauvais échange. */
+    .card--fil > #fil { min-height: 60px; }
+    .card--fil .ek-fil--autonome { padding: var(--ek-sp-2) var(--ek-sp-3); }
+    .card--fil .ek-compose { padding: var(--ek-sp-2) var(--ek-sp-3); }
+    /* Le champ repart d'une ligne : il grandit tout seul à la frappe, et les
+       pixels ainsi rendus vont à la conversation. */
+    .card--fil .ek-compose textarea { min-height: 38px; }
+    .ek-compose-pied { font-size: var(--ek-fs-xs); }
+  }
+
+  /* ── TÉLÉPHONE COUCHÉ, ÉTROIT (< 640 px) ────────────────────────────────
+     Deux colonnes n'y laisseraient pas de quoi lire une bulle : on reste en
+     une colonne et on resserre tout ce qui précède le fil. Même intention que
+     ci-dessus, moyens plus modestes — et, là encore, AUCUN mot retiré : le
+     chapô ne change que de corps et de largeur de composition. */
+  @media (max-height: 520px) and (orientation: landscape) and (max-width: 639.98px) {
+    body > .container { padding-top: var(--ek-sp-3); padding-bottom: var(--ek-sp-3); }
+    .page-head { margin-bottom: var(--ek-sp-2); }
+    .page-head h1 { font-size: var(--ek-fs-h3); margin-bottom: 2px; }
+    /* Le chapô cesse d'être composé en colonne étroite : sur un écran couché,
+       la pleine largeur lui fait gagner deux lignes sans rien lui retirer. */
+    .page-head p, .page-head .hint { max-width: none; font-size: var(--ek-fs-xs); }
+    .fil-entete { padding: var(--ek-sp-2) var(--ek-sp-3); }
+    .fil-interlocuteur .rond { width: 28px; height: 28px; }
+    /* Même arbitrage qu'au palier large : la zone de rédaction passe avant le
+       plancher du fil (voir la note ci-dessus). */
+    .card--fil > #fil { min-height: 60px; }
+    .card--fil .ek-fil--autonome { padding: var(--ek-sp-2) var(--ek-sp-3); }
+    .card--fil .ek-compose { padding: var(--ek-sp-2) var(--ek-sp-3); }
+    .card--fil .ek-compose textarea { min-height: 38px; }
+    .ek-compose-pied { font-size: var(--ek-fs-xs); }
   }
 </style>
 </head>
@@ -138,7 +339,27 @@
 
       <form class="ek-compose" id="compose" novalidate>
         <label for="message" class="visually-hidden">Votre message</label>
+
+        <!-- Ce qui est SUR LE POINT de partir. `hidden` au chargement, piloté
+             par shared/messagerie.js (creerJointure). data-aide="non" : c'est
+             un état, pas une explication à replier derrière le « ? ». -->
+        <div class="ek-compose-jointure" id="jointure" data-aide="non" hidden></div>
+
         <div class="ek-compose-ligne">
+          <!-- Le sélecteur réel. Masqué par une classe qui le RETIRE À L'ŒIL
+               SANS le retirer du rendu : plusieurs navigateurs refusent
+               d'ouvrir un sélecteur de fichier sur un champ en display:none. -->
+          <label for="fichier" class="visually-hidden">Fichier à joindre</label>
+          <input type="file" id="fichier" name="fichier" class="ek-compose-fichier" />
+          <button
+            type="button"
+            class="ek-compose-joindre"
+            id="joindre"
+            data-icon="paperclip"
+            data-icon-size="19"
+            aria-label="Joindre un fichier à votre message"
+            title="Joindre un fichier (PDF, JPEG ou PNG)"
+          ></button>
           <textarea
             id="message"
             name="message"
@@ -154,7 +375,9 @@
         </div>
         <div class="ek-compose-pied">
           <p class="hint" id="compose-aide" style="margin:0;">
-            Ctrl + Entrée envoie le message. Ne communiquez jamais votre mot de
+            Ctrl + Entrée envoie le message. Vous pouvez joindre un document
+            (PDF, JPEG ou PNG, 5 Mo au plus) — vous pouvez aussi le déposer
+            directement sur la conversation. Ne communiquez jamais votre mot de
             passe ni un code de sécurité par ce canal : votre banque ne vous les
             demandera jamais.
           </p>
@@ -237,6 +460,14 @@
       lire: "/api/client/messages",
       envoyer: "/api/client/messages",
       marquerLu: "/api/client/messages/read",
+      /* PIÈCE JOINTE — la SEULE route cliente de la messagerie qui porte un
+         identifiant, et c'est celui du MESSAGE, déjà présent dans chaque
+         bulle. Le serveur ne se contente pas de le chercher : son `where`
+         remonte jusqu'au titulaire du jeton dans la même clause. La pièce d'un
+         autre client est indiscernable d'une pièce inexistante (404). */
+      piece: function (idMessage) {
+        return "/api/client/messages/" + encodeURIComponent(idMessage) + "/piece";
+      },
       /* Lu UNE FOIS, au chargement, pour dire la vérité dans le chapô — jamais
          sondé. Sert aussi à /app/profile.html : { deuxFacteurs: { active,
          obligatoire, dispenseeLe … } }. */
@@ -290,6 +521,9 @@
     var msgEl = document.getElementById("envoi-msg");
     var compteurEl = document.getElementById("compteur");
     var plusAnciensBtn = document.getElementById("plus-anciens");
+    var joindreBtn = document.getElementById("joindre");
+    var fichierInput = document.getElementById("fichier");
+    var jointureEl = document.getElementById("jointure");
 
     var fil = EKMessagerie.creerFil(filEl, {
       monCote: "CLIENT",
@@ -297,6 +531,41 @@
       libelleEux: "Votre conseiller",
       libelleFil: "Conversation avec votre conseiller",
       autonome: true,
+      /* ── OUVERTURE D'UNE PIÈCE JOINTE ──────────────────────────────────
+         Par fetch + blob, JAMAIS par un <a href> : la route est authentifiée,
+         un lien ordinaire ne porte pas d'en-tête Authorization, et poser le
+         jeton dans l'URL est ce que ce dépôt s'interdit (un jeton en paramètre
+         s'y était déjà retrouvé en clair dans les journaux).
+         Le NOM du fichier écrit sur le disque du titulaire vient du serveur
+         (Content-Disposition) — jamais du nom affiché dans la bulle. */
+      surPiece: function (msg) {
+        if (!msg || !msg.id) return;
+        showMsg(msgEl, "Ouverture de la pièce jointe…", "info");
+        return EKMessagerie.telecharger(ROUTES.piece(msg.id), getToken()).then(
+          function () { showMsg(msgEl, "Pièce jointe téléchargée.", "success"); },
+          function (err) {
+            showMsg(msgEl, (err && err.message) || "Pièce jointe indisponible.", "error");
+          }
+        );
+      },
+    });
+
+    /* ── JOINDRE UN FICHIER ────────────────────────────────────────────────
+       Le contrôle fait ici (taille, extension) n'est qu'un CONFORT : il évite
+       de téléverser 5 Mo pour rien. Le serveur reste seul juge — lui seul lit
+       les PREMIERS OCTETS, et lui seul peut dire qu'un « photo.png » est en
+       réalité un exécutable. Ne jamais présenter ce filtre comme une sécurité.
+       Les réglages réels (plafond, formats) arrivent du serveur à chaque
+       chargement : voir `charge.piecesJointes` dans rafraichir(). */
+    var jointure = EKMessagerie.creerJointure({
+      bouton: joindreBtn,
+      input: fichierInput,
+      zone: jointureEl,
+      /* Le fil entier accepte le glisser-déposer. `dragover` y est annulé, ce
+         qui empêche le navigateur de QUITTER la page pour ouvrir le fichier —
+         emportant au passage le message en cours de rédaction. */
+      cible: filEl,
+      surEtat: function (texte, type) { showMsg(msgEl, texte, type); },
     });
 
     var premierChargementFait = false;
@@ -380,9 +649,20 @@
           champ.setAttribute("maxlength", String(MAX));
           majCompteur();
         }
+        /* Plafond et formats des pièces jointes : servis par le serveur, à
+           chaque réponse. L'écran s'y aligne au lieu d'en tenir une copie qui
+           dériverait — même règle que le plafond de caractères ci-dessus. */
+        if (jointure && charge && charge.piecesJointes) jointure.configurer(charge.piecesJointes);
 
         /* ── LA BANQUE A-T-ELLE MASQUÉ L'HISTORIQUE ? (voir plus haut) ──── */
         var conv = charge && charge.conversation;
+        /* « Votre conseiller a relevé jusqu'ici. » Cette date voyage DÉJÀ dans
+           chaque réponse, y compris les relevés incrémentaux : la marque « Lu »
+           des bulles déjà affichées se met donc à jour SANS UNE REQUÊTE DE
+           PLUS. Sans cela, le sondage ne demandant que « la suite », un
+           message envoyé resterait marqué « Envoyé » pour toujours, même une
+           fois lu. La marque ne recule jamais (shared/messagerie.js §4). */
+        if (conv && conv.luParLaBanqueAt) fil.marquerLuJusqua(conv.luParLaBanqueAt);
         masqueeAt = conv ? conv.masqueeAt || null : masqueeAt;
         var rangMasque = conv ? Number(conv.masqueeJusqua) || 0 : 0;
         if (masqueeJusquaVu !== null && rangMasque !== masqueeJusquaVu) {
@@ -538,8 +818,12 @@
       if (envoiEnCours) return;
 
       var texte = champ.value.replace(/\s+$/, "");
-      if (!texte.trim()) {
-        showMsg(msgEl, "Écrivez d'abord votre message.", "error");
+      var fichier = jointure ? jointure.fichier() : null;
+
+      /* Un fichier SEUL est un envoi valable : « voici mon RIB » n'a pas à
+         être écrit pour que le RIB parte. Le serveur applique la même règle. */
+      if (!texte.trim() && !fichier) {
+        showMsg(msgEl, "Écrivez d'abord votre message, ou joignez un document.", "error");
         champ.focus();
         return;
       }
@@ -551,15 +835,26 @@
       envoiEnCours = true;
       bouton.disabled = true;
       var libelleInitial = boutonLibelle.textContent;
-      boutonLibelle.textContent = "Envoi…";
+      boutonLibelle.textContent = fichier ? "Envoi du document…" : "Envoi…";
       showMsg(msgEl, "", "info");
 
       /* Bulle provisoire : le client voit son texte partir. Sans elle, il
          clique, le champ se vide, et rien n'apparaît pendant l'aller-retour —
-         il réécrit son message ou clique deux fois. */
-      var retirerProvisoire = fil.enAttente(texte);
+         il réécrit son message ou clique deux fois. Le NOM du fichier y figure
+         aussi : un téléversement de 4 Mo prend plusieurs secondes, pendant
+         lesquelles un écran muet invite au double envoi. */
+      var retirerProvisoire = fil.enAttente(texte, fichier ? fichier.name : null);
 
-      api(ROUTES.envoyer, { method: "POST", body: { corps: texte } }).then(function (reponse) {
+      /* ⚠️ PAS api() QUAND IL Y A UN FICHIER : api() sérialise tout corps en
+         JSON (client-app/app.js) et transformerait le fichier en « {} ».
+         EKMessagerie.poster choisit l'emballage — JSON sans fichier, multipart
+         avec — et laisse le navigateur écrire lui-même la frontière multipart.
+         Le jeton part en en-tête, jamais dans l'URL. */
+      EKMessagerie.poster(ROUTES.envoyer, {
+        corps: texte,
+        fichier: fichier,
+        jeton: getToken(),
+      }).then(function (reponse) {
         retirerProvisoire();
         /* Même garde qu'au sondage : le message revient signé du serveur, mais
            il appartient à la session qui l'a envoyé — pas à celle qui aurait
@@ -576,20 +871,36 @@
         if (liste.length) fil.ajouter(liste);
 
         champ.value = "";
+        // La pièce n'est retirée du champ de rédaction qu'UNE FOIS PARTIE :
+        // sur un échec, elle reste sélectionnée et un second clic suffit.
+        if (jointure) jointure.vider();
         majCompteur();
         if (ajusterHauteur) ajusterHauteur();
-        showMsg(msgEl, "Message envoyé à votre conseiller.", "success");
+        showMsg(
+          msgEl,
+          fichier
+            ? "Message et document envoyés à votre conseiller."
+            : "Message envoyé à votre conseiller.",
+          "success"
+        );
         etat(resume());
 
         sondage.reveiller();
         if (!liste.length) sondage.maintenant();
       }, function (err) {
         retirerProvisoire();
-        /* LE TEXTE N'EST PAS EFFACÉ : le champ garde ce que le client a écrit,
-           il n'a qu'à recliquer. Vider le champ sur un échec réseau, c'est lui
-           faire perdre son message. */
+        /* NI LE TEXTE NI LA PIÈCE NE SONT EFFACÉS : le champ garde ce que le
+           client a écrit et le fichier reste sélectionné, il n'a qu'à
+           recliquer. Vider sur un échec réseau, c'est lui faire perdre son
+           message — et lui faire rechercher son fichier dans son appareil. */
         var texteErreur = err && err.message ? err.message : "Envoi impossible.";
-        showMsg(msgEl, texteErreur + " Votre texte est conservé : réessayez.", "error");
+        showMsg(
+          msgEl,
+          texteErreur + (fichier
+            ? " Votre texte et votre document sont conservés : réessayez."
+            : " Votre texte est conservé : réessayez."),
+          "error"
+        );
       }).then(function () {
         envoiEnCours = false;
         bouton.disabled = false;

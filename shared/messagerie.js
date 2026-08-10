@@ -35,6 +35,14 @@
    Les icônes SVG posées ici viennent de shared/icons.js — constantes écrites
    dans le code, jamais de donnée d'API : elles sont hors de ce périmètre.
 
+   3. LE NOM D'UNE PIÈCE JOINTE EST DU TEXTE D'UTILISATEUR, AU MÊME TITRE QUE
+      LE CORPS. Le serveur le nettoie (bidirectionnel, contrôles) et lui recolle
+      l'extension RÉELLE prouvée par les octets, mais il reste écrit par un
+      humain et lu par un conseiller : il descend en textContent, jamais dans un
+      innerHTML, jamais dans un `href` fabriqué, jamais dans un `a.download`.
+      Le téléchargement passe par fetch + blob, et c'est le SERVEUR qui nomme le
+      fichier écrit sur le poste (Content-Disposition).
+
    ═════════════════════════════════════════════════════════════════════════════
    AUTONOMIE
    ═════════════════════════════════════════════════════════════════════════════
@@ -133,13 +141,63 @@
   }
 
   /**
+   * PIÈCE JOINTE d'un message, ou null.
+   *
+   * Forme servie par backend/src/routes/messages.ts (vueMessage) :
+   *   { nom, type, octets, disponible, supprimeeAt }
+   *
+   * `disponible: false` n'est PAS un cas d'erreur à masquer : la banque a
+   * effacé le fichier du serveur (c'est le seul chemin d'effacement du modèle),
+   * et la mention DOIT rester à l'écran. Faire disparaître la ligne ferait
+   * disparaître la preuve qu'un document a été échangé — exactement ce que le
+   * choix « on efface le fichier, pas le message » cherche à éviter.
+   */
+  function pieceDe(m) {
+    var p = m.piece || m.pieceJointe || m.attachment;
+    if (!p || typeof p !== "object") return null;
+    var nom = typeof p.nom === "string" ? p.nom : typeof p.name === "string" ? p.name : "";
+    if (!nom) return null;
+    return {
+      nom: nom,
+      type: typeof p.type === "string" ? p.type : null,
+      octets: Number(p.octets || p.taille || p.sizeBytes || 0) || 0,
+      /* Absent = disponible : un serveur qui ne dit rien n'a rien effacé. */
+      disponible: p.disponible === false ? false : true,
+      supprimeeAt: p.supprimeeAt || p.supprimeeLe || null,
+    };
+  }
+
+  /** Poids lisible. Jamais de fraction sous le mégaoctet : « 812 Ko » suffit. */
+  function poids(octets) {
+    var n = Number(octets) || 0;
+    if (n <= 0) return "";
+    if (n < 1024) return n + " o";
+    if (n < 1024 * 1024) return Math.round(n / 1024) + " Ko";
+    return (n / 1024 / 1024).toFixed(1).replace(".", ",") + " Mo";
+  }
+
+  /** Nom de format lisible, déduit du type CANONIQUE écrit par le serveur. */
+  function formatLisible(type) {
+    if (type === "application/pdf") return "PDF";
+    if (type === "image/jpeg") return "Image JPEG";
+    if (type === "image/png") return "Image PNG";
+    return "Document";
+  }
+
+  /**
    * Clé de dédoublonnage. Un identifiant quand il existe ; sinon une empreinte
    * (côté + date + texte) — sans quoi un sondage qui renverrait deux fois la
    * même fenêtre empilerait les doublons dans le fil.
    */
   function cleDe(m) {
     if (m.id !== undefined && m.id !== null && m.id !== "") return "id:" + String(m.id);
-    return "x:" + m.cote + "|" + String(m.date || "") + "|" + m.texte.slice(0, 120);
+    /* Le nom de la pièce entre dans l'empreinte : un message qui ne porte QU'un
+       fichier a un texte vide, et deux envois de ce genre dans la même
+       milliseconde auraient partagé la même clé — donc un seul serait affiché. */
+    return (
+      "x:" + m.cote + "|" + String(m.date || "") + "|" + m.texte.slice(0, 120) +
+      "|" + (m.piece ? m.piece.nom : "")
+    );
   }
 
   function normaliser(brut, monCote) {
@@ -154,6 +212,7 @@
       auteur: auteurDe(brut),
       date: dateDe(brut),
       lu: brut.luAt || brut.readAt || brut.luLe || null,
+      piece: pieceDe(brut),
     };
     m.cle = cleDe(m);
     return m;
@@ -214,6 +273,16 @@
     if (cleJour(iso) === cleJour(aujourdhui)) return "Aujourd'hui";
     if (cleJour(iso) === cleJour(hier)) return "Hier";
     return v.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  }
+
+  /** Deux messages assez rapprochés pour former un bloc (5 min). Sans date
+   *  exploitable des deux côtés, on ne groupe PAS : mieux vaut une étiquette
+   *  de trop qu'un message attribué au mauvais auteur par un raccourci. */
+  function ecartCourt(a, b) {
+    var da = d(a);
+    var db = d(b);
+    if (!da || !db) return false;
+    return Math.abs(db.getTime() - da.getTime()) < 5 * 60 * 1000;
   }
 
   /** Date courte pour la liste des conversations : « 14:32 » ou « 12/07 ». */
@@ -315,6 +384,10 @@
     var vues = Object.create(null);   // clé → true
     var ordre = [];                   // messages normalisés, dans l'ordre
     var dernierJour = null;
+    var dernierPose = null;           // dernier message RENDU (groupement)
+    /* Dernière relève connue du destinataire, servie par la conversation à
+       chaque tour de sondage. Voir marquerLuJusqua(). */
+    var luJusqua = null;
     var arme = false;                 // aria-live armé ?
     /* Un texte d'attente, un état vide ou un message d'erreur occupe la pile.
        Il doit disparaître dès qu'un vrai message arrive — sinon « Chargement
@@ -340,35 +413,215 @@
     fil.addEventListener("scroll", function () { if (estEnBas()) masquerNeuf(); });
 
     /* ---------------------------------------------------------------------
+       PIÈCE JOINTE D'UNE BULLE
+
+       Un vrai <button> et non un <a> : le fichier n'est pas à une URL qu'un
+       lien pourrait suivre. Il est servi par une route AUTHENTIFIÉE, donc par
+       fetch + en-tête Authorization + blob (voir telecharger(), §8) — un
+       <a href> ne sait pas porter d'en-tête, et mettre le jeton dans l'URL
+       est exactement ce que ce dépôt s'interdit (il l'a déjà payé une fois :
+       un jeton en paramètre s'était retrouvé en clair dans les journaux).
+
+       ⚠️ `piece.nom` EST DU TEXTE D'UTILISATEUR : el() le pose en textContent.
+       --------------------------------------------------------------------- */
+    function pieceJointe(m) {
+      var p = m.piece;
+      var indisponible = !p.disponible;
+
+      /* Effacée par la banque : une MENTION, pas un bouton. Cliquer ne mènerait
+         qu'à un 410 ; et la faire disparaître effacerait la preuve qu'un
+         document a circulé — or c'est tout l'intérêt d'avoir effacé le fichier
+         SANS effacer le message. */
+      var node = el(indisponible ? "div" : "button", "ek-piece" + (indisponible ? " ek-piece--partie" : ""));
+      if (!indisponible) node.type = "button";
+
+      var rond = el("span", "ek-piece-icone");
+      var svg = icone(indisponible ? "trash" : p.type === "application/pdf" ? "document" : "eye", 18);
+      if (svg) rond.appendChild(svg);
+      node.appendChild(rond);
+
+      var corps = el("div", "ek-piece-corps");
+      var nomNode = el("span", "ek-piece-nom", p.nom);
+      /* ⚠️ LE NOM COMPLET AU SURVOL, comme la ligne secondaire juste en
+         dessous. La colonne de texte descend à 87 px dans le fil du
+         back-office sur téléphone : « attestation.pdf » s'y affichait
+         « attestation.p… », donc SANS SON EXTENSION — celle-là même que le
+         serveur recalcule à partir des octets réels pour que l'écran ne mente
+         pas au conseiller. Le nom complet n'existait alors que dans
+         l'`aria-label` du bouton : inatteignable à la souris, et deux pièces
+         différentes pouvaient porter le même libellé visible.
+         `title` est une PROPRIÉTÉ, pas du HTML : le nom, écrit par un
+         utilisateur, n'est jamais interprété (règle d'injection, §1). Il est
+         déjà normalisé côté serveur (lib/privateFiles.js). */
+      nomNode.title = p.nom;
+      corps.appendChild(nomNode);
+      var meta = [];
+      if (indisponible) {
+        meta.push(
+          p.supprimeeAt
+            ? "Supprimée par la banque le " + horodatageComplet(p.supprimeeAt)
+            : "Supprimée par la banque"
+        );
+      } else {
+        meta.push(formatLisible(p.type));
+        if (p.octets) meta.push(poids(p.octets));
+        meta.push("Ouvrir");
+      }
+      var metaNode = el("span", "ek-piece-meta", meta.join(" · "));
+      /* La ligne est tronquée à l'écran (une seule ligne, ellipse) : le titre
+         rend la phrase entière au survol. C'est le cas d'une pièce effacée,
+         dont la mention porte une date longue — « Supprimée par la banque le
+         dimanche 10 août 2026 à 21:32 » ne tient sur aucun téléphone. */
+      metaNode.title = meta.join(" · ");
+      corps.appendChild(metaNode);
+      node.appendChild(corps);
+
+      if (!indisponible) {
+        var fleche = el("span", "ek-piece-action");
+        var dl = icone("download", 17);
+        if (dl) fleche.appendChild(dl);
+        node.appendChild(fleche);
+
+        node.setAttribute("aria-label", "Télécharger la pièce jointe " + p.nom + ", " + formatLisible(p.type));
+        node.addEventListener("click", function () {
+          if (typeof opt.surPiece !== "function" || node.disabled) return;
+          var libelle = corps.querySelector(".ek-piece-meta");
+          var avant = libelle.textContent;
+          node.disabled = true;
+          libelle.textContent = "Ouverture…";
+          var rendre = function () {
+            node.disabled = false;
+            libelle.textContent = avant;
+          };
+          var r;
+          try { r = opt.surPiece(m); } catch (e) { rendre(); return; }
+          if (r && typeof r.then === "function") r.then(rendre, rendre);
+          else rendre();
+        });
+      }
+
+      /* ── SECONDE COMMANDE : EFFACER LE FICHIER (back-office seulement) ────
+         Elle vit dans un CONTENEUR à côté de la pastille, jamais dedans : un
+         <button> ne peut pas en contenir un autre, et l'imbriquer produirait
+         un balisage invalide dont le clic serait ambigu — c'est le genre de
+         détail qui fait supprimer un fichier au lieu de l'ouvrir.
+         Le conteneur n'est créé que si l'écran fournit la commande : l'espace
+         client, lui, n'a rien à effacer. */
+      if (!indisponible && typeof opt.surSupprimerPiece === "function") {
+        var bloc = el("div", "ek-piece-bloc");
+        bloc.appendChild(node);
+        var jeter = el("button", "ek-piece-supprimer");
+        jeter.type = "button";
+        jeter.setAttribute("aria-label", "Supprimer du serveur la pièce jointe " + p.nom);
+        jeter.title = "Supprimer ce fichier du serveur (le message est conservé)";
+        var poubelle = icone("trash", 16);
+        if (poubelle) jeter.appendChild(poubelle);
+        else jeter.textContent = "Supprimer";
+        jeter.addEventListener("click", function () {
+          if (jeter.disabled) return;
+          jeter.disabled = true;
+          var rendre = function () { jeter.disabled = false; };
+          var r;
+          try { r = opt.surSupprimerPiece(m); } catch (e) { rendre(); return; }
+          if (r && typeof r.then === "function") r.then(rendre, rendre);
+          else rendre();
+        });
+        bloc.appendChild(jeter);
+        return bloc;
+      }
+
+      return node;
+    }
+
+    /* ---------------------------------------------------------------------
        Construction d'UNE bulle. Tout est textContent : le corps du message
        ne peut pas devenir du balisage. Voir l'en-tête du fichier.
+
+       @param precedent  message posé juste avant, ou null en tête de journée.
+                         Sert au GROUPEMENT : deux messages du même côté, à
+                         moins de cinq minutes d'écart, forment un bloc et ne
+                         répètent pas le nom de leur auteur. Une conversation
+                         de banque contient beaucoup de messages courts d'affilée
+                         (« bien reçu », « je regarde ») : sans groupement,
+                         l'étiquette en capitales pèse plus que le texte.
        --------------------------------------------------------------------- */
-    function bulle(m) {
-      var node = el("div", "ek-bulle ek-bulle--" + m.camp);
+    function bulle(m, precedent) {
+      var qui = m.auteur || (m.camp === "moi" ? libelleMoi : libelleEux);
+      var suite =
+        !!precedent &&
+        !m.enCours &&
+        !precedent.enCours &&
+        precedent.camp === m.camp &&
+        (precedent.auteur || null) === (m.auteur || null) &&
+        ecartCourt(precedent.date, m.date);
+
+      var node = el("div", "ek-bulle ek-bulle--" + m.camp + (suite ? " ek-bulle--suite" : ""));
       if (m.enCours) node.classList.add("ek-bulle--envoi");
 
-      var qui = m.auteur || (m.camp === "moi" ? libelleMoi : libelleEux);
-      var auteurNode = el("span", "ek-bulle-auteur", qui);
-      /* Étiquette DÉDUITE (le serveur n'a pas nommé l'auteur : c'est le cas de
-         tous les messages du titulaire). Elle est marquée pour que
-         renommerEux() puisse la corriger quand le nom du client arrive — sans
-         jamais toucher aux noms de conseillers, eux, réellement fournis. */
-      if (!m.auteur) auteurNode.setAttribute("data-auteur-deduit", "1");
-      node.appendChild(auteurNode);
+      if (!suite) {
+        var auteurNode = el("span", "ek-bulle-auteur", qui);
+        /* Étiquette DÉDUITE (le serveur n'a pas nommé l'auteur : c'est le cas de
+           tous les messages du titulaire). Elle est marquée pour que
+           renommerEux() puisse la corriger quand le nom du client arrive — sans
+           jamais toucher aux noms de conseillers, eux, réellement fournis. */
+        if (!m.auteur) auteurNode.setAttribute("data-auteur-deduit", "1");
+        node.appendChild(auteurNode);
+      }
 
       /* LE point sensible du projet : createElement + textContent.
          `white-space: pre-wrap` (messagerie.css) rend les retours à la ligne
-         sans qu'un seul <br> soit fabriqué. */
-      node.appendChild(el("p", "ek-bulle-texte", m.texte));
+         sans qu'un seul <br> soit fabriqué.
+         Le paragraphe n'est posé QUE s'il y a du texte : un message qui ne
+         porte qu'un fichier laisserait sinon une ligne vide au-dessus de lui. */
+      if (m.texte) node.appendChild(el("p", "ek-bulle-texte", m.texte));
 
+      if (m.piece) node.appendChild(pieceJointe(m));
+
+      var pied = el("div", "ek-bulle-pied");
       var heureNode = el("span", "ek-bulle-heure", m.enCours ? "Envoi…" : heure(m.date));
       if (m.date) heureNode.title = horodatageComplet(m.date);
-      node.appendChild(heureNode);
+      pied.appendChild(heureNode);
 
-      /* Le lecteur d'écran doit savoir QUI parle et QUAND, sans lire une
-         étiquette en capitales ni une heure hors contexte. */
-      node.setAttribute("aria-label", qui + ", " + (m.date ? horodatageComplet(m.date) : "en cours d'envoi"));
+      /* ── ACCUSÉ DE LECTURE — CE QU'IL DIT, ET CE QU'IL NE DIT PAS ────────
+         Marque posée UNIQUEMENT quand le serveur affirme que le destinataire a
+         relevé le message. Rien n'est affiché dans le cas contraire : le
+         sondage ne demande que « la suite » (?apres=), il ne rafraîchit donc
+         pas le `luAt` des bulles déjà à l'écran, et une mention « non lu » y
+         serait périmée en permanence.
+
+         La règle est la même que celle du chapô de client-app/messages.html :
+         SOUS-DIRE EST SANS DANGER, SUR-DIRE EST LE DÉFAUT. Une bulle peut
+         rester sans marque alors qu'elle vient d'être lue ; aucune ne portera
+         « Lu » sans que ce soit vrai. marquerLuJusqua() (plus bas) rattrape
+         l'écart à chaque tour de sondage, SANS UNE REQUÊTE DE PLUS. */
+      if (m.camp === "moi" && !m.enCours) {
+        var etat = el("span", "ek-bulle-etat");
+        etat.setAttribute("data-lu", m.lu ? "1" : "0");
+        // Sa propre date d'envoi : appliquerLu() la compare à la relève du
+        // destinataire, bulle par bulle, sans dépendre d'un rang d'affichage.
+        etat.setAttribute("data-envoye", m.date ? String(m.date) : "");
+        poserEtatLu(etat, !!m.lu, m.lu);
+        pied.appendChild(etat);
+      }
+      node.appendChild(pied);
+
+      /* Le lecteur d'écran doit savoir QUI parle, QUAND, et si un document est
+         joint — sans lire une étiquette en capitales ni une heure hors contexte. */
+      node.setAttribute(
+        "aria-label",
+        qui + ", " + (m.date ? horodatageComplet(m.date) : "en cours d'envoi") +
+          (m.piece ? ", avec la pièce jointe " + m.piece.nom : "")
+      );
       return node;
+    }
+
+    /** « Lu » (double coche) ou « Envoyé » (coche simple). */
+    function poserEtatLu(node, lu, quand) {
+      vider(node);
+      var svg = icone(lu ? "check-double" : "check", 14);
+      if (svg) node.appendChild(svg);
+      node.appendChild(el("span", "ek-bulle-etat-mot", lu ? "Lu" : "Envoyé"));
+      node.title = lu && quand ? "Lu le " + horodatageComplet(quand) : "Remis à votre destinataire";
     }
 
     function separateurJour(iso) {
@@ -382,17 +635,24 @@
       if (!placeholder) return;
       vider(pile);
       dernierJour = null;
+      dernierPose = null;
       placeholder = false;
     }
 
     function poser(m) {
       var jour = cleJour(m.date);
+      var precedent = dernierPose;
       if (jour && jour !== dernierJour) {
         pile.appendChild(separateurJour(m.date));
         dernierJour = jour;
+        /* Un séparateur de journée ROMPT le bloc : le premier message d'un
+           jour affiche toujours son auteur, sinon il paraît continuer une
+           conversation de la veille. */
+        precedent = null;
       }
-      var node = bulle(m);
+      var node = bulle(m, precedent);
       pile.appendChild(node);
+      dernierPose = m;
       return node;
     }
 
@@ -424,8 +684,10 @@
 
       vider(pile);
       dernierJour = null;
+      dernierPose = null;
       placeholder = false;
       for (var i = 0; i < ordre.length; i++) poser(ordre[i]);
+      appliquerLu();
 
       if (ancrerEnHaut) {
         /* Le contenu a grandi PAR LE HAUT : on décale d'autant pour que le
@@ -435,6 +697,42 @@
 
       if (arme) {
         window.setTimeout(function () { fil.setAttribute("aria-live", etat || "polite"); }, 200);
+      }
+    }
+
+    /* ---------------------------------------------------------------------
+       ACCUSÉS DE LECTURE — MIS À JOUR SANS UNE SEULE REQUÊTE DE PLUS
+
+       Le sondage ne demande que « la suite » (?apres=<seq>) : le `luAt` des
+       bulles DÉJÀ affichées n'y revient jamais, et elles resteraient marquées
+       « Envoyé » pour toujours — y compris longtemps après avoir été lues.
+
+       Mais chaque réponse, incrémentale comprise, porte l'état de la
+       CONVERSATION, et celui-ci contient la dernière relève du destinataire
+       (`luParLaBanqueAt` côté client, `luParLeClientAt` côté back-office).
+       C'est un instant : tout ce que j'ai envoyé AVANT lui a été relevé. Une
+       comparaison de dates suffit donc, sur des données déjà reçues.
+
+       La marque ne RECULE jamais : lire est un fait acquis, et une relève est
+       remise à zéro de façon autoritaire côté serveur — on ne rejoue pas ce
+       compteur à la baisse dans l'affichage.
+       --------------------------------------------------------------------- */
+    function appliquerLu() {
+      if (!luJusqua) return;
+      var limite = d(luJusqua);
+      if (!limite) return;
+      /* Chaque marque porte SA PROPRE date d'envoi (`data-envoye`, posée à la
+         construction). Ne PAS la rechercher par l'index dans `ordre` : celui-ci
+         contient les deux camps, la sélection n'en contient qu'un — les rangs
+         ne coïncident pas, et une bulle serait marquée « Lu » d'après la date
+         d'une autre. */
+      var etats = pile.querySelectorAll('.ek-bulle--moi .ek-bulle-etat[data-lu="0"]');
+      for (var i = 0; i < etats.length; i++) {
+        var node = etats[i];
+        var envoye = d(node.getAttribute("data-envoye"));
+        if (!envoye || envoye.getTime() > limite.getTime()) continue;
+        node.setAttribute("data-lu", "1");
+        poserEtatLu(node, true, luJusqua);
       }
     }
 
@@ -451,10 +749,28 @@
         vues = Object.create(null);
         ordre = [];
         dernierJour = null;
+        dernierPose = null;
+        luJusqua = null;
         arme = false;
         placeholder = false;
         fil.setAttribute("aria-live", "off");
         masquerNeuf();
+      },
+
+      /**
+       * « Le destinataire a relevé sa messagerie jusqu'ici. »
+       *
+       * @param {string} iso  conversation.luParLaBanqueAt (espace client) ou
+       *                      conversation.luParLeClientAt (back-office).
+       * Aucune requête : cette valeur arrive déjà dans chaque réponse de fil.
+       */
+      marquerLuJusqua: function (iso) {
+        if (!iso) return;
+        var v = d(iso);
+        var actuel = d(luJusqua);
+        if (!v || (actuel && v.getTime() <= actuel.getTime())) return;
+        luJusqua = iso;
+        appliquerLu();
       },
 
       /**
@@ -507,6 +823,10 @@
         if (desordre) {
           ordre.sort(comparer);
           rendreTout(false);
+        } else {
+          /* Les bulles neuves peuvent déjà être couvertes par la dernière
+             relève connue (message envoyé pendant que l'autre lisait). */
+          appliquerLu();
         }
 
         /* Auto-défilement : on descend si le lecteur était DÉJÀ en bas, ou
@@ -534,15 +854,27 @@
        * Sans elle, le client tape, clique, et son texte disparaît sans trace
        * pendant la seconde que dure l'aller-retour.
        */
-      enAttente: function (texte) {
+      enAttente: function (texte, nomPiece) {
         nettoyerPlaceholder();
-        var provisoire = { texte: texte, camp: "moi", date: new Date().toISOString(), enCours: true };
+        var provisoire = {
+          texte: texte,
+          camp: "moi",
+          date: new Date().toISOString(),
+          enCours: true,
+          /* La pièce est déjà nommée à l'écran pendant l'envoi : sans cela,
+             joindre un fichier de 4 Mo ne montre RIEN pendant tout le
+             téléversement, et l'utilisateur reclique. `disponible: true` :
+             elle n'est pas encore partie, elle n'a évidemment pas été effacée.
+             Le bouton reste inerte (aucun surPiece n'est câblé sur une bulle
+             provisoire : le message n'a pas encore d'identifiant). */
+          piece: nomPiece ? { nom: String(nomPiece), type: null, octets: 0, disponible: true } : null,
+        };
         var jour = cleJour(provisoire.date);
         if (jour && jour !== dernierJour) {
           pile.appendChild(separateurJour(provisoire.date));
           dernierJour = jour;
         }
-        var node = bulle(provisoire);
+        var node = bulle(provisoire, null);
         pile.appendChild(node);
         defilerEnBas(true);
         masquerNeuf();
@@ -557,6 +889,7 @@
         vues = Object.create(null);
         ordre = [];
         dernierJour = null;
+        dernierPose = null;
         placeholder = true;
         masquerNeuf();
 
@@ -577,6 +910,7 @@
       /** Ligne d'attente pendant le premier chargement. */
       montrerChargement: function (texte) {
         vider(pile);
+        dernierPose = null;
         placeholder = true;
         var p = el("p", "empty", texte || "Chargement de la conversation…");
         p.setAttribute("data-aide", "non");
@@ -589,6 +923,7 @@
         vues = Object.create(null);
         ordre = [];
         dernierJour = null;
+        dernierPose = null;
         placeholder = true;
         var bloc = el("div", "msg error", texte || "Conversation indisponible.");
         bloc.setAttribute("role", "alert");
@@ -1029,15 +1364,297 @@
     });
   }
 
+  /* ==========================================================================
+     8. PIÈCES JOINTES — DÉPÔT ET RELECTURE, CÔTÉ ÉCRAN
+     --------------------------------------------------------------------------
+     Trois fonctions écrites ICI plutôt que dans chacune des deux pages, pour
+     la même raison que le reste du fichier : le titulaire et le conseiller
+     doivent déposer et relire par le MÊME chemin. Une copie par écran aurait
+     divergé, et c'est du côté du back-office que la divergence coûte le plus.
+
+     ⚠️ AUCUNE DE CES FONCTIONS NE FABRIQUE D'URL PORTANT UN JETON. Le fichier
+     est servi par une route authentifiée : on passe par fetch + en-tête
+     Authorization + blob. Mettre le jeton dans l'URL est exactement ce que ce
+     dépôt s'interdit — il l'a déjà payé une fois, un jeton en paramètre s'était
+     retrouvé en clair dans les journaux du serveur.
+     ========================================================================== */
+
+  /** Réglages par défaut, écrasés par ce que le serveur sert (`piecesJointes`). */
+  var PIECE_DEFAUT = {
+    maxOctets: 5 * 1024 * 1024,
+    extensions: [".pdf", ".jpg", ".jpeg", ".png"],
+    types: ["application/pdf", "image/jpeg", "image/png"],
+    libelle: "PDF, JPEG ou PNG, 5 Mo au plus",
+  };
+
+  /**
+   * Bouton « joindre », sélecteur de fichier, dépôt par glisser-déposer, et la
+   * pastille qui montre ce qui est sur le point de partir.
+   *
+   * LE CONTRÔLE D'ÉCRAN N'EST QU'UN CONFORT. Le serveur reste seul juge : il
+   * lit les PREMIERS OCTETS du fichier, et lui seul peut dire qu'un
+   * « photo.png » est en réalité un exécutable. Ce qui est vérifié ici — la
+   * taille et l'extension — évite un aller-retour de 5 Mo pour rien, rien de
+   * plus. Ne jamais présenter ce filtre comme une sécurité.
+   *
+   * @param {Object} options
+   *        bouton   <button> qui ouvre le sélecteur
+   *        input    <input type="file"> (masqué)
+   *        zone     conteneur où s'affiche la pastille du fichier choisi
+   *        cible    élément qui accepte le glisser-déposer (facultatif)
+   *        surEtat  fonction(texte, type) pour dire un refus (.msg role=status)
+   */
+  function creerJointure(options) {
+    var opt = options || {};
+    var input = opt.input;
+    var zone = opt.zone;
+    if (!input || !zone) return null;
+
+    var reglages = {
+      maxOctets: PIECE_DEFAUT.maxOctets,
+      extensions: PIECE_DEFAUT.extensions.slice(),
+      types: PIECE_DEFAUT.types.slice(),
+      libelle: PIECE_DEFAUT.libelle,
+    };
+    var choisi = null;
+
+    function dire(texte, type) {
+      if (typeof opt.surEtat === "function") opt.surEtat(texte, type || "error");
+    }
+
+    function extensionOk(nom) {
+      var bas = String(nom || "").toLowerCase();
+      for (var i = 0; i < reglages.extensions.length; i++) {
+        var e = reglages.extensions[i];
+        if (bas.slice(-e.length) === e) return true;
+      }
+      return false;
+    }
+
+    function rendre() {
+      vider(zone);
+      zone.hidden = !choisi;
+      if (!choisi) return;
+
+      var pastille = el("div", "ek-jointure");
+      var rond = el("span", "ek-jointure-icone");
+      var svg = icone("document", 17);
+      if (svg) rond.appendChild(svg);
+      pastille.appendChild(rond);
+
+      var corps = el("div", "ek-jointure-corps");
+      /* ⚠️ NOM CHOISI PAR L'UTILISATEUR : textContent. Il ne sera d'ailleurs
+         pas celui qu'affichera la bulle — le serveur recompose le nom avec
+         l'extension RÉELLE, celle que les octets prouvent. */
+      corps.appendChild(el("span", "ek-jointure-nom", choisi.name));
+      corps.appendChild(el("span", "ek-jointure-meta", poids(choisi.size)));
+      pastille.appendChild(corps);
+
+      var retirer = el("button", "ek-jointure-retirer");
+      retirer.type = "button";
+      retirer.setAttribute("aria-label", "Retirer la pièce jointe " + choisi.name);
+      var croix = icone("close", 15);
+      if (croix) retirer.appendChild(croix);
+      else retirer.textContent = "×";
+      retirer.addEventListener("click", function () { commandes.vider(); });
+      pastille.appendChild(retirer);
+
+      zone.appendChild(pastille);
+    }
+
+    function accepter(fichier) {
+      if (!fichier) return false;
+      if (!fichier.size) {
+        dire("Ce fichier est vide.", "error");
+        return false;
+      }
+      if (fichier.size > reglages.maxOctets) {
+        dire(
+          "Ce fichier pèse " + poids(fichier.size) + " : la limite est de " +
+            poids(reglages.maxOctets) + ".",
+          "error"
+        );
+        return false;
+      }
+      if (!extensionOk(fichier.name)) {
+        dire("Formats acceptés : " + reglages.libelle + ".", "error");
+        return false;
+      }
+      choisi = fichier;
+      rendre();
+      dire("", "info");
+      return true;
+    }
+
+    input.addEventListener("change", function () {
+      var f = input.files && input.files[0];
+      if (!accepter(f)) input.value = "";
+    });
+
+    if (opt.bouton) {
+      opt.bouton.addEventListener("click", function () { input.click(); });
+    }
+
+    /* GLISSER-DÉPOSER sur le fil. `dragover` DOIT être annulé, sinon le
+       navigateur QUITTE LA PAGE pour ouvrir le fichier — et la messagerie
+       disparaît avec le message en cours de rédaction. */
+    if (opt.cible) {
+      var surligner = function (actif) {
+        opt.cible.classList.toggle("est-survol", !!actif);
+      };
+      opt.cible.addEventListener("dragover", function (e) {
+        e.preventDefault();
+        surligner(true);
+      });
+      opt.cible.addEventListener("dragleave", function () { surligner(false); });
+      opt.cible.addEventListener("drop", function (e) {
+        e.preventDefault();
+        surligner(false);
+        var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) accepter(f);
+      });
+    }
+
+    /* Nommé « commandes » et non « api » : ce module ne doit RIEN devoir au
+       api() des deux frontends (voir l'en-tête, § AUTONOMIE), et un homonyme
+       local invite tôt ou tard à l'appeler par mégarde. */
+    var commandes = {
+      /** Fichier prêt à partir, ou null. */
+      fichier: function () { return choisi; },
+      vider: function () {
+        choisi = null;
+        input.value = "";
+        rendre();
+      },
+      /** Aligne l'écran sur ce que le serveur annonce (`charge.piecesJointes`). */
+      configurer: function (servi) {
+        if (!servi || typeof servi !== "object") return;
+        if (Number(servi.maxOctets) > 0) reglages.maxOctets = Number(servi.maxOctets);
+        if (Array.isArray(servi.extensions) && servi.extensions.length) {
+          reglages.extensions = servi.extensions.slice();
+        }
+        if (Array.isArray(servi.types) && servi.types.length) reglages.types = servi.types.slice();
+        if (typeof servi.libelle === "string" && servi.libelle) reglages.libelle = servi.libelle;
+        input.setAttribute("accept", reglages.extensions.concat(reglages.types).join(","));
+      },
+      reglages: function () { return reglages; },
+    };
+    input.setAttribute("accept", reglages.extensions.concat(reglages.types).join(","));
+    rendre();
+    return commandes;
+  }
+
+  /** Message d'erreur lisible tiré d'une réponse JSON (objet zod compris). */
+  function messageErreur(data, statut) {
+    var brut = data && data.error;
+    if (typeof brut === "string" && brut.trim()) return brut;
+    if (brut && brut.formErrors && brut.formErrors[0]) return brut.formErrors[0];
+    if (statut === 401) return "Session expirée : reconnectez-vous.";
+    if (statut === 413) return "Fichier trop volumineux.";
+    return "Erreur " + statut;
+  }
+
+  /**
+   * Envoie un message, AVEC ou SANS pièce jointe.
+   *
+   * Deux emballages, une seule fonction :
+   *  · sans fichier → JSON, exactement ce que faisait api() ;
+   *  · avec fichier → multipart, parce que api() sérialise tout corps en JSON
+   *    (client-app/app.js) et transformerait le fichier en « {} ».
+   *
+   * ⚠️ ON NE POSE PAS `Content-Type` À LA MAIN sur le multipart : le
+   * navigateur doit écrire lui-même la FRONTIÈRE, qu'il est seul à connaître.
+   * Un `Content-Type: multipart/form-data` sans `boundary=` fait échouer
+   * l'analyse côté serveur.
+   *
+   * ⚠️ LE CHAMP `corps` EST AJOUTÉ AVANT LE FICHIER, et ce n'est pas
+   * cosmétique : côté serveur, busboy remplit les champs AU FIL de l'analyse
+   * et le gestionnaire s'arrête sur la première partie de type fichier. Un
+   * `corps` placé après ne serait pas garanti présent.
+   */
+  function poster(url, options) {
+    var opt = options || {};
+    var entetes = {};
+    if (opt.jeton) entetes.Authorization = "Bearer " + opt.jeton;
+
+    var corpsRequete;
+    if (opt.fichier) {
+      var fd = new FormData();
+      fd.append("corps", String(opt.corps || ""));
+      fd.append("file", opt.fichier, opt.fichier.name);
+      corpsRequete = fd;
+    } else {
+      entetes["Content-Type"] = "application/json";
+      corpsRequete = JSON.stringify({ corps: String(opt.corps || "") });
+    }
+
+    return fetch(url, { method: "POST", headers: entetes, body: corpsRequete }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error(messageErreur(data, res.status));
+        return data;
+      });
+    });
+  }
+
+  /**
+   * Télécharge une pièce jointe servie par une route AUTHENTIFIÉE.
+   *
+   * Un <a href> ordinaire ne sait pas porter d'en-tête Authorization : on passe
+   * donc par fetch, puis on fabrique un lien sur le blob reçu.
+   *
+   * ⚠️ LE NOM DU FICHIER ÉCRIT SUR LE POSTE VIENT DU SERVEUR
+   * (Content-Disposition), JAMAIS du nom affiché dans la bulle. C'est la
+   * seconde moitié du correctif audité sur les pièces du dossier : vérifier les
+   * octets empêche de STOCKER un exécutable, mais tant que le nom vient du
+   * déposant, le fichier arrive dans le dossier « Téléchargements » du
+   * conseiller sous l'extension que le client a voulue — et `attachment`,
+   * `nosniff` et `sandbox` n'y peuvent rien, ils gouvernent une navigation, pas
+   * un a.download. Le repli ci-dessous est une constante du code, pas une
+   * donnée d'API.
+   */
+  function telecharger(url, jeton) {
+    return fetch(url, {
+      headers: jeton ? { Authorization: "Bearer " + jeton } : {},
+      cache: "no-store",
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          throw new Error(messageErreur(data, res.status));
+        });
+      }
+      return res.blob().then(function (blob) {
+        var entete = res.headers.get("Content-Disposition") || "";
+        var trouve = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(entete);
+        var nom = "piece-jointe";
+        if (trouve && trouve[1]) {
+          try { nom = decodeURIComponent(trouve[1]); } catch (e) { nom = trouve[1]; }
+        }
+        var objet = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = objet;
+        a.download = nom;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        /* Révoqué en différé : Safari lit l'objet APRÈS le clic, le libérer
+           tout de suite y produit un fichier vide. */
+        window.setTimeout(function () { URL.revokeObjectURL(objet); }, 30000);
+        return nom;
+      });
+    });
+  }
+
   /* ========================================================================== */
 
   window.EKMessagerie = {
     MAX_CARACTERES: MAX_CARACTERES,
+    PIECE_DEFAUT: PIECE_DEFAUT,
     normaliser: normaliser,
     extraireListe: extraireListe,
     creerFil: creerFil,
     creerSondage: creerSondage,
     creerGardeIdentite: creerGardeIdentite,
+    creerJointure: creerJointure,
     rendreConversations: rendreConversations,
     autoTaille: autoTaille,
     initiales: initiales,
@@ -1045,5 +1662,8 @@
     libelleJour: libelleJour,
     dateCourte: dateCourte,
     horodatageComplet: horodatageComplet,
+    poids: poids,
+    poster: poster,
+    telecharger: telecharger,
   };
 })(window, document);

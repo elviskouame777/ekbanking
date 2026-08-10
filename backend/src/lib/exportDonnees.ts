@@ -596,10 +596,40 @@ export async function composerExportClient(userId: string, contexte: ContexteExp
             body: true,
             createdAt: true,
             readAt: true,
+            /* PIÈCES JOINTES — MÉTADONNÉES SEULEMENT, comme les pièces du
+               dossier au §8 : ni base64, ni contenu. Mais il fallait les
+               NOMMER. Sans elles, un message qui ne portait qu'un fichier
+               apparaissait dans l'export comme un corps vide : le titulaire
+               lisait « rien » là où il avait envoyé son RIB. Or c'est
+               précisément cet export qui fait tenir l'argument du masquage
+               administratif — « la banque n'ampute pas votre droit d'accès,
+               vos messages y figurent tous ». L'argument devait valoir aussi
+               pour ce qui a été échangé en fichier.
+               `attachmentStoredName` n'est PAS nommé ici : le nom sur le
+               disque ne quitte pas le serveur. Les pièces restent
+               téléchargeables une par une depuis la messagerie. */
+            attachmentName: true,
+            attachmentMime: true,
+            attachmentSize: true,
+            attachmentDeletedAt: true,
           },
         }),
       ])
-    : [0, [] as { seq: number; senderType: string; senderName: string | null; body: string; createdAt: Date; readAt: Date | null }[]];
+    : [
+        0,
+        [] as {
+          seq: number;
+          senderType: string;
+          senderName: string | null;
+          body: string;
+          createdAt: Date;
+          readAt: Date | null;
+          attachmentName: string | null;
+          attachmentMime: string | null;
+          attachmentSize: number | null;
+          attachmentDeletedAt: Date | null;
+        }[],
+      ];
 
   const messagerie = {
     ouverteLe: fil?.createdAt ?? null,
@@ -615,6 +645,18 @@ export async function composerExportClient(userId: string, contexte: ContexteExp
           corps: m.body,
           envoyeLe: m.createdAt,
           luLe: m.readAt,
+          /* null quand le message n'en portait pas. `supprimeeLe` renseigné =
+             la banque a effacé le fichier du serveur (seul chemin
+             d'effacement du modèle Message) ; la mention subsiste, et c'est
+             elle qui empêche un échange de disparaître sans trace. */
+          pieceJointe: m.attachmentName
+            ? {
+                nom: m.attachmentName,
+                type: m.attachmentMime,
+                octets: m.attachmentSize,
+                supprimeeLe: m.attachmentDeletedAt,
+              }
+            : null,
         })),
       totalMessages
     ),

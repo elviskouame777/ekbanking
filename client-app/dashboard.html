@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Mes comptes — EKBANKING</title>
 <link rel="stylesheet" href="/shared/theme.css" />
+<!-- Le dessin de la carte bancaire, partagé avec « Mes cartes ». Chargé AVANT
+     le <style> local, qui n'ajuste que sa POSE sur l'aplat vert du solde. -->
+<link rel="stylesheet" href="/shared/carte.css" />
 <link rel="stylesheet" href="style.css" />
 <style>
   /* ------------------------------------------------------------------
@@ -33,14 +36,22 @@
     color: var(--ek-green);
   }
 
-  /* La carte de solde est l'élément héros : pleine largeur quand il n'y a
-     qu'un compte, deux colonnes au-delà (auto-fit efface les pistes vides). */
-  /* min(320px, 100%) et non 320px sec : sur un écran de 320px la colonne
-     utile ne fait que 288px, et un plancher de piste à 320px faisait déborder
-     la PAGE de 32px (défilement horizontal). Le plancher devient fluide. */
+  /* La carte de solde est l'élément héros.
+     min(560px, 100%) et non 560px sec : sur un écran de 320px la colonne
+     utile ne fait que 288px, et un plancher de piste rigide ferait déborder
+     la PAGE (défilement horizontal). Le plancher reste donc fluide.
+
+     POURQUOI 560 ET NON PLUS 320. Un bloc de compte porte désormais DEUX
+     colonnes — le solde et son IBAN d'un côté, la carte bancaire de l'autre.
+     Avec un plancher de piste à 320px, trois comptes tenaient sur une ligne
+     de 1032px : chaque bloc tombait à ~330px, la carte n'avait plus de place
+     à droite et repassait systématiquement SOUS l'IBAN, y compris sur un
+     grand écran. Le plancher dit maintenant ce qu'un bloc réclame vraiment
+     pour tenir ses deux colonnes ; en dessous, il en occupe une seule et la
+     carte passe dessous — ce qui est le repli voulu, pas un accident. */
   #accounts {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(560px, 100%), 1fr));
     gap: var(--ek-sp-4);
   }
   #accounts .balance-card {
@@ -85,8 +96,124 @@
     opacity: 0.75;
   }
 
+  /* ==================================================================
+     LA CARTE BANCAIRE, À L'OPPOSÉ DU BLOC IBAN
+
+     Le bloc de solde se coupe en deux colonnes : à gauche l'identité du
+     compte (numéro, IBAN, solde, contre-valeur), à droite la carte qui lui
+     est rattachée. Une seule rangée en `flex-wrap`, et non une grille à
+     deux pistes : le repli doit dépendre de la LARGEUR DU BLOC — qui varie
+     avec le nombre de comptes — et pas d'un point d'arrêt de fenêtre.
+     Sous cette largeur, la carte passe proprement SOUS l'IBAN.
+
+     `.balance-main` porte un facteur de croissance écrasant (999 contre 1) :
+     tout l'espace disponible va au solde, qui reste l'élément héros de cet
+     écran. La colonne de droite ne dépasse jamais 320px — au-delà, une
+     carte bancaire cesse d'être une vignette et concurrence le montant.
+     ================================================================== */
+  .balance-split {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--ek-sp-5);
+  }
+  /* ⚠️ EN `rem`, PAS EN PIXELS — et c'est ce qui garde les quatre derniers
+     chiffres à l'écran. À racine 16 px, 15rem valent exactement les 240 px
+     d'avant : rien ne bouge au réglage par défaut. Mais quand l'utilisateur
+     relève la taille de police de son navigateur, la colonne grandit avec le
+     texte au lieu de rester figée — sans quoi le numéro masqué débordait de la
+     vignette et `overflow: hidden` en coupait la fin (mesuré : 0 des 67 px des
+     quatre chiffres visibles à racine 24 px). Voir shared/carte.css,
+     `.bank-card--compact .bank-card-number`, qui porte l'autre moitié. */
+  .balance-main { flex: 999 1 15rem; min-width: 0; }
+  .balance-aside {
+    flex: 1 1 15rem;
+    max-width: 20rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ek-sp-2);
+  }
+
+  /* La carte est posée SUR l'aplat vert du solde : sans ce liseré, une carte
+     de gamme STANDARD — verte elle aussi — se fondrait dans le fond. Le
+     liseré s'ajoute à l'ombre du composant partagé, il ne la remplace pas. */
+  .balance-aside .bank-card {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.30), var(--ek-shadow-lift);
+  }
+
+  /* Ce que la carte NE PEUT PAS dire d'elle-même : pourquoi elle est éteinte,
+     combien d'autres cartes dorment sur ce compte, où aller pour agir.
+     Écrit sur le vert, donc dans les tokens « sur vert ». */
+  .card-slot-note {
+    margin: 0;
+    color: var(--ek-on-green-muted);
+    font-size: var(--ek-fs-xs);
+    line-height: 1.5;
+  }
+  .card-slot-note.is-warn { color: var(--ek-white); }
+
+  /* Renvoi vers « Mes cartes ». Bouton fantôme dessiné pour le fond vert,
+     même recette que .iban-copy : le .btn du thème y perdrait son contraste. */
+  .card-slot-link {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    margin-top: 2px;
+    padding: 5px 14px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.32);
+    border-radius: var(--ek-r-pill);
+    color: var(--ek-white);
+    font-size: var(--ek-fs-xs);
+    font-weight: 500;
+    letter-spacing: var(--ek-track-caps);
+    text-transform: uppercase;
+    text-decoration: none;
+    transition: background var(--ek-t-fast), border-color var(--ek-t-fast);
+  }
+  .balance-card .card-slot-link { color: var(--ek-white); }
+  .card-slot-link:hover {
+    background: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.5);
+  }
+  @media (pointer: coarse) {
+    .card-slot-link { min-height: 44px; padding: 5px 18px; }
+  }
+
+  /* AUCUNE CARTE SUR CE COMPTE : une invitation, jamais un trou.
+     Le gabarit reprend la hauteur de la carte compacte pour que la colonne
+     ne s'effondre pas, et le liseré pointillé dit qu'il n'y a rien encore. */
+  .card-invite {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--ek-sp-2);
+    min-height: clamp(158px, 46vw, 184px);
+    padding: var(--ek-sp-4);
+    border: 1px dashed rgba(255, 255, 255, 0.34);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .card-invite-title {
+    margin: 0;
+    color: var(--ek-white);
+    font-size: var(--ek-fs-sm);
+    font-weight: 600;
+  }
+
+  /* Contraste forcé : le thème borde .badge et .btn, pas ces deux-là. Sans
+     cela, l'invitation perdait son cadre et le renvoi vers « Mes cartes »
+     ressemblait à du texte ordinaire. */
+  @media (forced-colors: active) {
+    .card-invite { border-color: CanvasText; }
+    .card-slot-link { border: 1px solid LinkText; }
+  }
+
   @media (max-width: 420px) {
     #accounts .balance-card { padding: var(--ek-sp-5) var(--ek-sp-4); }
+    .balance-split { gap: var(--ek-sp-4); }
   }
 
   /* Sous-titre du relevé : rappelle de quel compte viennent les opérations. */
@@ -124,6 +251,10 @@
        remplit les [data-icon] statiques au DOMContentLoaded. -->
   <script src="/shared/site-config.js"></script>
   <script src="/shared/icons.js"></script>
+  <!-- Le dessin de la carte bancaire, ses listes blanches et ses libellés.
+       Même source que « Mes cartes ». Sans defer : le script en ligne
+       l'appelle dès le premier rendu des comptes. -->
+  <script src="/shared/carte.js"></script>
   <script src="app.js"></script>
 <!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
      module s execute apres renderNav(), donc sur une barre deja construite. -->
@@ -183,6 +314,16 @@
 
     function typeLabel(t) {
       return t === "CHECKING" ? "Compte courant" : "Épargne";
+    }
+
+    /* Nom gravé sur la carte quand la carte elle-même n'en porte pas encore
+       (holderName nul tant qu'un conseiller ne l'a pas renseigné). Repli, et
+       non source : dès que l'API donne un nom, c'est le sien qui s'affiche. */
+    function cardHolder() {
+      const u = getUser();
+      if (!u) return "Titulaire";
+      const name = [u.firstName, u.lastName].filter(Boolean).join(" ").trim();
+      return name || "Titulaire";
     }
 
     // ---------------------------------------------------------------
@@ -497,14 +638,154 @@
       return panel;
     }
 
+    // ===============================================================
+    // LA CARTE BANCAIRE DU COMPTE
+    // ---------------------------------------------------------------
+    // CE QUI NE SORT JAMAIS D'ICI : le numéro complet et le CVV.
+    // Cet écran n'interroge QUE GET /api/client/cards, dont la projection
+    // s'arrête à last4 / gamme / format / état. Il n'appelle JAMAIS
+    // POST /api/client/cards/:id/reveal — la révélation reste un geste
+    // explicite du titulaire, sur la page « Mes cartes », sur une carte
+    // ACTIVE, avec son masquage automatique au bout de 60 secondes.
+    // Aucun bouton d'affichage n'est donc proposé ici, quel que soit l'état.
+    //
+    // Les quatre cas sont écrits en toutes lettres, jamais devinés à la
+    // couleur : carte active, carte non activée, carte bloquée (ou en
+    // attente / rejetée), et compte sans aucune carte.
+    // ===============================================================
+
+    /** Une carte par compte, indexée à la volée : { accountId → [cartes] }. */
+    function grouperCartesParCompte(cartes) {
+      const parCompte = new Map();
+      (cartes || []).forEach((c) => {
+        if (!c || !c.accountId) return;
+        if (!parCompte.has(c.accountId)) parCompte.set(c.accountId, []);
+        parCompte.get(c.accountId).push(c);
+      });
+      return parCompte;
+    }
+
+    /* Cas « les cartes sont peintes avant l'arrivée de la configuration de
+       marque » : le logo imprimé sur la carte est reposé quand elle arrive.
+       Sans logo téléversé, le logotype texte reste affiché — rien ne casse. */
+    if (window.EKSite && typeof EKSite.onReady === "function") {
+      EKSite.onReady(() => {
+        try { EKCarte.appliquerMarque(document.getElementById("accounts")); } catch (err) { /* la marque n'emporte pas le solde */ }
+      });
+    }
+
+    /** Renvoi vers la page qui, elle, sait révéler et demander une carte. */
+    function lienCartes(libelle) {
+      const a = document.createElement("a");
+      a.className = "card-slot-link";
+      a.href = "cards.html";
+      a.textContent = libelle;
+      return a;
+    }
+
+    function noteCarte(texte, fort) {
+      const p = el("p", fort ? "card-slot-note is-warn" : "card-slot-note", texte);
+      /* Cette ligne ne commente pas l'écran : elle DIT l'état de la carte —
+         pourquoi son numéro n'est pas consultable, ce qu'il faut attendre.
+         Un tel retour ne se replie jamais derrière le bouton « ? ». */
+      p.setAttribute("data-aide", "non");
+      return p;
+    }
+
+    /**
+     * Remplit la colonne de droite d'un compte.
+     * @param {Element} aside   la colonne à peindre (vidée à chaque appel).
+     * @param {object}  compte  la ligne de /api/client/accounts.
+     * @param {Array|null} cartes  les cartes DE CE COMPTE, ou null si l'appel
+     *        /api/client/cards a échoué — on ne conclut alors PAS « aucune
+     *        carte », ce serait une contre-vérité pour un titulaire qui en a.
+     */
+    function peindreCarte(aside, compte, cartes) {
+      const enfants = [];
+
+      if (cartes === null) {
+        enfants.push(noteCarte("Vos cartes n'ont pas pu être chargées pour le moment.", true));
+        enfants.push(lienCartes("Mes cartes"));
+        aside.replaceChildren(...enfants);
+        return;
+      }
+
+      // --- Cas 4 : aucune carte sur ce compte -------------------------
+      if (!cartes.length) {
+        const invite = el("div", "card-invite");
+        if (compte.status === "CLOSED") {
+          /* Le serveur refuse toute nouvelle carte sur un compte clôturé
+             (409, routes/client.ts) : proposer d'en demander une serait
+             envoyer le titulaire vers un refus. On dit pourquoi. */
+          invite.appendChild(el("p", "card-invite-title", "Aucune carte"));
+          invite.appendChild(noteCarte(
+            "Ce compte est clôturé : aucune carte ne peut plus y être rattachée."));
+        } else {
+          invite.appendChild(el("p", "card-invite-title", "Aucune carte sur ce compte"));
+          invite.appendChild(noteCarte(
+            "Vous pouvez en demander une : elle est émise après validation par votre conseiller."));
+          invite.appendChild(lienCartes("Demander une carte"));
+        }
+        aside.replaceChildren(invite);
+        return;
+      }
+
+      // --- Cas 1 à 3 : une carte existe -------------------------------
+      const carte = EKCarte.carteAMettreEnAvant(cartes);
+      /* Le visuel arrive numéro MASQUÉ (« •••• •••• •••• 1234 ») et champ CVV
+         vide : le module ne reçoit rien d'autre, et cet écran ne lui écrit
+         jamais rien de plus. */
+      enfants.push(EKCarte.creerVisuel(carte, { titulaire: cardHolder(), compact: true }));
+
+      /* Une carte qui ne sert pas doit le DIRE. phraseEtat couvre non
+         activée, bloquée, en attente et rejetée — et se tait sur une carte
+         active, qui n'a rien à expliquer. */
+      const phrase = EKCarte.phraseEtat(carte);
+      if (phrase) {
+        enfants.push(noteCarte(phrase, true));
+      } else {
+        enfants.push(noteCarte(
+          "Numéro complet et CVV consultables à votre demande, depuis « Mes cartes »."));
+      }
+
+      /* Les autres cartes du compte ne sont pas cachées : elles sont
+         différées, et annoncées comme telles. */
+      if (cartes.length > 1) {
+        const autres = cartes.length - 1;
+        enfants.push(noteCarte(autres > 1
+          ? `${autres} autres cartes sont rattachées à ce compte.`
+          : "Une autre carte est rattachée à ce compte."));
+      }
+
+      enfants.push(lienCartes("Gérer mes cartes"));
+      aside.replaceChildren(...enfants);
+      /* Logo de marque imprimé sur la carte : le sous-arbre vient d'être
+         inséré, la passe automatique de site-config.js ne l'a jamais vu. */
+      EKCarte.appliquerMarque(aside);
+    }
+
     // ---------------------------------------------------------------
     // Rendu d'un compte
     // ---------------------------------------------------------------
-    function renderAccount(a) {
-      /* Le compte devient un BLOC : l'aplat vert (solde, IBAN) puis le
+    /**
+     * @param {object} a       compte.
+     * @param {Map} colonnes   reçoit { accountId → élément de colonne } pour
+     *        que les cartes, chargées ensuite, sachent où se peindre. Le
+     *        solde s'affiche ainsi SANS attendre l'appel /api/client/cards :
+     *        une carte lente ne doit jamais retarder un montant.
+     */
+    function renderAccount(a, colonnes) {
+      /* Le compte devient un BLOC : l'aplat vert (solde, IBAN, carte) puis le
          panneau blanc des documents. #accounts reste la grille. */
       const bloc = el("div", "account-block");
       const box = el("div", "balance-card");
+
+      /* Deux colonnes DANS l'aplat vert : l'identité du compte à gauche, la
+         carte bancaire à droite. Un seul enfant direct de .balance-card, qui
+         hérite donc du `position:relative; z-index:1` du thème pour tout son
+         sous-arbre — les voiles décoratifs restent derrière. */
+      const split = el("div", "balance-split");
+      const main = el("div", "balance-main");
 
       const head = el("div", "account-number");
       head.appendChild(el("span", null, a.accountNumber));
@@ -517,7 +798,7 @@
          ouvre en premier. Sans ce badge, un compte clos ressemblait à un compte
          normal dont les virements échouent sans explication. */
       if (a.status === "CLOSED") head.appendChild(el("span", "badge closed", "Clôturé"));
-      box.appendChild(head);
+      main.appendChild(head);
 
       // --- IBAN, juste sous le numéro de compte -----------------------
       const ibanRow = el("div", "account-iban");
@@ -544,11 +825,11 @@
       } else {
         ibanRow.appendChild(el("span", "account-iban-pending", "IBAN en cours d'attribution"));
       }
-      box.appendChild(ibanRow);
+      main.appendChild(ibanRow);
 
       // Devise RÉELLE du compte : jamais de devise écrite en dur.
-      box.appendChild(el("div", "amount", money(a.balance, a.currency)));
-      box.appendChild(el("div", "balance-meta", "Solde disponible"));
+      main.appendChild(el("div", "amount", money(a.balance, a.currency)));
+      main.appendChild(el("div", "balance-meta", "Solde disponible"));
 
       /* CONTRE-VALEUR dans la devise de la banque, quand le compte est tenu
          dans une autre. Le serveur l'a déjà calculée (lib/fx.ts) : on n'ajoute
@@ -563,9 +844,27 @@
           `≈ ${money(a.contreValeur.montant, a.contreValeur.devise)}`));
         cv.appendChild(el("span", "balance-counter-rate",
           `1 ${a.contreValeur.devise} = ${a.contreValeur.taux} ${a.currency}`));
-        box.appendChild(cv);
+        main.appendChild(cv);
       }
 
+      split.appendChild(main);
+
+      /* --- Colonne de droite : la carte bancaire --------------------------
+         Elle est posée VIDE, avec une mention d'attente : /api/client/cards
+         est un second appel, et le solde ne doit pas l'attendre. peindreCarte()
+         la remplit quand la réponse arrive — ou dit qu'elle n'est pas arrivée. */
+      /* role="group" et non <aside> : un <aside> ici deviendrait un point de
+         repère « complémentaire » de plus PAR COMPTE dans la liste des
+         repères d'un lecteur d'écran. Le groupe nommé rattache la carte à son
+         compte sans encombrer cette liste. */
+      const aside = el("div", "balance-aside");
+      aside.setAttribute("role", "group");
+      aside.setAttribute("aria-label", `Carte bancaire du compte ${a.accountNumber}`);
+      aside.appendChild(noteCarte("Chargement de votre carte…"));
+      if (colonnes) colonnes.set(a.id, aside);
+      split.appendChild(aside);
+
+      box.appendChild(split);
       bloc.appendChild(box);
       try {
         bloc.appendChild(renderDocuments(a));
@@ -627,8 +926,36 @@
         return;
       }
 
-      accountsEl.replaceChildren(...accounts.map(renderAccount));
+      /* Les comptes sont peints d'abord, sans attendre les cartes : le solde
+         et sa contre-valeur ne doivent dépendre d'aucun second appel. */
+      const colonnesCarte = new Map();
+      accountsEl.replaceChildren(...accounts.map((a) => renderAccount(a, colonnesCarte)));
       paintIcons(accountsEl);
+
+      /* --- Les cartes, ensuite ---------------------------------------
+         En échec, on passe `null` : chaque colonne dit alors que ses cartes
+         n'ont pas pu être chargées. Écrire « aucune carte » serait une
+         contre-vérité pour un titulaire qui en a une. */
+      api("/api/client/cards")
+        .then((cartes) => {
+          const parCompte = grouperCartesParCompte(cartes);
+          colonnesCarte.forEach((aside, accountId) => {
+            const compte = accounts.find((a) => a.id === accountId);
+            if (!compte) return;
+            try {
+              peindreCarte(aside, compte, parCompte.get(accountId) || []);
+            } catch (err) {
+              /* Une colonne fautive ne doit jamais emporter le solde. */
+              aside.replaceChildren(noteCarte("Carte indisponible pour le moment.", true));
+            }
+          });
+        })
+        .catch(() => {
+          colonnesCarte.forEach((aside, accountId) => {
+            const compte = accounts.find((a) => a.id === accountId);
+            peindreCarte(aside, compte || {}, null);
+          });
+        });
 
       const account = accounts[0];
       captionEl.textContent = `Compte ${account.accountNumber} · montants en ${account.currency}`;

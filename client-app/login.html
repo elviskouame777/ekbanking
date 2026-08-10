@@ -576,6 +576,106 @@
     .reprise-barre span { width: 100%; animation: none; }
   }
   #reprise .btn { width: 100%; margin-top: var(--ek-sp-5); }
+
+  /* ══ PAYSAGE COURT — LE TÉLÉPHONE COUCHÉ ═══════════════════════════════
+     Mesuré à 812 × 330 avant correction : `19vw` valant 154 px, la touche
+     partait au plafond de 76 px ; le clavier faisait alors 352 px de haut
+     dans une fenêtre de 330, il commençait à y = 706 et « Corriger » tombait
+     à y = 1086. Composer six chiffres demandait quatre écrans de défilement.
+
+     SEULE LA TAILLE BOUGE. La disposition reste tirée au sort par le serveur,
+     ce sont toujours des POSITIONS qui remontent, le départ automatique au
+     sixième chiffre et son délai de 140 ms ne sont pas touchés, et
+     #code-valider reste masqué avec son verrou anti-double-envoi.
+
+     Le plancher est à 52 px, jamais 44 : `min-width/min-height: 44px` déclaré
+     plus haut sur la touche reste le vrai garde-fou, cette valeur lui laisse
+     huit pixels de marge. `vh` et non `vw` : en paysage, c'est la hauteur qui
+     manque, pas la largeur. */
+  @media (max-height: 520px) and (orientation: landscape) {
+    .clavier {
+      --touche: clamp(52px, 14vh, 64px);
+      --touche-ecart: clamp(8px, 2.6vh, 12px);
+      margin-top: var(--ek-sp-3);
+      margin-bottom: var(--ek-sp-2);
+    }
+    .code-panel { margin-top: var(--ek-sp-2); }
+    .code-panel h2 { font-size: 1rem; }
+
+    /* ══ LE CLAVIER PASSE À CÔTÉ DU CHAPÔ, PAS EN DESSOUS ═══════════════
+       CE QUE LA SEULE RÉDUCTION DES TOUCHES NE RÉGLAIT PAS. Le clavier
+       redescendu à 52 px tient en 234 px — mais il restait POSÉ SOUS le
+       titre, le chapô, les pastilles et la ligne d'état, donc à y = 250
+       dans une fenêtre de 330. Mesuré à 812 × 330 : TROIS touches sur dix
+       entièrement visibles, QUATRE entièrement sous la ligne de flottaison,
+       « Corriger » 178 px plus bas. Or la disposition est TIRÉE AU SORT à
+       chaque affichage : le titulaire doit VOIR les dix touches, il ne peut
+       pas s'appuyer sur la mémoire d'un pavé numérique fixe. C'est donc le
+       seul écran de l'application où « il suffit de faire défiler » est une
+       réponse fausse.
+
+       Le clavier prend la colonne de droite et démarre à la PREMIÈRE rangée ;
+       tout le reste — titre, chapô, pastilles, ligne d'état, commandes,
+       recours — occupe la colonne de gauche, qui défile si elle est trop
+       longue. Le même mouvement que `.auth-aside` au même palier.
+
+       ⚠️ RIEN DE LA MÉCANIQUE DE CONNEXION N'EST TOUCHÉ : la disposition
+       reste tirée au sort par le serveur, ce sont toujours des POSITIONS qui
+       remontent, le départ automatique au sixième chiffre et son délai de
+       140 ms sont intacts, et #code-valider reste masqué avec son verrou
+       anti-double-envoi. Seule la BOÎTE bouge.
+
+       ⚠️ #code-msg ET #code-etat (role="status") RESTENT DANS LE FLUX, en
+       colonne de gauche, en haut : une réponse à l'action ne se replie
+       jamais et ne part jamais hors du premier écran. */
+    .code-panel {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: var(--ek-sp-4);
+      align-items: start;
+    }
+    .code-panel > * { grid-column: 1; min-width: 0; }
+    .code-panel > .clavier {
+      grid-column: 2;
+      /* Toutes les rangées engendrées par la colonne de gauche : le clavier
+         reste calé en haut quelle que soit la longueur du chapô. */
+      grid-row: 1 / span 12;
+      align-self: start;
+      margin-top: 0;
+    }
+  }
+
+  /* ══ PAYSAGE COURT ET ÉTROIT (≤ 700 px) ════════════════════════════════
+     La colonne de gauche y descend à une centaine de pixels : le chapô
+     s'allonge et repoussait les pastilles et la LIGNE D'ÉTAT sous la ligne de
+     flottaison (mesuré à 568 × 320 : état à y = 483). Or l'état est la seule
+     chose qui dit au titulaire combien de chiffres il a déjà posés — la
+     réponse à son geste. Elle remonte donc en tête de colonne, juste en face
+     du clavier ; le titre et le chapô, qui n'attendent aucune action,
+     descendent après. Seuls des textes NON FOCALISABLES changent de place :
+     l'ordre du clavier et l'ordre de tabulation ne bougent pas. */
+  @media (max-height: 520px) and (orientation: landscape) and (max-width: 700px) {
+    .code-panel > .code-points { grid-row: 1; margin-top: 0; }
+    .code-panel > .code-etat { grid-row: 2; }
+    .code-panel > .msg { grid-row: 3; }
+    .code-panel > h2 { grid-row: 4; margin-top: var(--ek-sp-3); }
+  }
+
+  /* ══ CIBLES TACTILES DU RECOURS « NUMÉRO OUBLIÉ » ══════════════════════
+     C'est la seule issue de la page pour qui a égaré son numéro : la poignée
+     du dépliant et les coordonnées qu'il révèle doivent se toucher au doigt.
+     La poignée a été mesurée à 21 px de haut ; les coordonnées sont bâties
+     comme la `.contact-list` du profil, mesurée elle aussi à 21 px.
+
+     La poignée garde `display: list-item` — un `display: flex` supprimerait le
+     triangle d'ouverture dans les moteurs Blink : le rembourrage vertical fait
+     le travail sans rien retirer à l'œil. Les liens de coordonnées, eux, sont
+     enfants d'un <li> et ne sont plus « en ligne » au sens du calcul : le
+     `padding-block` de §15 bis du thème ne les atteignait pas. */
+  @media (pointer: coarse) {
+    .oubli > summary { min-height: 44px; padding-block: 11px; }
+    .oubli-coord a { display: inline-flex; align-items: center; min-height: 44px; }
+  }
 </style>
 <script>
   /* ═════════════════════════════════════════════════════════════════════════

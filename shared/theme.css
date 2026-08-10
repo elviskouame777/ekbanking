@@ -1042,7 +1042,9 @@ h1 .badge, h2 .badge, h3 .badge { font-size: var(--ek-fs-xs); }
   max-width: 460px;
   max-height: 88vh;
   overflow-y: auto;
-  padding: clamp(20px, 4vw, 32px);
+  --ek-modal-pad-v: clamp(20px, 4vw, 32px);
+  --ek-modal-pad-h: clamp(20px, 4vw, 32px);
+  padding: var(--ek-modal-pad-v) var(--ek-modal-pad-h);
   background: var(--ek-white);
   border: 1px solid var(--ek-line);
   border-radius: var(--ek-r-card);
@@ -1051,6 +1053,48 @@ h1 .badge, h2 .badge, h3 .badge { font-size: var(--ek-fs-xs); }
 }
 .modal h3 { margin-top: 0; font-size: 1.25rem; font-weight: 600; }
 .modal label:first-of-type { margin-top: 0; }
+
+/* ==========================================================================
+   11 bis. LE PIED D'ACTION D'UNE FENÊTRE RESTE À L'ÉCRAN
+   -----------------------------------------------------------------------------
+   LE DÉFAUT, MESURÉ à 812 × 330 sur « Supprimer cette pièce jointe du
+   serveur ? » (admin-panel/messages.html) : le panneau s'ouvre à y = 8 → 322
+   pour 669 px de contenu, et SES DEUX COMMANDES — « Annuler » ET « Supprimer
+   le fichier » — se trouvaient à y = 331 : hors écran, et sous le bord visible
+   du panneau. Le conseiller voyait un motif obligatoire à saisir et AUCUN
+   bouton, pas même un moyen visible d'annuler, sur une action IRRÉVERSIBLE.
+   Le champ prend le focus à l'ouverture et fait défiler le panneau de 289 px,
+   ce qui laisse en plus croire à un défilement déjà terminé.
+   Re-mesuré à 375 × 812 (téléphone DEBOUT, hors du cas signalé) : mêmes
+   boutons à y = 792 pour une fenêtre de 812 — le défaut n'était pas propre au
+   paysage, seulement mesuré là.
+
+   POURQUOI `position: sticky` ET NON UNE REFONTE EN « CORPS + PIED ». Les
+   fenêtres de ce produit sont bâties en JavaScript, à plat, sans conteneur de
+   corps (admin-panel/messages.html, admin-panel/client.html…). Une règle qui
+   exigerait un pied séparé ne vaudrait que pour la fenêtre qu'on vient de
+   regarder ; celle-ci vaut pour TOUTES, sans toucher à un seul createElement.
+
+   LES MARGES NÉGATIVES ne sont pas cosmétiques : elles élargissent le pied
+   jusqu'aux bords du panneau et le collent SOUS son rembourrage. Sans elles,
+   le contenu défilé réapparaîtrait dans la bande de 20 à 32 px laissée en
+   dessous, sous les boutons.
+
+   ⚠️ QUAND RIEN NE DÉBORDE, RIEN NE COLLE : `sticky` n'agit que dans un
+   conteneur qui défile. Sur les fenêtres courtes — la majorité — le seul
+   changement visible est le filet qui sépare les commandes du formulaire.
+   ========================================================================== */
+.modal > .actions {
+  position: sticky;
+  bottom: calc(-1 * var(--ek-modal-pad-v));
+  z-index: 1;
+  margin-left: calc(-1 * var(--ek-modal-pad-h));
+  margin-right: calc(-1 * var(--ek-modal-pad-h));
+  margin-bottom: calc(-1 * var(--ek-modal-pad-v));
+  padding: var(--ek-sp-3) var(--ek-modal-pad-h) var(--ek-modal-pad-v);
+  border-top: 1px solid var(--ek-line);
+  background: var(--ek-white);
+}
 
 @keyframes ek-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ek-rise {
@@ -2290,3 +2334,98 @@ body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
 /* Sur aplat vert (topbar, encarts sombres), le « ? » reprend l'encre claire. */
 .topbar .ek-aide-bouton,
 .zone-green .ek-aide-bouton { color: var(--ek-on-green); }
+
+
+/* =============================================================================
+   §20 — PAYSAGE COURT : LE TÉLÉPHONE TENU À L'HORIZONTALE
+   -----------------------------------------------------------------------------
+   §15 ne raisonne qu'en LARGEUR. Un téléphone couché mesure 812 × 330 : il
+   passe donc au travers de tous les paliers étroits (420 / 520 / 640 / 720) et
+   se voit servir la mise en page d'une TABLETTE, dans une fenêtre de 330 px de
+   haut. Ce qui coûte peu en hauteur sur un écran de 812 px devient ici la
+   totalité de l'écran.
+
+   Trois choses seulement sont reprises, et chacune a été mesurée avant :
+     · la modale, qui se réservait 88vh — soit 290 px dont 64 de rembourrage ;
+     · l'aplat vert des écrans d'authentification, mesuré à 426 px de haut à
+       812 × 330 : le champ « Numéro client » commençait à y = 458, hors écran,
+       et le bouton « Continuer » à y = 717. On ouvrait sa banque sur une
+       affiche, pas sur un formulaire ;
+     · la cible tactile du logotype, qui n'atteignait pas le plancher.
+
+   `orientation: landscape` en plus de `max-height` : une fenêtre de bureau
+   basse et LARGE profite du même gain, mais un téléphone en portrait dont le
+   clavier virtuel rogne la hauteur ne doit surtout pas voir sa page se
+   réorganiser sous le doigt.
+   ========================================================================== */
+
+@media (max-height: 520px) and (orientation: landscape) {
+  /* Le fond fixe fait exactement la fenêtre : `max-height: 100%` sur la boîte
+     s'y résout donc sans passer par vh — et suit la barre d'adresse qui se
+     rétracte, ce que 88vh ne fait pas. Le rembourrage vertical repasse en vh :
+     il ne peut plus manger le quart de la hauteur utile. */
+  .modal-backdrop { padding: var(--ek-sp-2); }
+  .modal {
+    max-height: 100%;
+    padding: var(--ek-modal-pad-v) var(--ek-modal-pad-h);
+    /* Le pied d'action collant (§11 bis) doit savoir de combien remonter pour
+       couvrir le rembourrage bas du panneau : il le lit ici. */
+    --ek-modal-pad-v: clamp(14px, 3.4vh, 22px);
+    --ek-modal-pad-h: clamp(16px, 3vw, 28px);
+  }
+  .modal h3 { font-size: 1.125rem; }
+
+  /* LA BARRE DU HAUT PREND 73 px SUR 330, soit 22 % de l'écran — pour une
+     ligne de texte de 15 px. Son rembourrage vertical repasse de 16 à 8 px :
+     elle descend à ~57 px et rend 16 px à CHAQUE page de l'application, sans
+     rien retirer ni déplacer. La cible tactile du logotype, elle, est déjà
+     tenue par sa propre règle plus bas. */
+  .topbar,
+  body > header { padding-top: var(--ek-sp-2); padding-bottom: var(--ek-sp-2); }
+}
+
+/* L'aplat vert n'est un problème que REPLIÉ, c'est-à-dire empilé AU-DESSUS du
+   formulaire (palier de 900 px de client-app/style.css). Au-delà, il occupe sa
+   propre colonne et ne repousse rien.
+   `body.auth-page` n'est pas décoratif : client-app/style.css est chargé APRÈS
+   ce fichier et redéfinit `.auth-aside` à égale spécificité — sans le sélecteur
+   de corps, l'ordre des feuilles l'emporterait sur cette requête média. */
+@media (max-width: 900px) and (max-height: 520px) and (orientation: landscape) {
+  /* ON REVIENT À DEUX COLONNES. Le palier de 900 px empile l'aplat AU-DESSUS
+     du formulaire : c'est le bon repli pour un téléphone DEBOUT, où la largeur
+     manque. Couché, c'est la HAUTEUR qui manque et la largeur qui abonde — la
+     colonne est donc rétablie, et l'aplat cesse de repousser le formulaire.
+     Mesuré : le champ « Numéro client » remonte de y = 458 à y = 0. */
+  body.auth-page .auth-split {
+    grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr);
+  }
+  body.auth-page .auth-aside {
+    gap: var(--ek-sp-2);
+    padding: var(--ek-sp-3) clamp(16px, 3vw, 28px);
+    /* La hauteur de la RANGÉE est dictée par la colonne du formulaire, plus
+       haute que la fenêtre : un aplat centré verticalement plaçait la marque
+       à 240 px du haut, donc hors du premier écran. Elle revient en tête. */
+    justify-content: flex-start;
+  }
+  body.auth-page .auth-aside h2 { font-size: 1.15rem; max-width: none; }
+  /* Le paragraphe de présentation, les trois arguments et la mention légale
+     sont exactement ce que client-app/style.css retire déjà sous 640 px. On
+     applique la même coupe, décidée sur la hauteur cette fois. */
+  body.auth-page .auth-aside > p,
+  body.auth-page .auth-aside .auth-points,
+  body.auth-page .auth-aside .auth-legal { display: none; }
+  /* …sauf l'accroche, qui accompagne la marque. Règle sans !important : le
+     display:none EN LIGNE posé par site-config.js quand l'accroche est vide
+     continue de l'emporter. */
+  body.auth-page .auth-aside .auth-tagline { display: block; }
+  body.auth-page .auth-panel {
+    padding: var(--ek-sp-4) clamp(16px, 4vw, 32px) var(--ek-sp-5);
+  }
+}
+
+/* §15 bis donne au logotype un `padding-block: 8px`. Mesuré : 22 px de texte
+   + 16 px = 38 px, soit six pixels sous le plancher de 44. Le `min-height` le
+   comble sans déplacer une ligne (box-sizing: border-box, §2). */
+@media (pointer: coarse) {
+  .brand { min-height: 44px; }
+}

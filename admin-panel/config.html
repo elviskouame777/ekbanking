@@ -6,6 +6,25 @@
 <title>Configuration — Admin EKBANKING</title>
 <link rel="stylesheet" href="/shared/theme.css" />
 <link rel="stylesheet" href="style.css" />
+<style>
+  /* ------------------------------------------------------------------
+     Complément local de l'écran « Configuration ».
+     Une seule règle, et elle ne concerne que la HAUTEUR.
+
+     `.preview-frame` (style.css §11) demande `height: 60vh; min-height: 320px`,
+     ramenés à 55vh / 260px sous 720 px de large. Un téléphone couché mesure
+     812 × 330 : il est AU-DESSUS du palier de 720, il garde donc le plancher
+     de 320 px — un aperçu de modèle qui occupe 320 des 330 px de la fenêtre et
+     laisse dix pixels au reste de l'écran. Mesuré avant correction.
+
+     Le plancher tombe donc à 180 px sur une fenêtre basse et large, et la part
+     de hauteur monte à 70 % : l'aperçu reste le plus grand bloc de l'écran
+     sans être l'écran entier. Aucune largeur n'est touchée.
+     ------------------------------------------------------------------ */
+  @media (max-height: 520px) and (orientation: landscape) {
+    .preview-frame { height: 70vh; min-height: 180px; }
+  }
+</style>
 <script src="/shared/site-config.js" defer></script>
 <script src="/shared/icons.js"></script>
 </head>

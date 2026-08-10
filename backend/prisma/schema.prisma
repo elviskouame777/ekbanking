@@ -758,6 +758,63 @@ model Message {
   /// null = message visible, ce qui est vrai de tout l'existant.
   hiddenAt DateTime?
 
+  /// ── PIÈCE JOINTE ────────────────────────────────────────────────────────
+  /// UN fichier au plus par message, et c'est STRUCTUREL, pas une limitation
+  /// d'interface : le frein anti-inondation compte des LIGNES de cette table
+  /// (20 envois par 5 minutes, comptés sous le verrou de ligne de la
+  /// conversation). Une pièce jointe logée dans une SECONDE ligne — ou dans
+  /// une table fille comptée par le même frein — doublerait mécaniquement le
+  /// plafond. Cinq colonnes nullables sur la ligne existante le laissent
+  /// exact, à la ligne près.
+  ///
+  /// LE FICHIER LUI-MÊME N'EST PAS ICI. Il vit dans PRIVATE_DIR, CHIFFRÉ au
+  /// repos (cadre EKB1 + AES-256-GCM, clé DISTINCTE de celle des cartes), écrit
+  /// et relu par lib/privateFiles.ts — exactement le chemin des pièces du
+  /// dossier client. Une pièce jointe de messagerie est aussi sensible qu'une
+  /// carte d'identité : un titulaire y envoie son RIB, sa fiche de paie, son
+  /// passeport. Lui ouvrir un second chemin, plus faible, aurait été le pire
+  /// choix possible.
+
+  /// Nom sur le disque : 32 hexadécimaux + extension RÉELLE (prouvée par les
+  /// octets). ⚠️ NE SORT JAMAIS DANS UNE PROJECTION — même règle que
+  /// ClientDocument.storedName. Mis à NULL quand la banque efface le fichier
+  /// (voir attachmentDeletedAt) : la ligne cesse alors de désigner un fichier.
+  attachmentStoredName String?
+
+  /// Nom AFFICHÉ aux deux écrans. Composé par le SERVEUR : radical nettoyé du
+  /// nom déposé + extension RÉELLE. Le déposant ne choisit donc ni le nom sur
+  /// le disque, ni le nom téléchargé, ni l'extension annoncée à l'écran —
+  /// « photo.png » dont les octets sont un PDF s'affiche « photo.pdf ».
+  /// ⚠️ RESTE UN TEXTE ÉCRIT PAR UN UTILISATEUR : `textContent`, jamais
+  /// `innerHTML`. Les caractères de formatage BIDIRECTIONNEL en sont retirés à
+  /// l'écriture, comme dans le corps — sans quoi « photo‮gnp.exe » se lit
+  /// « photo.exe » à l'endroit même où l'on décide de l'ouvrir.
+  /// CONSERVÉ après l'effacement du fichier : l'écran doit pouvoir dire
+  /// « pièce jointe supprimée » plutôt que de ne rien dire du tout.
+  attachmentName String?
+
+  /// Type canonique DÉDUIT DES OCTETS au dépôt (application/pdf, image/jpeg,
+  /// image/png). JAMAIS le `Content-Type` annoncé dans la partie multipart :
+  /// c'est une chaîne que l'émetteur écrit à sa guise.
+  attachmentMime String?
+
+  /// Taille du contenu EN CLAIR, en octets (le fichier sur le disque est plus
+  /// gros de 32 octets de cadre). Affichée, jamais recalculée.
+  attachmentSize Int?
+
+  /// ── LE SEUL CHEMIN D'EFFACEMENT DE CE MODÈLE ────────────────────────────
+  /// AUCUNE ROUTE NE SUPPRIME UN MESSAGE, et c'est assumé (voir plus haut).
+  /// Une pièce jointe qui hériterait telle quelle de cette immuabilité serait
+  /// le PREMIER fichier du système sans aucun chemin d'effacement : les pièces
+  /// du dossier en ont un (DELETE /api/admin/client-documents/:id, motif écrit
+  /// obligatoire), une carte d'identité envoyée par la messagerie n'en aurait
+  /// eu aucun. D'où DELETE /api/admin/messages/:id/piece : elle efface LE
+  /// FICHIER et vide `attachmentStoredName`, pose cette date, et LAISSE le
+  /// message — corps, rang, horodatage, nom du fichier. La correspondance
+  /// reste une trace ; seul l'objet sensible s'en va, et l'acte est journalisé.
+  /// null = la pièce jointe est toujours disponible.
+  attachmentDeletedAt DateTime?
+
   /// Le numéro d'ordre est unique DANS le fil : c'est la contrainte qui rend
   /// impossible deux messages de même rang si deux envois se croisaient.
   /// Cet index sert aussi le sondage (`conversationId` + `seq > curseur`).

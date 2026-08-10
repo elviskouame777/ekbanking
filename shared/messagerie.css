@@ -26,9 +26,11 @@
     3. Le fil
     4. Séparateur de journée
     5. Bulles
+    5 bis. Pièces jointes dans une bulle
     6. État vide / chargement
     7. Bouton « nouveaux messages »
     8. Zone de rédaction
+    8 bis. Joindre un fichier
     9. Responsive
    ========================================================================== */
 
@@ -270,7 +272,28 @@
 
 /* Hors des deux volets (espace client), le fil vit dans une .card ordinaire :
    il lui faut une hauteur propre, sinon il s'étire à l'infini et la page
-   entière devient le fil — on perdrait la zone de rédaction en bas d'écran. */
+   entière devient le fil — on perdrait la zone de rédaction en bas d'écran.
+
+   ⚠️ CETTE HAUTEUR EST UN REPLI, PAS LA RÈGLE. Un pourcentage de la FENÊTRE
+   ignore ce que la page a déjà consommé au-dessus du fil, et le défaut se
+   mesurait sur le gabarit de bureau le plus courant : à 1280 × 800, 56 vh
+   donnaient 448 px de fil posés sous 395 px de chrome (barre du haut, chapô,
+   en-tête de conversation) — le champ de saisie commençait à 860 px, le
+   bouton « Envoyer » à 880 px, DANS UNE FENÊTRE DE 800. Le titulaire ouvrait
+   « Messagerie sécurisée » et ne voyait aucun endroit où écrire.
+
+   La règle vit désormais dans la PAGE (client-app/messages.html) : la carte
+   de conversation y est une colonne bornée par la fenêtre, et `flex: 1 1 auto`
+   ci-dessus fait alors grandir ou rétrécir le fil jusqu'à la place RÉELLEMENT
+   disponible — cette `height` ne sert plus que de base de départ au calcul.
+
+   ⚠️ AUCUN `min-height` ICI. Le plancher du fil se pose sur sa BOÎTE
+   (`.ek-fil-boite`, l'élément flex), jamais sur le conteneur de défilement :
+   posé ici, il faisait déborder le fil de sa propre boîte sur écran court et
+   la conversation venait se peindre PAR-DESSUS le champ de saisie (mesuré à
+   1024 × 640 : fil 393→525, saisie à 476). Un plancher qui n'est pas connu du
+   conteneur qui répartit la place n'est pas un plancher, c'est un
+   débordement. */
 .ek-fil--autonome { height: clamp(320px, 56vh, 560px); }
 
 .ek-fil-pile {
@@ -291,6 +314,19 @@
 
 .ek-jour {
   align-self: center;
+  /* COLLANT EN HAUT DU FIL. Sur une conversation qui court sur plusieurs
+     semaines, la date à laquelle on est en train de lire disparaît dès qu'on
+     défile de deux bulles : on relit un échange sans savoir de quel jour il
+     date. C'est une messagerie de banque — « le 3 mars » change le sens d'une
+     phrase sur un virement. `position: sticky` la garde sous les yeux sans
+     ajouter une ligne de script ni un second élément dans le DOM.
+     ⚠️ z-index nécessaire : sans lui, les bulles suivantes, qui portent une
+     ombre et un fond, passent PAR-DESSUS la pastille. */
+  position: sticky;
+  /* `top: 0` et non une valeur négative : celle-ci laisserait la pastille se
+     faire rogner par le haut du conteneur de défilement avant de se figer. */
+  top: 0;
+  z-index: 3;
   margin: var(--ek-sp-2) 0;
   padding: 3px 12px;
   border: 1px solid var(--ek-line);
@@ -298,8 +334,10 @@
   background: var(--ek-white);
   color: var(--ek-gray-strong);
   font-size: var(--ek-fs-xs);
+  font-weight: 600;
   letter-spacing: var(--ek-track-caps);
   text-transform: uppercase;
+  box-shadow: var(--ek-shadow-soft);
 }
 
 
@@ -383,8 +421,16 @@
    descendant ne peint hors du cadre, quelle que soit l'évolution du contenu. */
 .ek-bulle { contain: paint; }
 
-.ek-bulle-heure {
+/* ── PIED DE BULLE : heure, et accusé de lecture pour les messages envoyés ── */
+.ek-bulle-pied {
+  display: flex;
   align-self: flex-end;
+  align-items: center;
+  gap: var(--ek-sp-2);
+  margin-top: 1px;
+}
+
+.ek-bulle-heure {
   font-size: var(--ek-fs-xs);
   font-variant-numeric: tabular-nums;
 }
@@ -392,8 +438,179 @@
 /* 8,1:1 sur le vert forêt — ne pas remplacer par --ek-gray. */
 .ek-bulle--moi .ek-bulle-heure { color: var(--ek-on-green-muted); }
 
+/* « Envoyé » / « Lu ». Le mot est écrit en toutes lettres à côté de l'icône :
+   une double coche seule est une convention de messagerie grand public, pas
+   un signe qu'un titulaire de compte est censé connaître. Sur mobile, seule
+   l'icône reste (§9) — la place manque, et le titre de l'élément dit le
+   reste. */
+.ek-bulle-etat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--ek-fs-xs);
+}
+.ek-bulle-etat svg { flex: none; }
+.ek-bulle--moi .ek-bulle-etat { color: var(--ek-on-green-muted); }
+.ek-bulle--moi .ek-bulle-etat[data-lu="1"] { color: var(--ek-on-green-accent); }
+
+/* ── GROUPEMENT : deux messages du même auteur à moins de cinq minutes ──────
+   Une conversation de guichet est faite de rafales courtes (« bien reçu »,
+   « je regarde », « je reviens vers vous »). Répéter l'étiquette de l'auteur
+   à chaque ligne faisait peser plus lourd le nom que le texte. On resserre, et
+   on arrondit le coin de raccord pour que le bloc se lise comme UNE prise de
+   parole. Le nom n'est retiré que du RENDU : l'aria-label de chaque bulle, lui,
+   le porte toujours (shared/messagerie.js) — un lecteur d'écran ne perd rien. */
+.ek-fil-pile > .ek-bulle--suite { margin-top: calc(var(--ek-sp-3) * -1 + 3px); }
+.ek-bulle--eux.ek-bulle--suite { border-top-left-radius: 4px; }
+.ek-bulle--moi.ek-bulle--suite { border-top-right-radius: 4px; }
+
 /* Message en cours d'envoi : présent mais visiblement « pas encore arrivé ». */
 .ek-bulle--envoi { opacity: 0.72; }
+
+
+/* ==========================================================================
+   5 bis. PIÈCES JOINTES DANS UNE BULLE
+   --------------------------------------------------------------------------
+   Un vrai <button>, pas un lien : le fichier est servi par une route
+   AUTHENTIFIÉE et se récupère par fetch + blob (shared/messagerie.js §8). Un
+   <a href> ne porte pas d'en-tête Authorization, et mettre le jeton dans
+   l'URL est précisément ce que ce dépôt s'interdit.
+
+   ⚠️ `contain: paint` est posé sur .ek-bulle (§5) : le nom du fichier vient
+   d'un utilisateur et doit être TRONQUÉ, pas laissé déborder. D'où le couple
+   `min-width: 0` + `text-overflow: ellipsis` sur le corps de la pastille —
+   sans `min-width: 0`, un enfant de flex refuse de rétrécir sous la largeur
+   de son contenu et pousserait la flèche hors de la bulle.
+   ========================================================================== */
+
+.ek-piece {
+  display: flex;
+  align-items: center;
+  gap: var(--ek-sp-3);
+  width: 100%;
+  min-height: 44px;   /* cible tactile, même hors pointer:coarse */
+  margin: var(--ek-sp-2) 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--ek-line);
+  border-radius: var(--ek-r-field);
+  background: var(--ek-white);
+  color: var(--ek-ink);
+  font: inherit;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  cursor: pointer;
+  transition: border-color var(--ek-t-fast), background-color var(--ek-t-fast);
+}
+.ek-piece:hover,
+.ek-piece:focus-visible {
+  border-color: var(--ek-green);
+  background: var(--ek-green-050);
+  color: var(--ek-ink);
+  transform: none;
+}
+.ek-piece:active { transform: none; }
+.ek-piece[disabled] { cursor: progress; opacity: 0.7; }
+
+/* Dans une bulle « moi » (aplat vert), la pastille reste blanche : c'est un
+   OBJET posé sur le message, pas une partie du message. */
+.ek-bulle--moi .ek-piece { border-color: transparent; }
+
+.ek-piece-icone {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--ek-r-field);
+  background: var(--ek-green-soft);
+  color: var(--ek-green);
+}
+
+.ek-piece-corps {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;   /* OBLIGATOIRE : voir l'en-tête de section */
+  gap: 1px;
+}
+.ek-piece-nom {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ek-fs-sm);
+  font-weight: 600;
+}
+.ek-piece-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ek-gray);
+  font-size: var(--ek-fs-xs);
+}
+
+.ek-piece-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ek-green);
+}
+
+/* PIÈCE EFFACÉE PAR LA BANQUE. Ce n'est PAS un état d'erreur à cacher : le
+   fichier est parti du serveur (seul chemin d'effacement du modèle Message),
+   le message reste, et la mention doit rester avec lui — c'est elle qui garde
+   la trace qu'un document a circulé. Grisée, non cliquable, et elle DIT quand. */
+.ek-piece--partie {
+  border-style: dashed;
+  background: var(--ek-disabled-bg);
+  color: var(--ek-disabled-ink);
+  cursor: default;
+}
+.ek-piece--partie .ek-piece-icone { background: transparent; color: var(--ek-disabled-ink); }
+.ek-piece--partie .ek-piece-nom { text-decoration: line-through; font-weight: 500; }
+
+/* Pastille + commande d'effacement (back-office uniquement). Un <button> ne
+   peut pas en contenir un autre : les deux sont FRÈRES dans ce conteneur. */
+.ek-piece-bloc {
+  display: flex;
+  align-items: stretch;
+  gap: var(--ek-sp-2);
+  margin-top: var(--ek-sp-2);
+}
+/* ⚠️ `width: 100%` (posé plus haut pour la pastille SEULE) doit céder ici :
+   dans cette rangée, 100 % vaut toute la largeur du bloc, et la commande
+   d'effacement s'ajoute PAR-DESSUS — elle sortait de la bulle, où
+   `contain: paint` la coupait en deux. `flex: 1 1 auto` + `min-width: 0` lui
+   font partager la place au lieu de la prendre. */
+.ek-piece-bloc .ek-piece { flex: 1 1 auto; width: auto; min-width: 0; margin-top: 0; }
+
+.ek-piece-supprimer {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+  border: 1px solid var(--ek-line);
+  border-radius: var(--ek-r-field);
+  background: var(--ek-white);
+  color: var(--ek-gray);
+  letter-spacing: normal;
+  text-transform: none;
+  cursor: pointer;
+  transition: border-color var(--ek-t-fast), color var(--ek-t-fast);
+}
+.ek-piece-supprimer:hover,
+.ek-piece-supprimer:focus-visible {
+  border-color: var(--ek-red);
+  background: var(--ek-white);
+  color: var(--ek-red);
+  transform: none;
+}
+.ek-piece-supprimer:active { transform: none; }
+.ek-piece-supprimer[disabled] { cursor: progress; opacity: 0.6; }
 
 
 /* ==========================================================================
@@ -519,6 +736,128 @@
 
 
 /* ==========================================================================
+   8 bis. JOINDRE UN FICHIER
+   --------------------------------------------------------------------------
+   Le bouton « trombone » est un bouton d'ICÔNE carré, posé à gauche du champ :
+   c'est la place que tout le monde cherche, et il ne dispute pas la sienne au
+   bouton d'envoi. Il annule l'habillage « pilule » du thème, comme le fait
+   déjà .ek-conv (§2).
+
+   L'<input type="file"> réel est masqué — mais PAS par `display: none` ni par
+   `hidden` : certains navigateurs refusent de déclencher un sélecteur de
+   fichier sur un champ retiré du rendu. On emploie le même retrait que
+   .visually-hidden du thème, qui laisse l'élément dans la mise en page.
+   ========================================================================== */
+
+.ek-compose-joindre {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  min-width: 46px;
+  height: 46px;
+  min-height: 46px;
+  padding: 0;
+  border: 1px solid var(--ek-field-line);
+  border-radius: var(--ek-r-field);
+  background: var(--ek-white);
+  color: var(--ek-green);
+  letter-spacing: normal;
+  text-transform: none;
+  cursor: pointer;
+  transition: border-color var(--ek-t-fast), background-color var(--ek-t-fast);
+}
+.ek-compose-joindre:hover,
+.ek-compose-joindre:focus-visible {
+  border-color: var(--ek-green);
+  background: var(--ek-green-050);
+  color: var(--ek-green);
+  transform: none;
+}
+.ek-compose-joindre:active { transform: none; }
+
+/* Retrait visuel SANS retrait du rendu : voir l'en-tête de section. */
+.ek-compose-fichier {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Pastille du fichier CHOISI, avant l'envoi. `hidden` piloté par le JS — et
+   la règle explicite est obligatoire, un `display` d'auteur le neutraliserait
+   (même piège que .ek-msg-action, §1). */
+.ek-compose-jointure { margin: 0 0 var(--ek-sp-3); }
+.ek-compose-jointure[hidden] { display: none; }
+
+.ek-jointure {
+  display: flex;
+  align-items: center;
+  gap: var(--ek-sp-3);
+  padding: 7px 8px 7px 10px;
+  border: 1px solid var(--ek-line);
+  border-radius: var(--ek-r-field);
+  background: var(--ek-green-050);
+}
+.ek-jointure-icone {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ek-green);
+}
+.ek-jointure-corps { display: flex; flex: 1 1 auto; min-width: 0; align-items: baseline; gap: var(--ek-sp-2); }
+.ek-jointure-nom {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ek-fs-sm);
+  font-weight: 600;
+}
+.ek-jointure-meta { flex: none; color: var(--ek-gray); font-size: var(--ek-fs-xs); }
+
+.ek-jointure-retirer {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ek-r-field);
+  background: transparent;
+  color: var(--ek-gray);
+  cursor: pointer;
+}
+.ek-jointure-retirer:hover,
+.ek-jointure-retirer:focus-visible {
+  background: var(--ek-white);
+  color: var(--ek-red);
+  transform: none;
+}
+
+/* GLISSER-DÉPOSER sur le fil. Le liseré n'est pas décoratif : sans retour
+   visuel, on lâche un fichier au hasard sur la page et le navigateur QUITTE la
+   messagerie pour l'ouvrir (le JS annule `dragover`, précisément pour cela). */
+.ek-fil-boite.est-survol .ek-fil {
+  outline: 2px dashed var(--ek-green);
+  outline-offset: -6px;
+  background: var(--ek-green-soft);
+}
+
+
+/* ==========================================================================
    9. RESPONSIVE
    --------------------------------------------------------------------------
    Sous 900px, le back-office passe en « une vue à la fois » : la colonne des
@@ -546,6 +885,14 @@
   .ek-msg-retour { display: inline-flex; }
 }
 
+/* ── TABLETTE ÉTROITE / GRAND TÉLÉPHONE EN PAYSAGE ────────────────────────
+   Entre 900 et 720 px, les deux volets sont déjà empilés (bloc ci-dessus) mais
+   le fil garde une largeur de bureau : les bulles s'étirent jusqu'à 560 px sur
+   un écran de 760, ce qui laisse des lignes de 90 caractères. On resserre. */
+@media (max-width: 900px) {
+  .ek-bulle { max-width: min(84%, 520px); }
+}
+
 @media (max-width: 720px) {
   .ek-bulle { max-width: 88%; }
   .ek-fil { padding: var(--ek-sp-3); }
@@ -555,12 +902,36 @@
      un écran de 812 px, un fil de 52 vh repoussait la zone de rédaction
      EXACTEMENT sous la ligne de flottaison — on ouvrait sa messagerie sans
      voir où écrire. À 42 vh, le champ apparaît dans le premier écran, avec
-     encore deux ou trois messages au-dessus de lui. */
+     encore deux ou trois messages au-dessus de lui.
+
+     `dvh` D'ABORD, `vh` EN REPLI : sur mobile, `vh` se mesure sur la fenêtre
+     BARRES MASQUÉES. Tant que la barre d'adresse est visible — c'est-à-dire à
+     l'ouverture de la page, le moment qui compte —, 42 vh vaut plus que 42 %
+     de ce qu'on voit réellement, et le champ redescend sous la ligne de
+     flottaison. `dvh` suit la hauteur RÉELLEMENT affichée. La déclaration `vh`
+     reste au-dessus pour les navigateurs qui ignorent `dvh` : ils la gardent,
+     les autres l'écrasent. */
   .ek-fil { height: clamp(240px, 42vh, 380px); }
+  .ek-fil { height: clamp(240px, 42dvh, 380px); }
+
   /* Le bouton d'envoi passe sous le champ : à 320px, un bouton pilule et un
-     champ utilisable ne tiennent pas sur la même ligne. */
-  .ek-compose-ligne { flex-direction: column; align-items: stretch; }
-  .ek-compose-envoyer { width: 100%; }
+     champ utilisable ne tiennent pas sur la même ligne. Le TROMBONE, lui, reste
+     à côté du champ — il est carré et large de 46 px, et le renvoyer à la ligne
+     lui ferait occuper toute la largeur pour une seule icône. */
+  .ek-compose-ligne { flex-wrap: wrap; align-items: flex-end; }
+  /* `flex-basis: 0` et non `auto` : le thème donne `width: 100%` aux champs,
+     et une base `auto` la reprend telle quelle — le champ réclame alors toute
+     la ligne et POUSSE LE TROMBONE SUR LA SIENNE, où il occupe 46 px de haut
+     pour une seule icône. Avec une base nulle, il ne réclame plus rien et se
+     partage la ligne avec le bouton, comme au bureau. */
+  .ek-compose-ligne textarea { flex: 1 1 0; width: auto; min-width: 0; }
+  .ek-compose-envoyer { flex: 1 1 100%; width: 100%; }
+
+  /* Le pied de rédaction s'empile : la mention d'aide et le compteur côte à
+     côte réduisaient l'aide à trois mots par ligne. Le compteur passe dessous,
+     aligné à droite — il reste lisible et cesse d'écraser la phrase. */
+  .ek-compose-pied { flex-direction: column; align-items: stretch; gap: var(--ek-sp-1); }
+  .ek-compose-compteur { align-self: flex-end; }
 
   /* ── LA CONFIRMATION D'ENVOI REMONTE AU-DESSUS DE LA RÉDACTION ───────────
      La règle H est respectée partout — la réponse à l'action est bien rendue,
@@ -574,21 +945,118 @@
      plus sobre : elle ne change RIEN au bureau (la règle est dans une media
      query), ne touche pas au défilement automatique du fil, et n'ajoute aucun
      script. `order` suffit — l'ordre du DOM, lui, reste inchangé, donc le
-     lecteur d'écran et l'ordre de tabulation ne bougent pas non plus. */
+     lecteur d'écran et l'ordre de tabulation ne bougent pas non plus.
+
+     La pastille du fichier choisi remonte AVEC elle, et juste après : c'est le
+     même besoin — savoir ce qui est sur le point de partir, sans défiler. */
   .ek-compose { display: flex; flex-direction: column; }
-  .ek-compose-ligne { order: 2; }
-  .ek-compose-pied { order: 3; }
   .ek-compose .msg { order: 1; margin: 0 0 var(--ek-sp-3); }
+  .ek-compose-jointure { order: 2; }
+  .ek-compose-ligne { order: 3; }
+  .ek-compose-pied { order: 4; }
 }
 
-/* Cibles tactiles : aligné sur le §15 bis du thème. */
+/* ── ÉCRAN COURT — LA HAUTEUR COMPTE AUTANT QUE LA LARGEUR ────────────────
+   Le palier de 42 dvh a été réglé sur un écran de 812 px. Sur un 640 — un
+   petit Android, ou n'importe quel téléphone dont le navigateur affiche ses
+   deux barres — il redonne le même défaut que celui qu'il corrigeait :
+   MESURÉ à 320 × 640, le champ de saisie commençait à 610 px, donc HORS de
+   l'écran. On ouvrait sa messagerie sans voir où écrire.
+
+   Le fil rend donc de la hauteur à mesure que l'écran en perd. C'est lui qui
+   doit céder : il DÉFILE déjà, on ne perd aucun message ; le champ de saisie,
+   lui, ne défile pas tout seul.
+
+   CE QUE CELA DONNE, MESURÉ, dans le pire cas réel — 320 × 640, sur un compte
+   DISPENSÉ de double authentification, donc avec le second bandeau de sécurité
+   affiché : le champ ET le bouton « joindre » tiennent entièrement dans le
+   premier écran (568 → 636 px). Le bouton d'envoi, lui, commence 8 px plus
+   bas ; il revient dans la vue dès que le champ prend le focus, le navigateur
+   l'y amenant. On ne descend pas le fil davantage pour ces 8 px : sous 170 px
+   il ne montrerait plus une seule bulle entière, et une messagerie sans
+   messages visibles ne serait plus une messagerie. */
+@media (max-width: 720px) and (max-height: 720px) {
+  .ek-fil { height: clamp(170px, 30vh, 300px); }
+  .ek-fil { height: clamp(170px, 30dvh, 300px); }
+  .ek-compose textarea { min-height: 42px; max-height: 120px; }
+}
+
+/* ── PETIT TÉLÉPHONE (320–520 px) ─────────────────────────────────────────
+   C'est le format où la messagerie doit encore être utilisable, pas seulement
+   affichée. Trois choses cèdent, dans cet ordre : la largeur perdue par les
+   marges de bulle, le mot de l'accusé de lecture, et le rembourrage de la
+   pastille de pièce jointe. */
+@media (max-width: 520px) {
+  .ek-bulle { max-width: 94%; padding: 9px 12px; }
+  /* Le mot disparaît, l'icône reste — et `title` continue de dire « Lu le … ».
+     À 320 px, « 14:32  ✓✓ Lu » poussait l'heure hors de la bulle. */
+  .ek-bulle-etat-mot { display: none; }
+  .ek-piece { gap: var(--ek-sp-2); padding: 7px 8px; }
+  .ek-piece-icone { width: 30px; height: 30px; }
+  /* ── LA COMMANDE D'EFFACEMENT PASSE SOUS LA PASTILLE (back-office) ───────
+     Elle prend 44 px + 8 px de gouttière sur une rangée qui n'en a plus. Dans
+     le fil du back-office à 375 px, la colonne de texte tombait à 87 px :
+     « attestation.pdf » s'affichait « attestation.p… », sans son extension.
+     Passée à la ligne, elle rend ces 52 px au nom du fichier — et le côté
+     client, qui n'a rien à effacer, n'est pas concerné. */
+  .ek-piece-bloc { flex-wrap: wrap; }
+  .ek-piece-bloc .ek-piece { flex: 1 1 100%; }
+  .ek-piece-supprimer { min-height: 40px; }
+  .ek-jour { font-size: 10px; padding: 3px 10px; }
+  /* L'en-tête d'un volet à deux lignes (identité + commandes) prend déjà tout
+     l'écran : on lui retire le rembourrage latéral superflu. */
+  .ek-msg-volet-tete { padding: var(--ek-sp-3); }
+}
+
+/* ── CIBLES TACTILES — aligné sur le §15 bis du thème ───────────────────── */
 @media (pointer: coarse) {
   .ek-conv { min-height: 56px; }
   .ek-fil-neuf { min-height: 44px; }
+  .ek-piece { min-height: 48px; }
+  .ek-compose-joindre { width: 48px; min-width: 48px; height: 48px; min-height: 48px; }
+  /* ⚠️ 44 px, PAS 40. C'était la SEULE commande non-inline du parcours client
+     restée sous le plancher tactile, et c'est celle qui ANNULE un dépôt de
+     fichier — donc celle qu'on vise en urgence, quand on vient de choisir la
+     mauvaise pièce. Ses voisines immédiates de la même zone sont à 48 px
+     (.ek-compose-joindre, .ek-piece) : l'écart n'avait aucune justification.
+     La rangée `.ek-jointure` mesure déjà 56 px de haut, la place est là. */
+  .ek-jointure-retirer { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+}
+
+/* ── TÉLÉPHONE COUCHÉ ──────────────────────────────────────────────────────
+   420 px de haut : un fil de 42 dvh laisse 176 px pour la conversation, moins
+   que deux bulles. On rend au fil ce que le chapô et l'en-tête prennent, et on
+   plafonne la hauteur du champ de saisie, qui montait jusqu'à 190 px — plus
+   que le fil lui-même.
+
+   ⚠️ CE BLOC NE SUFFISAIT PAS, ET IL FALLAIT LE DIRE. Mesuré à 812 × 330, il
+   resserrait bien le fil à 160 px — mais il ne touchait à RIEN de ce qui
+   précède le fil : le bord SUPÉRIEUR de la conversation restait à y = 342,
+   déjà sous une ligne de flottaison à 330. Les 74 px gagnés sur le fil ne
+   servaient donc à rien : ils déplaçaient du vide hors de l'écran. Ce qui
+   précède le fil est de la responsabilité de la PAGE — voir la règle « deux
+   colonnes » de client-app/messages.html, qui sort le chapô de la colonne
+   verticale au lieu de le rétrécir.
+
+   CE QUI RESTE ICI est ce qui appartient au fil lui-même : la bulle se compose
+   plus serré. Une bulle d'une ligne mesurait 110 px (étiquette d'auteur, texte,
+   pied) : sur 330 px de fenêtre, aucune ne tenait ENTIÈRE dans le fil. Rien
+   n'est masqué — ni l'auteur, ni l'heure, ni l'accusé de lecture : seuls les
+   interlignes et les rembourrages cèdent. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .ek-fil { height: clamp(160px, 46dvh, 300px); }
+  .ek-compose textarea { max-height: 92px; }
+  .ek-msg-volet { height: auto; }
+  .ek-bulle { padding: 6px 10px; }
+  .ek-bulle-texte { line-height: 1.35; }
+  .ek-fil-pile { gap: var(--ek-sp-2); }
+  .ek-jour { padding: 2px 10px; font-size: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ek-conv { transition: none; }
+  .ek-conv,
+  .ek-piece,
+  .ek-compose-joindre { transition: none; }
 }
 
 /* Contraste renforcé / couleurs forcées : la bulle ne doit jamais se
@@ -596,7 +1064,12 @@
 @media (prefers-contrast: more) {
   .ek-bulle { border-width: 1.5px; }
   .ek-bulle--moi { border-color: var(--ek-green-press); }
+  .ek-piece { border-width: 1.5px; }
 }
 @media (forced-colors: active) {
   .ek-bulle, .ek-jour, .ek-conv[aria-current="true"] { border: 1px solid CanvasText; }
+  /* En couleurs forcées, un aplat n'existe plus : la pastille de pièce jointe
+     et le bouton « joindre » perdraient toute limite visible. */
+  .ek-piece, .ek-jointure, .ek-compose-joindre { border: 1px solid CanvasText; }
+  .ek-piece-icone { border: 1px solid CanvasText; }
 }

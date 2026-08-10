@@ -9,6 +9,7 @@ import {
   readPrivateDocument,
   deletePrivateDocument,
   nomDeTelechargement,
+  normaliserNomDepose,
   PrivateFileError,
   MAX_DOCUMENT_BYTES,
 } from "../lib/privateFiles.js";
@@ -308,8 +309,15 @@ async function clientDocumentRoutes(app: FastifyInstance) {
       storedName: stored.storedName,
       /* Nom donné par le client : CONSERVÉ POUR L'AFFICHER, jamais pour nommer
          un fichier. Il aide le conseiller à faire le lien avec ce que le client
-         dit avoir envoyé ; envoyerPiece() compose le nom réel de son côté. */
-      originalName: file.filename?.slice(0, 200) || "piece-justificative",
+         dit avoir envoyé ; envoyerPiece() compose le nom réel de son côté.
+
+         ⚠️ NORMALISÉ AVANT D'ÊTRE ÉCRIT (normaliserNomDepose, lib/privateFiles).
+         Ce nom s'affiche dans le back-office, à l'endroit précis où le
+         conseiller décide d'OUVRIR la pièce : un U+202E posé par le déposant y
+         faisait LIRE « justificatif.png » un fichier nommé « …gnp.exe ». Le
+         filtre est celui de la messagerie — un seul contrôle pour un seul
+         risque, sur les trois chemins de dépôt. */
+      originalName: normaliserNomDepose(file.filename).slice(0, 200) || "piece-justificative",
       // Type prouvé par les octets, pas celui annoncé par le déposant.
       mimeType: stored.mimeType,
       sizeBytes: stored.sizeBytes,

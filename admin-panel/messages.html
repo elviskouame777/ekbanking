@@ -82,6 +82,41 @@
     .conv-outils { flex-direction: column; }
     .conv-outils select { width: 100%; }
   }
+
+  /* ------------------------------------------------------------------
+     ÉCRAN COURT — RENDRE LA HAUTEUR AU CHAMP DE RÉPONSE
+
+     MESURÉ à 320 × 640, fil ouvert : la barre (80 px), le titre de page
+     (98 px) et l'en-tête du fil — identité du titulaire + SIX commandes qui
+     se replient sur deux lignes (96 px) — repoussaient le champ de réponse à
+     654 px, HORS de l'écran. Un conseiller ouvrait une conversation sans
+     voir où répondre.
+
+     Rien n'est retiré : le titre reste, la phrase d'explication reste, les
+     six commandes restent. Tout est seulement composé plus serré. Le fil,
+     lui, a déjà rendu ce qu'il pouvait (shared/messagerie.css, palier de
+     hauteur) — et c'est le seul élément qui défile, donc le seul qui puisse
+     céder sans rien faire disparaître.
+
+     RÉSULTAT MESURÉ, et il n'est pas parfait partout :
+       · 375 × 667 (le plus petit téléphone courant) — le champ de réponse est
+         entièrement visible à l'ouverture (605 → 649 px) ;
+       · 320 × 640 — il commence 8 px sous la ligne de flottaison. Ce qui reste
+         coûteux à cette taille, c'est l'en-tête du fil : l'identité du
+         titulaire et SIX commandes replient sur deux lignes, 92 px à elles
+         seules. On ne les supprime pas pour huit pixels — « Vider »,
+         « Rétablir » et « Fiche client » sont les gestes pour lesquels un
+         conseiller ouvre cet écran, et un bouton caché est pire qu'un bouton
+         qu'on atteint d'un pouce.
+     ------------------------------------------------------------------ */
+  @media (max-height: 720px) {
+    .section-title { margin-bottom: var(--ek-sp-3); }
+    .section-title h1 { font-size: var(--ek-fs-h2); }
+    .ek-msg-volet-tete { padding: var(--ek-sp-3); }
+    .fil-tete-actions { gap: var(--ek-sp-1); }
+    .fil-tete-actions .btn,
+    .fil-tete-actions button { padding: 6px 11px; }
+  }
 </style>
 </head>
 <body class="admin">
@@ -171,7 +206,26 @@
 
         <form class="ek-compose" id="compose" hidden novalidate>
           <label for="reponse" class="visually-hidden">Votre réponse au client</label>
+
+          <!-- Ce qui est SUR LE POINT de partir. `hidden` piloté par
+               shared/messagerie.js (creerJointure). -->
+          <div class="ek-compose-jointure" id="jointure" data-aide="non" hidden></div>
+
           <div class="ek-compose-ligne">
+            <!-- Masqué à l'œil SANS être retiré du rendu : plusieurs
+                 navigateurs refusent d'ouvrir un sélecteur de fichier posé en
+                 display:none. -->
+            <label for="fichier" class="visually-hidden">Fichier à joindre</label>
+            <input type="file" id="fichier" name="fichier" class="ek-compose-fichier" />
+            <button
+              type="button"
+              class="ek-compose-joindre"
+              id="joindre"
+              data-icon="paperclip"
+              data-icon-size="19"
+              aria-label="Joindre un document à votre réponse"
+              title="Joindre un document (PDF, JPEG ou PNG)"
+            ></button>
             <textarea
               id="reponse"
               name="reponse"
@@ -188,9 +242,12 @@
           <div class="ek-compose-pied">
             <p class="hint" id="compose-aide" style="margin:0;">
               Ctrl + Entrée envoie. Votre nom est joint au message et reste
-              visible par le client. Ne jamais demander ici un mot de passe, un
-              code à six chiffres ni un numéro de carte complet : c'est
-              exactement ce qu'imite une tentative d'hameçonnage.
+              visible par le client. Vous pouvez joindre un document (PDF, JPEG
+              ou PNG, 5 Mo au plus) : il est chiffré au repos, comme une pièce
+              du dossier, et votre consultation d'une pièce reçue est
+              journalisée. Ne jamais demander ici un mot de passe, un code à six
+              chiffres ni un numéro de carte complet : c'est exactement ce
+              qu'imite une tentative d'hameçonnage.
             </p>
             <p class="ek-compose-compteur" id="compteur" data-aide="non" aria-hidden="true">0 / 4000</p>
           </div>
@@ -286,6 +343,13 @@
       statut: function (clientId) { return "/api/admin/users/" + encodeURIComponent(clientId) + "/messages/status"; },
       vider: function (clientId) { return "/api/admin/users/" + encodeURIComponent(clientId) + "/messages/clear"; },
       retablir: function (clientId) { return "/api/admin/users/" + encodeURIComponent(clientId) + "/messages/restore"; },
+      /* PIÈCE JOINTE — désignée par l'identifiant du MESSAGE, jamais par un
+         second identifiant. GET : ouverture, JOURNALISÉE côté serveur
+         (DOWNLOAD_MESSAGE_ATTACHMENT). DELETE : effacement du FICHIER, motif
+         écrit obligatoire — le message, lui, reste. */
+      piece: function (idMessage) {
+        return "/api/admin/messages/" + encodeURIComponent(idMessage) + "/piece";
+      },
     };
 
     var MAX = (window.EKMessagerie && window.EKMessagerie.MAX_CARACTERES) || 4000;
@@ -316,6 +380,9 @@
     var boutonLibelle = document.getElementById("envoyer-libelle");
     var envoiMsgEl = document.getElementById("envoi-msg");
     var compteurEl = document.getElementById("compteur");
+    var joindreBtn = document.getElementById("joindre");
+    var fichierInput = document.getElementById("fichier");
+    var jointureEl = document.getElementById("jointure");
 
     var conversations = [];      // corbeille, telle que servie par l'API
     var clientId = null;         // identifiant du titulaire dont le fil est ouvert
@@ -393,7 +460,14 @@
        ⚠️ Aucun innerHTML : la fenêtre est bâtie en createElement +
        textContent, comme tout le reste de ce fichier.
        ------------------------------------------------------------------ */
-    function dialogueMotif(titre, lignes, etiquetteBouton, aideMotif) {
+    function dialogueMotif(titre, lignes, etiquetteBouton, aideMotif, minimum) {
+      /* Le plancher n'est pas toujours le même : masquer et rétablir exigent
+         3 caractères, EFFACER UN FICHIER en exige 5 — le même seuil que la
+         suppression d'une pièce du dossier (routes/clientDocuments.ts), parce
+         que c'est le même geste irréversible. Le vérifier ici évite au
+         conseiller de perdre son texte sur un refus serveur : la fenêtre ne se
+         ferme pas tant que le motif est trop court, et elle dit pourquoi. */
+      var plancher = Number(minimum) > 0 ? Number(minimum) : 3;
       return new Promise(function (resolve) {
         var backdrop = document.createElement("div");
         backdrop.className = "modal-backdrop";
@@ -476,8 +550,12 @@
         backdrop.addEventListener("mousedown", function (e) { if (e.target === backdrop) fermer(null); });
         valider.addEventListener("click", function () {
           var v = champMotif.value.trim();
-          if (v.length < 3) {
-            showMsg(erreur, "Écrivez le motif : il est enregistré dans le journal d'audit.", "error");
+          if (v.length < plancher) {
+            showMsg(
+              erreur,
+              "Écrivez le motif (" + plancher + " caractères au moins) : il est enregistré dans le journal d'audit.",
+              "error"
+            );
             try { champMotif.focus(); } catch (e) { /* ignoré */ }
             return;
           }
@@ -701,6 +779,64 @@
     }
 
     /* ------------------------------------------------------------------
+       EFFACER UNE PIÈCE JOINTE DU SERVEUR
+
+       C'est le SEUL chemin d'effacement de la messagerie : aucune route ne
+       supprime un message, et c'est assumé — une correspondance bancaire est
+       une trace. Mais une pièce jointe qui hériterait de cette immuabilité
+       serait le premier fichier du produit sans aucun moyen d'honorer une
+       demande d'effacement : une pièce du dossier client, elle, s'efface.
+
+       Ce que le conseiller doit avoir sous les yeux AVANT d'écrire son motif :
+       ce qui part (le fichier), ce qui reste (le message, son texte et la
+       mention du document), et le fait que le titulaire en est informé. D'où
+       le même dialogue « conséquences + motif en un seul écran » que « Vider ».
+       ------------------------------------------------------------------ */
+    function supprimerPiece(msg) {
+      if (!msg || !msg.id || !msg.piece) return;
+      var id = clientId;
+      var nomFichier = msg.piece.nom;
+
+      return dialogueMotif(
+        "Supprimer cette pièce jointe du serveur ?",
+        [
+          {
+            fort: true,
+            texte:
+              "Le fichier « " + nomFichier + " » sera DÉFINITIVEMENT effacé du serveur. " +
+              "Contrairement au bouton « Vider », cette action n'est pas réversible : il n'existe " +
+              "pas de bouton « rétablir » pour un fichier détruit.",
+          },
+          "Le MESSAGE, lui, est conservé : son texte, sa date, son rang dans la conversation et la " +
+            "mention du document restent visibles des deux côtés. C'est ce qui garde la trace qu'une " +
+            "pièce a bien été échangée.",
+          "Le titulaire en est informé par une notification dans son espace. Votre motif, lui, ne lui " +
+            "est pas communiqué.",
+          "C'est le chemin à emprunter pour une demande d'effacement du titulaire ou une purge à la " +
+            "clôture d'une relation.",
+        ],
+        "Supprimer le fichier",
+        "Cinq caractères au moins. Cette mention est enregistrée dans le journal d'audit avec votre " +
+          "identifiant, le nom du fichier et le rang du message.",
+        5
+      ).then(function (motif) {
+        if (!motif) return;
+        return api(ROUTES.piece(msg.id), { method: "DELETE", body: { motif: motif } }).then(
+          function (r) {
+            flash((r && r.message) || "Pièce jointe supprimée.", "success");
+            /* Le fil doit être RECONSTRUIT : la pastille passe de « ouvrir » à
+               « supprimée le … », et le moteur de fil n'a délibérément aucune
+               API de retouche d'une bulle déjà posée. Une reconstruction
+               complète est la seule opération dont le résultat soit exactement
+               ce que le serveur affirme. */
+            return reconstruireFil(id, null);
+          },
+          function (err) { flash(errText(err), "error"); }
+        );
+      });
+    }
+
+    /* ------------------------------------------------------------------
        OUVERTURE D'UN FIL
        ------------------------------------------------------------------ */
     function ouvrir(idClient, nomConnu) {
@@ -733,6 +869,13 @@
         masqueeJusqua = 0;
         masqueeJusquaVu = null;
         majBoutonsMasquage();
+        /* ⚠️ ET LE FICHIER PRÉPARÉ AUSSI. Un conseiller qui sélectionne une
+           attestation pour M. Dupont, se ravise, ouvre le fil de M. Martin et
+           envoie sa réponse enverrait le document de Dupont à Martin — une
+           fuite d'un client vers un autre, faite de bonne foi, sans qu'aucune
+           garde serveur ne puisse la voir : la requête est parfaitement
+           légitime. Le seul endroit où l'attraper est ici. */
+        if (jointure) jointure.vider();
       }
 
       if (change || !fil) {
@@ -746,6 +889,22 @@
           libelleMoi: "Banque",
           libelleEux: nomConnu || "Client",
           libelleFil: "Conversation avec " + (nomConnu || "le client"),
+          /* Ouverture d'une pièce jointe. Par fetch + blob : la route est
+             authentifiée, un <a href> ne porte pas d'en-tête Authorization, et
+             le jeton ne va JAMAIS dans une URL. Le nom du fichier écrit sur le
+             poste du conseiller est celui que le SERVEUR compose — jamais celui
+             que le titulaire a choisi. Le serveur journalise l'ouverture. */
+          surPiece: function (msg) {
+            if (!msg || !msg.id) return;
+            showMsg(envoiMsgEl, "Ouverture de la pièce jointe…", "info");
+            return EKMessagerie.telecharger(ROUTES.piece(msg.id), getToken()).then(
+              function (nom) {
+                showMsg(envoiMsgEl, "Pièce jointe téléchargée sous « " + nom + " ». Votre consultation est journalisée.", "success");
+              },
+              function (err) { showMsg(envoiMsgEl, errText(err), "error"); }
+            );
+          },
+          surSupprimerPiece: supprimerPiece,
         });
         fil.montrerChargement("Chargement de la conversation…");
         texte(nomEl, nomConnu || "Chargement…");
@@ -790,6 +949,18 @@
           MAX = Number(charge.maxCaracteres);
           champ.setAttribute("maxlength", String(MAX));
           majCompteur();
+        }
+        /* Plafond et formats servis par le serveur : l'écran s'y aligne au
+           lieu d'en tenir une copie, comme pour le plafond de caractères. */
+        if (jointure && charge && charge.piecesJointes) jointure.configurer(charge.piecesJointes);
+
+        /* « Le titulaire a relevé jusqu'ici. » Déjà présent dans CHAQUE
+           réponse, relevés incrémentaux compris : la marque « Lu » des bulles
+           déjà affichées se met à jour SANS UNE REQUÊTE DE PLUS. Sans cela,
+           une réponse resterait marquée « Envoyé » indéfiniment, le sondage ne
+           redemandant jamais les messages qu'il a déjà rendus. */
+        if (charge && charge.conversation && charge.conversation.luParLeClientAt) {
+          fil.marquerLuJusqua(charge.conversation.luParLeClientAt);
         }
 
         /* ── L'HISTORIQUE A-T-IL ÉTÉ MASQUÉ SOUS CET ÉCRAN ? ───────────────
@@ -886,6 +1057,22 @@
        ------------------------------------------------------------------ */
     var ajusterHauteur = EKMessagerie.autoTaille(champ);
 
+    /* ── JOINDRE UN DOCUMENT À UNE RÉPONSE ────────────────────────────────
+       Créé UNE fois : la zone de rédaction est unique, elle ne change pas
+       avec la conversation. En revanche le fichier choisi, lui, est VIDÉ à
+       chaque changement de fil (voir ouvrir()) — un document préparé pour un
+       titulaire ne doit pas partir chez le suivant.
+
+       Le contrôle fait ici (taille, extension) n'est qu'un confort : le
+       serveur lit les PREMIERS OCTETS et reste seul juge. */
+    var jointure = EKMessagerie.creerJointure({
+      bouton: joindreBtn,
+      input: fichierInput,
+      zone: jointureEl,
+      cible: filEl,
+      surEtat: function (texte, type) { showMsg(envoiMsgEl, texte, type); },
+    });
+
     function majCompteur() {
       var n = champ.value.length;
       texte(compteurEl, n + " / " + MAX);
@@ -910,8 +1097,13 @@
       if (envoiEnCours || !clientId || !fil) return;
 
       var valeur = champ.value.replace(/\s+$/, "");
-      if (!valeur.trim()) {
-        showMsg(envoiMsgEl, "Écrivez d'abord votre réponse.", "error");
+      var fichier = jointure ? jointure.fichier() : null;
+
+      /* Un document SEUL est un envoi valable : envoyer une attestation
+         n'oblige pas à l'accompagner d'une phrase. Le serveur applique la
+         même règle. */
+      if (!valeur.trim() && !fichier) {
+        showMsg(envoiMsgEl, "Écrivez d'abord votre réponse, ou joignez un document.", "error");
         champ.focus();
         return;
       }
@@ -924,14 +1116,24 @@
       envoiEnCours = true;
       bouton.disabled = true;
       var libelleInitial = boutonLibelle.textContent;
-      texte(boutonLibelle, "Envoi…");
+      texte(boutonLibelle, fichier ? "Envoi du document…" : "Envoi…");
       showMsg(envoiMsgEl, "", "info");
 
       /* Bulle provisoire : le conseiller voit son texte partir plutôt qu'un
-         champ qui se vide dans le silence. */
-      var retirerProvisoire = fil.enAttente(valeur);
+         champ qui se vide dans le silence. Le nom du document y figure —
+         5 Mo prennent plusieurs secondes, pendant lesquelles un écran muet
+         invite au double envoi. */
+      var retirerProvisoire = fil.enAttente(valeur, fichier ? fichier.name : null);
 
-      api(ROUTES.fil(id), { method: "POST", body: { corps: valeur } }).then(function (reponse) {
+      /* ⚠️ PAS api() QUAND IL Y A UN FICHIER : api() sérialise tout corps en
+         JSON (admin-panel/app.js) et transformerait le document en « {} ».
+         EKMessagerie.poster choisit l'emballage et laisse le navigateur écrire
+         la frontière multipart. Le jeton part en en-tête, jamais dans l'URL. */
+      EKMessagerie.poster(ROUTES.fil(id), {
+        corps: valeur,
+        fichier: fichier,
+        jeton: getToken(),
+      }).then(function (reponse) {
         retirerProvisoire();
         if (!clientId || String(clientId) !== String(id) || !fil) return;
         if (!garde.intacte()) return;
@@ -959,18 +1161,34 @@
         }
 
         champ.value = "";
+        // Vidée seulement UNE FOIS PARTIE : sur un échec, le document reste
+        // sélectionné et un second clic suffit.
+        if (jointure) jointure.vider();
         majCompteur();
         if (ajusterHauteur) ajusterHauteur();
-        showMsg(envoiMsgEl, "Réponse envoyée. Le client en est averti dans son espace.", "success");
+        showMsg(
+          envoiMsgEl,
+          fichier
+            ? "Réponse et document envoyés. Le client en est averti dans son espace."
+            : "Réponse envoyée. Le client en est averti dans son espace.",
+          "success"
+        );
 
         sondageFil.reveiller();
         if (!liste.length) sondageFil.maintenant();
         sondageListe.maintenant();
       }, function (err) {
         retirerProvisoire();
-        /* Le texte reste dans le champ : un échec réseau ne fait pas perdre
-           une réponse que le conseiller vient d'écrire. */
-        showMsg(envoiMsgEl, errText(err) + " Votre texte est conservé : réessayez.", "error");
+        /* Le texte ET le document restent en place : un échec réseau ne fait
+           pas perdre une réponse que le conseiller vient d'écrire, ni le
+           fichier qu'il vient d'aller chercher. */
+        showMsg(
+          envoiMsgEl,
+          errText(err) + (fichier
+            ? " Votre texte et votre document sont conservés : réessayez."
+            : " Votre texte est conservé : réessayez."),
+          "error"
+        );
       }).then(function () {
         envoiEnCours = false;
         bouton.disabled = false;

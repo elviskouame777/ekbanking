@@ -5,13 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Mes cartes — EKBANKING</title>
 <link rel="stylesheet" href="/shared/theme.css" />
+<!-- Le DESSIN de la carte bancaire vit maintenant dans /shared/carte.css :
+     le tableau de bord affiche la même carte, et deux copies d'un même
+     habillage finissent toujours par diverger. Chargé AVANT le <style> local
+     pour que celui-ci garde le dernier mot sur les éléments de page. -->
+<link rel="stylesheet" href="/shared/carte.css" />
 <link rel="stylesheet" href="style.css" />
 <style>
   /* ------------------------------------------------------------------
      Complément local de la page « Mes cartes ».
-     La carte bancaire est dessinée EN CSS PUR : aucune image externe.
-     Uniquement des tokens var(--ek-*) ; les rgba() ne servent que de
-     voiles (blanc / encre) posés par-dessus les aplats du système.
+     Ne reste ici que ce qui est propre à CET ÉCRAN : l'en-tête, le
+     formulaire de demande et la grille qui range les cartes. Le visuel de
+     la carte lui-même (fond, puce, gammes, états) est dans
+     /shared/carte.css — ne pas le réintroduire ici.
      ------------------------------------------------------------------ */
   .page-head { margin-bottom: var(--ek-sp-6); }
   .page-head h1 { margin-bottom: var(--ek-sp-3); }
@@ -42,327 +48,8 @@
   }
   .bank-card-item { display: flex; flex-direction: column; gap: var(--ek-sp-3); }
 
-  /* --- La carte bancaire ----------------------------------------------- */
-  .bank-card {
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: var(--ek-sp-3);
-    /* Hauteur FLUIDE plutôt qu'un palier : la carte suit la largeur de sa
-       piste (300→360px) et garde une proportion proche d'une vraie carte
-       bancaire (~1,6:1) sans jamais rogner son contenu, puisque c'est un
-       minimum et non une hauteur fixe. */
-    min-height: clamp(196px, 60vw, 224px);
-    padding: var(--ek-sp-5);
-    border-radius: 14px;
-    color: var(--ek-white);
-    background:
-      radial-gradient(120% 150% at 88% 6%, rgba(92, 167, 133, 0.45) 0%, rgba(92, 167, 133, 0) 58%),
-      linear-gradient(135deg, var(--ek-green-hover) 0%, var(--ek-green) 48%, var(--ek-green-press) 100%);
-    box-shadow: var(--ek-shadow-lift);
-  }
-  /* Arc de lumière discret, façon guillochage — décoratif. */
-  .bank-card::after {
-    content: "";
-    position: absolute;
-    right: -22%;
-    bottom: -60%;
-    width: 82%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.13);
-    background: rgba(255, 255, 255, 0.04);
-    pointer-events: none;
-  }
-  .bank-card > * { position: relative; z-index: 1; }
-
-  .bank-card-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--ek-sp-3);
-  }
-  /* Étiquettes du coin haut droit : format (virtuelle / physique) puis état.
-     Un conteneur plutôt que deux enfants directs de .bank-card-head, sinon le
-     `justify-content: space-between` répartirait TROIS blocs et décollerait la
-     marque du bord gauche. */
-  .bank-card-flags {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-width: 0;
-  }
-  /* Le format est écrit EN TOUTES LETTRES sur la carte. Le liseré et le
-     symbole sans contact ci-dessous ne sont qu'un renfort : la couleur et la
-     forme seules ne disent rien à qui ne les distingue pas (WCAG 1.4.1). */
-  .bank-card-format {
-    display: inline-block;
-    padding: 3px 8px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.34);
-    background: rgba(255, 255, 255, 0.14);
-    color: var(--ek-white);
-    font-size: var(--ek-fs-xs);
-    font-weight: 600;
-    letter-spacing: var(--ek-track-caps);
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-  /* Marque de la carte : soit le logo téléversé par l'admin
-     (brand.cardLogoUrl via data-ek="card-logo"), soit — par défaut — le
-     logotype texte. Les deux vivent dans la même bande ; un seul est visible. */
-  .bank-card-mark {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-  .bank-card-logo {
-    display: block;
-    /* Hauteur contenue + width:auto : jamais de déformation, quel que soit
-       le rapport d'aspect du fichier téléversé. */
-    height: 28px;
-    width: auto;
-    max-width: 168px;
-    object-fit: contain;
-    object-position: left center;
-  }
-  /* Logo réellement affiché : le rendu texte s'efface (jamais les deux). */
-  .bank-card-mark.has-logo .bank-card-brand { display: none; }
-
-  .bank-card-brand {
-    font-size: 0.9375rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    line-height: 1.2;
-    color: var(--ek-white);
-  }
-  .bank-card-brand span { font-weight: 400; color: var(--ek-on-green-accent); }
-
-  /* Puce dorée : dégradé + contacts tracés au pseudo-élément. */
-  .bank-card-chip {
-    position: relative;
-    display: block;
-    width: 44px;
-    height: 31px;
-    border-radius: 6px;
-    background: linear-gradient(135deg, var(--ek-gold) 0%, var(--ek-gold-warm) 100%);
-    box-shadow: inset 0 0 0 1px rgba(12, 20, 20, 0.20);
-  }
-  .bank-card-chip::before {
-    content: "";
-    position: absolute;
-    inset: 5px 9px;
-    border-left: 1px solid rgba(12, 20, 20, 0.28);
-    border-right: 1px solid rgba(12, 20, 20, 0.28);
-  }
-  .bank-card-chip::after {
-    content: "";
-    position: absolute;
-    left: 3px;
-    right: 3px;
-    top: 50%;
-    border-top: 1px solid rgba(12, 20, 20, 0.28);
-  }
-
-  /* --- Format : virtuelle ou physique ----------------------------------
-     Deux renforts VISUELS de la mention écrite, jamais un remplacement :
-       · virtuelle → un liseré pointillé, la carte n'a pas de bord réel ;
-       · physique  → le symbole « sans contact » à côté de la puce.
-     Purement décoratifs, tous deux aria-hidden ou en pseudo-élément : une
-     technologie d'assistance lit l'étiquette de format, pas le dessin. */
-  .bank-card--virtual::before {
-    content: "";
-    position: absolute;
-    inset: 6px;
-    border: 1px dashed rgba(255, 255, 255, 0.24);
-    border-radius: 10px;
-    pointer-events: none;
-  }
-
-  /* Puce et symbole sans contact sur une même ligne, comme sur une vraie carte. */
-  .bank-card-chipline {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .bank-card-contactless {
-    position: relative;
-    display: none;      /* affiché par .bank-card--physical, ci-dessous */
-    width: 20px;
-    height: 26px;
-    flex: none;
-  }
-  .bank-card--physical .bank-card-contactless { display: block; }
-  .bank-card-contactless::before,
-  .bank-card-contactless::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 0;
-    border: 2px solid transparent;
-    border-top-color: rgba(255, 255, 255, 0.78);
-    border-right-color: rgba(255, 255, 255, 0.78);
-    border-radius: 50%;
-    transform: translateY(-50%) rotate(-45deg);
-  }
-  .bank-card-contactless::before { width: 10px; height: 10px; }
-  .bank-card-contactless::after { width: 20px; height: 20px; left: -4px; }
-  /* Une carte bloquée ou rejetée s'éteint : son symbole aussi. */
-  .bank-card.is-blocked .bank-card-contactless::before,
-  .bank-card.is-blocked .bank-card-contactless::after,
-  .bank-card.is-rejected .bank-card-contactless::before,
-  .bank-card.is-rejected .bank-card-contactless::after {
-    border-top-color: rgba(255, 255, 255, 0.42);
-    border-right-color: rgba(255, 255, 255, 0.42);
-  }
-
-  .bank-card-number {
-    margin-top: auto;
-    font-family: var(--ek-font-mono);
-    font-size: clamp(1.0625rem, 0.85rem + 0.7vw, 1.25rem);
-    letter-spacing: 0.13em;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  /* Le numéro révélé est plus long que « •••• •••• •••• 1234 » : on relâche
-     la chasse pour qu'il tienne sur une ligne, même sur petit écran. */
-  .bank-card.is-revealed .bank-card-number {
-    letter-spacing: 0.08em;
-    font-size: clamp(1rem, 0.8rem + 0.65vw, 1.1875rem);
-  }
-
-  .bank-card-foot {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--ek-sp-4);
-  }
-  .bank-card-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .bank-card-field:last-child { text-align: right; }
-  /* Le CVV s'intercale entre le titulaire et l'expiration une fois révélé.
-     Masqué, il ne prend aucune place et n'est pas lu par les technologies
-     d'assistance (attribut hidden). */
-  .bank-card-field[hidden] { display: none; }
-  .bank-card-key {
-    font-size: var(--ek-fs-xs);
-    font-weight: 500;
-    letter-spacing: var(--ek-track-caps);
-    text-transform: uppercase;
-    color: var(--ek-on-green-muted);
-  }
-  .bank-card-val {
-    font-size: var(--ek-fs-sm);
-    font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .bank-card-val.num { font-family: var(--ek-font-mono); font-variant-numeric: tabular-nums; }
-
-  /* --- Gammes de carte -------------------------------------------------
-     SEUL endroit du projet où des couleurs hors des variables de
-     shared/theme.css sont admises : une gamme de carte EST une couleur, et
-     black / gold / premium n'ont pas d'équivalent dans la palette du site.
-     Elles restent cantonnées à ces quatre règles.
-
-     La gamme est purement décorative : elle ne change aucun droit, aucun
-     plafond, aucun tarif.
-
-     Ces règles sont posées AVANT les variantes d'état : une carte bloquée ou
-     rejetée doit rester visiblement éteinte, quelle que soit sa gamme.
-     Le texte reste blanc sur les quatre fonds, tous très sombres ou saturés. */
-
-  /* STANDARD : le vert de la banque — c'est le fond par défaut ci-dessus,
-     aucune règle n'est nécessaire. */
-
-  .bank-card--gold {
-    background:
-      radial-gradient(120% 150% at 88% 6%, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0) 58%),
-      linear-gradient(135deg, #8a6a1f 0%, #b8912f 46%, #6d5216 100%);
-  }
-  .bank-card--gold .bank-card-chip {
-    background: linear-gradient(135deg, #f6e6b4 0%, #d9bd6a 100%);
-  }
-
-  .bank-card--premium {
-    background:
-      radial-gradient(120% 150% at 88% 6%, rgba(126, 154, 214, 0.34) 0%, rgba(126, 154, 214, 0) 58%),
-      linear-gradient(135deg, #2a3566 0%, #1b2246 48%, #10142c 100%);
-  }
-  .bank-card--premium .bank-card-chip {
-    background: linear-gradient(135deg, #d8dcf0 0%, #9aa3cc 100%);
-  }
-
-  .bank-card--black {
-    background:
-      radial-gradient(120% 150% at 88% 6%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 58%),
-      linear-gradient(135deg, #2b2b2b 0%, #141414 48%, #050505 100%);
-  }
-  .bank-card--black .bank-card-chip {
-    background: linear-gradient(135deg, #d7d7d7 0%, #9c9c9c 100%);
-  }
-
-  /* --- Variantes d'état ------------------------------------------------ */
-  .bank-card.is-pending {
-    background:
-      radial-gradient(120% 150% at 88% 6%, rgba(251, 190, 10, 0.26) 0%, rgba(251, 190, 10, 0) 58%),
-      linear-gradient(135deg, var(--ek-green-hover) 0%, var(--ek-green) 52%, var(--ek-green-press) 100%);
-  }
-  /* CARTE ÉMISE MAIS PAS ENCORE EN SERVICE.
-     Elle ne doit ressembler NI à une carte active (le vert plein d'une carte
-     qui marche : contresens visible, c'est ce qui arrivait sans cette règle,
-     faute de classe .is-not_activated), NI tout à fait à une carte bloquée :
-     ce n'est pas une sanction. D'où un voile plus léger que celui de
-     « bloquée » et un halo ambre, celui de l'attente. La mention écrite sur
-     la carte et la phrase sous la carte portent le sens ; la couleur seule ne
-     dit rien à qui ne la distingue pas (WCAG 1.4.1). */
-  .bank-card.is-not_activated {
-    background:
-      linear-gradient(0deg, rgba(12, 20, 20, 0.22), rgba(12, 20, 20, 0.22)),
-      radial-gradient(120% 150% at 88% 6%, rgba(251, 190, 10, 0.30) 0%, rgba(251, 190, 10, 0) 58%),
-      linear-gradient(135deg, var(--ek-green-hover) 0%, var(--ek-green) 52%, var(--ek-green-press) 100%);
-    box-shadow: var(--ek-shadow-soft);
-  }
-  .bank-card.is-not_activated .bank-card-chip {
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.34) 100%);
-  }
-  .bank-card.is-not_activated .bank-card-number { color: rgba(255, 255, 255, 0.78); }
-  .bank-card.is-not_activated .bank-card-logo { opacity: 0.8; }
-  .bank-card.is-not_activated .bank-card-contactless::before,
-  .bank-card.is-not_activated .bank-card-contactless::after {
-    border-top-color: rgba(255, 255, 255, 0.52);
-    border-right-color: rgba(255, 255, 255, 0.52);
-  }
-
-  .bank-card.is-blocked,
-  .bank-card.is-rejected {
-    background:
-      linear-gradient(0deg, rgba(12, 20, 20, 0.38), rgba(12, 20, 20, 0.38)),
-      linear-gradient(135deg, var(--ek-green) 0%, var(--ek-green-press) 100%);
-    box-shadow: var(--ek-shadow-soft);
-  }
-  .bank-card.is-blocked .bank-card-chip,
-  .bank-card.is-rejected .bank-card-chip {
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.26) 100%);
-  }
-  .bank-card.is-blocked .bank-card-number,
-  .bank-card.is-rejected .bank-card-number { color: rgba(255, 255, 255, 0.72); }
-  /* Le logo suit l'assourdissement des cartes inactives. */
-  .bank-card.is-blocked .bank-card-logo,
-  .bank-card.is-rejected .bank-card-logo { opacity: 0.72; }
-
   .bank-card-note { margin: 0; }
 
-  @media (max-width: 420px) {
-    .bank-card { padding: var(--ek-sp-4); min-height: clamp(180px, 58vw, 200px); }
-    .bank-card-number { letter-spacing: 0.1em; }
-    .bank-card-logo { height: 24px; max-width: 132px; }
-  }
 </style>
 </head>
 <body>
@@ -418,41 +105,17 @@
   </div>
 
   <!-- Gabarit d'une carte. Il ne contient QUE du markup statique : toutes les
-       données de l'API sont ensuite posées en textContent, jamais en innerHTML. -->
+       données de l'API sont ensuite posées en textContent, jamais en innerHTML.
+
+       LE DESSIN DE LA CARTE N'EST PLUS ICI. Il est construit par
+       EKCarte.creerVisuel() (/shared/carte.js) et inséré EN TÊTE de ce bloc,
+       parce que le tableau de bord affiche exactement le même dessin. Les
+       [data-slot] qu'il pose (number, holder, cvv, cvv-field, expiry) sont
+       inchangés : la consultation ci-dessous continue de les viser.
+       Le visuel arrive TOUJOURS numéro masqué et CVV vide — c'est cette page,
+       et elle seule, qui y écrit après un /reveal explicite. -->
   <template id="bank-card-template">
     <div class="bank-card-item">
-      <article class="bank-card">
-        <div class="bank-card-head">
-          <span class="bank-card-mark">
-            <img class="bank-card-logo" data-ek="card-logo" alt="" style="display:none" />
-            <span class="bank-card-brand" data-ek="brand">EK<span>BANKING</span></span>
-          </span>
-          <span class="bank-card-flags">
-            <span class="bank-card-format" data-slot="format"></span>
-            <span class="badge" data-slot="status"></span>
-          </span>
-        </div>
-        <span class="bank-card-chipline">
-          <span class="bank-card-chip" aria-hidden="true"></span>
-          <span class="bank-card-contactless" aria-hidden="true"></span>
-        </span>
-        <div class="bank-card-number" data-slot="number"></div>
-        <div class="bank-card-foot">
-          <div class="bank-card-field">
-            <span class="bank-card-key">Titulaire</span>
-            <span class="bank-card-val" data-slot="holder"></span>
-          </div>
-          <div class="bank-card-field" data-slot="cvv-field" hidden>
-            <span class="bank-card-key">CVV</span>
-            <span class="bank-card-val num" data-slot="cvv"></span>
-          </div>
-          <div class="bank-card-field">
-            <span class="bank-card-key">Expire fin</span>
-            <span class="bank-card-val num" data-slot="expiry"></span>
-          </div>
-        </div>
-      </article>
-
       <div class="card-reveal" data-slot="reveal" hidden>
         <!-- Chaque libellé est isolé dans un <span> : le script écrit
              « Chargement… » sans effacer le SVG posé en premier enfant.
@@ -478,6 +141,9 @@
        scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
   <script src="/shared/site-config.js"></script>
   <script src="/shared/icons.js"></script>
+  <!-- Le dessin de la carte, ses listes blanches et ses libellés. Partagé avec
+       le tableau de bord. Sans defer : le script en ligne l'appelle. -->
+  <script src="/shared/carte.js"></script>
   <script src="app.js"></script>
 <!-- Replie la barre derriere un bouton a trois traits sous 900px. `defer` : le
      module s execute apres renderNav(), donc sur une barre deja construite. -->
@@ -510,107 +176,24 @@
     let revealed = null;     // { cardId, pan, cvv, item } — vidé au masquage
     let revealTimer = null;  // setInterval du compte à rebours
 
-    /* ÉTAT → étiquette FRANÇAISE, par liste blanche.
-       Le titulaire ne doit JAMAIS lire un code technique en anglais sur sa
-       carte : le repli « || s » d'origine affichait « NOT_ACTIVATED » en
-       capitales dès qu'un état était ajouté côté serveur sans passer ici.
-       Un état inconnu retombe donc sur une mention neutre et prudente — on ne
-       prétend pas qu'une carte marche quand on ne sait pas ce qu'elle est. */
-    const LIBELLE_ETAT = {
-      PENDING: "En attente",
-      ACTIVE: "Active",
-      BLOCKED: "Bloquée",
-      REJECTED: "Rejetée",
-      /* Carte ÉMISE mais pas encore mise en service : elle porte un numéro,
-         et ce numéro ne se consulte pas encore. */
-      NOT_ACTIVATED: "Non activée",
-    };
-    function statusLabel(s) {
-      return Object.prototype.hasOwnProperty.call(LIBELLE_ETAT, s)
-        ? LIBELLE_ETAT[s]
-        : "Indisponible";
-    }
-
-    /* ÉTAT → classe CSS, par LISTE BLANCHE, comme la gamme et le format.
-       La valeur vient de l'API : elle n'est jamais concaténée telle quelle
-       dans un nom de classe. Un état inconnu ne pose aucune classe — la carte
-       garde son visuel par défaut plutôt qu'une classe inexistante. */
-    const CLASSE_ETAT = {
-      PENDING: "is-pending",
-      ACTIVE: "is-active",
-      BLOCKED: "is-blocked",
-      REJECTED: "is-rejected",
-      NOT_ACTIVATED: "is-not_activated",
-    };
-    function classeEtat(s) {
-      return Object.prototype.hasOwnProperty.call(CLASSE_ETAT, s) ? CLASSE_ETAT[s] : "";
-    }
-    /* Le badge, lui, porte le même mot SANS le préfixe « is- » : c'est la
-       convention de shared/theme.css (.badge.pending, .badge.not_activated…). */
-    function classeBadge(s) {
-      const c = classeEtat(s);
-      return c ? c.slice(3) : "";
-    }
-
-    /* GAMME → classe CSS, par LISTE BLANCHE.
-       La valeur vient de l'API : on ne la concatène jamais dans un nom de
-       classe. Une gamme inconnue (ancienne carte, valeur ajoutée côté serveur
-       sans mise à jour de cette page) retombe silencieusement sur le visuel
-       standard, plutôt que de produire une classe inexistante. */
-    const CLASSE_GAMME = {
-      STANDARD: "",                      // le vert par défaut de .bank-card
-      GOLD: "bank-card--gold",
-      PREMIUM: "bank-card--premium",
-      BLACK: "bank-card--black",
-    };
-    function classeGamme(tier) {
-      return Object.prototype.hasOwnProperty.call(CLASSE_GAMME, tier) ? CLASSE_GAMME[tier] : "";
-    }
-    function libelleGamme(tier) {
-      return { STANDARD: "Standard", GOLD: "Gold", PREMIUM: "Premium", BLACK: "Black" }[tier] || "Standard";
-    }
-
-    /* FORMAT → classe CSS, par LISTE BLANCHE, exactement comme la gamme.
-       Une valeur inconnue (ancienne carte, format ajouté côté serveur sans
-       mise à jour de cette page) retombe sur « virtuelle » : c'est ce que sont
-       toutes les cartes déjà émises, et c'est aussi la valeur par défaut de la
-       colonne — on ne fait donc jamais croire à un objet qui n'existe pas. */
-    const CLASSE_FORMAT = {
-      VIRTUAL: "bank-card--virtual",
-      PHYSICAL: "bank-card--physical",
-    };
-    function classeFormat(format) {
-      return Object.prototype.hasOwnProperty.call(CLASSE_FORMAT, format)
-        ? CLASSE_FORMAT[format]
-        : CLASSE_FORMAT.VIRTUAL;
-    }
-    function libelleFormat(format) {
-      return format === "PHYSICAL" ? "Physique" : "Virtuelle";
-    }
-    /* Phrase complète pour la ligne de notes, sous la carte. L'étiquette posée
-       SUR la carte est courte par nécessité de place ; celle-ci se lit seule. */
-    function phraseFormat(format) {
-      return format === "PHYSICAL" ? "Carte physique" : "Carte virtuelle";
-    }
-
-    /* POURQUOI CETTE CARTE NE LIVRE PAS SON NUMÉRO.
-       Sur une carte « non activée », le bouton « Afficher mes informations »
-       est absent — l'API le refuserait de toute façon (POST
-       /api/client/cards/:id/reveal exige ACTIVE). Une absence muette laisse le
-       titulaire chercher un bouton qui n'existe pas : on lui écrit donc ce
-       qu'il en est et ce qui va se passer.
-
-       C'EST ICI, ET NULLE PART AILLEURS, QUE LE FORMAT SE LIT AVEC L'ÉTAT.
-       Le format ne COMMANDE rien (une carte physique déjà émise reste active) :
-       il change seulement la phrase. Une carte physique arrive par la poste,
-       une carte virtuelle est mise en service par le conseiller. Un seul
-       statut, deux libellés. */
-    function phraseStatut(c) {
-      if (c.status !== "NOT_ACTIVATED") return "";
-      return c.format === "PHYSICAL"
-        ? "Carte non activée — elle vous parvient par courrier ; son numéro complet sera consultable ici dès que votre conseiller aura confirmé l'activation"
-        : "Carte non activée — votre conseiller doit encore la mettre en service ; son numéro complet sera consultable ici dès que l'activation sera confirmée";
-    }
+    /* ═══════════════════════════════════════════════════════════════
+       LISTES BLANCHES ET LIBELLÉS — /shared/carte.js
+       Elles vivaient ici. Le tableau de bord affiche désormais la même
+       carte : deux copies auraient divergé au premier état ajouté côté
+       serveur (un écran traduit « Non activée », l'autre affiche
+       « NOT_ACTIVATED » en capitales). Une seule source, deux écrans.
+       Les alias ci-dessous gardent le vocabulaire de cette page.
+       ═══════════════════════════════════════════════════════════════ */
+    const statusLabel = (s) => EKCarte.statusLabel(s);
+    const libelleGamme = (t) => EKCarte.libelleGamme(t);
+    const phraseFormat = (f) => EKCarte.phraseFormat(f);
+    /* Ne rend une phrase que pour une carte « non activée » — c'est le seul
+       état qui, SUR CET ÉCRAN, demandait une explication : la ligne de notes
+       énumère déjà le format, la gamme et la date, et le badge dit le reste.
+       (Le tableau de bord, lui, emprunte EKCarte.phraseEtat, qui parle de
+       tous les états : une carte éteinte y est posée à côté d'un solde, sans
+       aucun contexte pour l'expliquer.) */
+    const phraseStatut = (c) => EKCarte.phraseAttente(c);
 
     function cardHolder() {
       const u = getUser();
@@ -621,21 +204,12 @@
 
     function slot(root, name) { return root.querySelector(`[data-slot="${name}"]`); }
 
-    /* Marque imprimée sur la carte bancaire.
-       Les cartes sont injectées après coup : on ré-applique le contrat data-ek
-       au sous-arbre #cards, puis on bascule .has-logo sur les marques dont
-       l'<img data-ek="card-logo"> a réellement reçu une source (cardLogoUrl
-       renseigné). Sinon — API muette ou cardLogoUrl nul — l'image reste
-       masquée et le logotype texte, écrit en dur, reste affiché. */
+    /* Marque imprimée sur la carte bancaire — déléguée à /shared/carte.js,
+       qui ré-applique le contrat data-ek au sous-arbre #cards puis bascule
+       .has-logo sur les marques dont l'<img data-ek="card-logo"> a réellement
+       reçu une source. Sans logo téléversé, le logotype texte reste affiché. */
     function applyCardBrand() {
-      const root = document.getElementById("cards");
-      if (!root) return;
-      if (window.EKSite && typeof EKSite.apply === "function") EKSite.apply(root);
-      root.querySelectorAll(".bank-card-mark").forEach((mark) => {
-        const img = mark.querySelector(".bank-card-logo");
-        const shown = !!(img && img.getAttribute("src") && img.style.display !== "none");
-        mark.classList.toggle("has-logo", shown);
-      });
+      EKCarte.appliquerMarque(document.getElementById("cards"));
     }
 
     /* Cas « les cartes sont peintes avant l'arrivée de la configuration ». */
@@ -646,9 +220,7 @@
     // ---------------------------------------------------------------
     // Masquage
     // ---------------------------------------------------------------
-    function maskedNumber(last4) {
-      return last4 ? `•••• •••• •••• ${last4}` : "•••• •••• •••• ••••";
-    }
+    const maskedNumber = (last4) => EKCarte.numeroMasque(last4);
 
     /** Remet une carte à l'affichage masqué et efface la donnée sensible. */
     function hideReveal() {
@@ -837,31 +409,14 @@
       const item = tpl.content.firstElementChild.cloneNode(true);
 
       item.dataset.last4 = c.last4 || "";
-      const cardEl = item.querySelector(".bank-card");
-      const gamme = classeGamme(c.tier);
-      // La gamme se pose AVANT l'état : une carte bloquée doit rester éteinte.
-      if (gamme) cardEl.classList.add(gamme);
-      // Le format ne touche NI le fond NI la teinte : il n'ajoute qu'un liseré
-      // ou un symbole. Il peut donc se poser après la gamme sans l'écraser.
-      cardEl.classList.add(classeFormat(c.format));
-      const etat = classeEtat(c.status);
-      if (etat) cardEl.classList.add(etat);
 
-      const badge = slot(item, "status");
-      const etatBadge = classeBadge(c.status);
-      if (etatBadge) badge.classList.add(etatBadge);
-      badge.textContent = statusLabel(c.status);
-
-      // Mention du format, en toutes lettres et lisible par une synthèse vocale.
-      const formatEl = slot(item, "format");
-      formatEl.textContent = libelleFormat(c.format);
-      formatEl.setAttribute("aria-label", phraseFormat(c.format));
-
-      slot(item, "number").textContent = maskedNumber(c.last4);
-      slot(item, "holder").textContent = c.holderName || holder;
-      slot(item, "expiry").textContent = c.expiryMonth
-        ? `${String(c.expiryMonth).padStart(2, "0")}/${String(c.expiryYear).slice(-2)}`
-        : "••/••";
+      /* LE DESSIN, construit par le module partagé et posé EN TÊTE du bloc.
+         Il arrive numéro MASQUÉ et champ CVV vide : le module ne reçoit ni
+         PAN ni CVV (GET /api/client/cards ne les renvoie pas). C'est doReveal()
+         ci-dessus, et elle seule, qui y écrit après un appel explicite du
+         titulaire — la taille pleine ici, la variante compacte au tableau de
+         bord, mais le même dessin et les mêmes [data-slot]. */
+      item.prepend(EKCarte.creerVisuel(c, { titulaire: holder }));
 
       const notes = [];
       /* L'état d'abord quand il empêche quelque chose : c'est la réponse à la

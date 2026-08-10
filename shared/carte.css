@@ -1,0 +1,476 @@
+/* ==========================================================================
+   EKBANKING — LE VISUEL DE LA CARTE BANCAIRE (habillage partagé)
+   --------------------------------------------------------------------------
+   POURQUOI CE FICHIER EXISTE
+   Ce dessin vivait EN ENTIER dans le <style> de client-app/cards.html. Il est
+   désormais réclamé par DEUX écrans — « Mes cartes » et le tableau de bord —
+   et recopier 300 lignes de CSS d'une page à l'autre, c'est garantir qu'elles
+   divergeront : une gamme ajoutée ici, un état oublié là. Le fichier est donc
+   déplacé, pas dupliqué ; les deux pages chargent la même source, exactement
+   comme /shared/messagerie.css sert les deux messageries.
+
+   RÈGLES DE TENUE (inchangées depuis cards.html)
+   · La carte est dessinée EN CSS PUR : aucune image externe.
+   · Uniquement des tokens var(--ek-*) ; les rgba() ne sont que des voiles
+     (blanc / encre) posés par-dessus les aplats du système. SEULE EXCEPTION,
+     déjà admise et documentée plus bas : les gammes gold / premium / black,
+     qui n'ont pas d'équivalent dans la palette du site.
+   · Aucune règle ne suppose la page qui l'accueille : ni grille, ni marge
+     extérieure, ni largeur. Le contenant reste la responsabilité de l'écran
+     (`.cards-grid` pour « Mes cartes », `.balance-aside` pour le tableau de
+     bord).
+
+   CE QUI N'EST PAS ICI, ET POURQUOI
+   `.cards-grid`, `.bank-card-item`, `.bank-card-note`, `.card-reveal*` :
+   ce sont des éléments de PAGE (une grille, une pile, un bloc d'actions),
+   pas le dessin de la carte. Ils restent où ils étaient.
+
+   SECTIONS
+    1. La carte
+    2. En-tête : marque, format, état
+    3. Puce et symbole sans contact
+    4. Numéro, titulaire, expiration
+    5. Gammes (couleurs)
+    6. États (active, en attente, non activée, bloquée, rejetée)
+    7. Variante compacte — tableau de bord
+    8. Responsive
+   ========================================================================== */
+
+
+/* ==========================================================================
+   1. LA CARTE
+   ========================================================================== */
+
+.bank-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ek-sp-3);
+  /* Hauteur FLUIDE plutôt qu'un palier : la carte suit la largeur de sa
+     piste (300→360px) et garde une proportion proche d'une vraie carte
+     bancaire (~1,6:1) sans jamais rogner son contenu, puisque c'est un
+     minimum et non une hauteur fixe. */
+  min-height: clamp(196px, 60vw, 224px);
+  padding: var(--ek-sp-5);
+  border-radius: 14px;
+  color: var(--ek-white);
+  background:
+    radial-gradient(120% 150% at 88% 6%, rgba(92, 167, 133, 0.45) 0%, rgba(92, 167, 133, 0) 58%),
+    linear-gradient(135deg, var(--ek-green-hover) 0%, var(--ek-green) 48%, var(--ek-green-press) 100%);
+  box-shadow: var(--ek-shadow-lift);
+}
+/* Arc de lumière discret, façon guillochage — décoratif. */
+.bank-card::after {
+  content: "";
+  position: absolute;
+  right: -22%;
+  bottom: -60%;
+  width: 82%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.04);
+  pointer-events: none;
+}
+.bank-card > * { position: relative; z-index: 1; }
+
+
+/* ==========================================================================
+   2. EN-TÊTE : MARQUE, FORMAT, ÉTAT
+   ========================================================================== */
+
+.bank-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ek-sp-3);
+}
+/* Étiquettes du coin haut droit : format (virtuelle / physique) puis état.
+   Un conteneur plutôt que deux enfants directs de .bank-card-head, sinon le
+   `justify-content: space-between` répartirait TROIS blocs et décollerait la
+   marque du bord gauche. */
+.bank-card-flags {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+/* Le format est écrit EN TOUTES LETTRES sur la carte. Le liseré et le
+   symbole sans contact ci-dessous ne sont qu'un renfort : la couleur et la
+   forme seules ne disent rien à qui ne les distingue pas (WCAG 1.4.1). */
+.bank-card-format {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--ek-white);
+  font-size: var(--ek-fs-xs);
+  font-weight: 600;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* Marque de la carte : soit le logo téléversé par l'admin
+   (brand.cardLogoUrl via data-ek="card-logo"), soit — par défaut — le
+   logotype texte. Les deux vivent dans la même bande ; un seul est visible. */
+.bank-card-mark {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.bank-card-logo {
+  display: block;
+  /* Hauteur contenue + width:auto : jamais de déformation, quel que soit
+     le rapport d'aspect du fichier téléversé. */
+  height: 28px;
+  width: auto;
+  max-width: 168px;
+  object-fit: contain;
+  object-position: left center;
+}
+/* Logo réellement affiché : le rendu texte s'efface (jamais les deux). */
+.bank-card-mark.has-logo .bank-card-brand { display: none; }
+
+.bank-card-brand {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  color: var(--ek-white);
+}
+.bank-card-brand span { font-weight: 400; color: var(--ek-on-green-accent); }
+
+
+/* ==========================================================================
+   3. PUCE ET SYMBOLE SANS CONTACT
+   ========================================================================== */
+
+/* Puce dorée : dégradé + contacts tracés au pseudo-élément. */
+.bank-card-chip {
+  position: relative;
+  display: block;
+  width: 44px;
+  height: 31px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, var(--ek-gold) 0%, var(--ek-gold-warm) 100%);
+  box-shadow: inset 0 0 0 1px rgba(12, 20, 20, 0.20);
+}
+.bank-card-chip::before {
+  content: "";
+  position: absolute;
+  inset: 5px 9px;
+  border-left: 1px solid rgba(12, 20, 20, 0.28);
+  border-right: 1px solid rgba(12, 20, 20, 0.28);
+}
+.bank-card-chip::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: 50%;
+  border-top: 1px solid rgba(12, 20, 20, 0.28);
+}
+
+/* --- Format : virtuelle ou physique ----------------------------------
+   Deux renforts VISUELS de la mention écrite, jamais un remplacement :
+     · virtuelle → un liseré pointillé, la carte n'a pas de bord réel ;
+     · physique  → le symbole « sans contact » à côté de la puce.
+   Purement décoratifs, tous deux aria-hidden ou en pseudo-élément : une
+   technologie d'assistance lit l'étiquette de format, pas le dessin. */
+.bank-card--virtual::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px dashed rgba(255, 255, 255, 0.24);
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+/* Puce et symbole sans contact sur une même ligne, comme sur une vraie carte. */
+.bank-card-chipline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bank-card-contactless {
+  position: relative;
+  display: none;      /* affiché par .bank-card--physical, ci-dessous */
+  width: 20px;
+  height: 26px;
+  flex: none;
+}
+.bank-card--physical .bank-card-contactless { display: block; }
+.bank-card-contactless::before,
+.bank-card-contactless::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  border: 2px solid transparent;
+  border-top-color: rgba(255, 255, 255, 0.78);
+  border-right-color: rgba(255, 255, 255, 0.78);
+  border-radius: 50%;
+  transform: translateY(-50%) rotate(-45deg);
+}
+.bank-card-contactless::before { width: 10px; height: 10px; }
+.bank-card-contactless::after { width: 20px; height: 20px; left: -4px; }
+/* Une carte bloquée ou rejetée s'éteint : son symbole aussi. */
+.bank-card.is-blocked .bank-card-contactless::before,
+.bank-card.is-blocked .bank-card-contactless::after,
+.bank-card.is-rejected .bank-card-contactless::before,
+.bank-card.is-rejected .bank-card-contactless::after {
+  border-top-color: rgba(255, 255, 255, 0.42);
+  border-right-color: rgba(255, 255, 255, 0.42);
+}
+
+
+/* ==========================================================================
+   4. NUMÉRO, TITULAIRE, EXPIRATION
+   ========================================================================== */
+
+.bank-card-number {
+  margin-top: auto;
+  font-family: var(--ek-font-mono);
+  font-size: clamp(1.0625rem, 0.85rem + 0.7vw, 1.25rem);
+  letter-spacing: 0.13em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Le numéro révélé est plus long que « •••• •••• •••• 1234 » : on relâche
+   la chasse pour qu'il tienne sur une ligne, même sur petit écran.
+   RAPPEL : `.is-revealed` n'est posée QUE par client-app/cards.html, seule
+   page à demander POST /api/client/cards/:id/reveal. Le tableau de bord ne
+   révèle rien et ne pose jamais cette classe. */
+.bank-card.is-revealed .bank-card-number {
+  letter-spacing: 0.08em;
+  font-size: clamp(1rem, 0.8rem + 0.65vw, 1.1875rem);
+}
+
+.bank-card-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--ek-sp-4);
+}
+.bank-card-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bank-card-field:last-child { text-align: right; }
+/* Le CVV s'intercale entre le titulaire et l'expiration une fois révélé.
+   Masqué, il ne prend aucune place et n'est pas lu par les technologies
+   d'assistance (attribut hidden). */
+.bank-card-field[hidden] { display: none; }
+.bank-card-key {
+  font-size: var(--ek-fs-xs);
+  font-weight: 500;
+  letter-spacing: var(--ek-track-caps);
+  text-transform: uppercase;
+  color: var(--ek-on-green-muted);
+}
+.bank-card-val {
+  font-size: var(--ek-fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bank-card-val.num { font-family: var(--ek-font-mono); font-variant-numeric: tabular-nums; }
+
+
+/* ==========================================================================
+   5. GAMMES DE CARTE
+   SEUL endroit du projet où des couleurs hors des variables de
+   shared/theme.css sont admises : une gamme de carte EST une couleur, et
+   black / gold / premium n'ont pas d'équivalent dans la palette du site.
+   Elles restent cantonnées à ces quatre règles.
+
+   La gamme est purement décorative : elle ne change aucun droit, aucun
+   plafond, aucun tarif.
+
+   Ces règles sont posées AVANT les variantes d'état : une carte bloquée ou
+   rejetée doit rester visiblement éteinte, quelle que soit sa gamme.
+   Le texte reste blanc sur les quatre fonds, tous très sombres ou saturés.
+   ========================================================================== */
+
+/* STANDARD : le vert de la banque — c'est le fond par défaut ci-dessus,
+   aucune règle n'est nécessaire. */
+
+.bank-card--gold {
+  background:
+    radial-gradient(120% 150% at 88% 6%, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(135deg, #8a6a1f 0%, #b8912f 46%, #6d5216 100%);
+}
+.bank-card--gold .bank-card-chip {
+  background: linear-gradient(135deg, #f6e6b4 0%, #d9bd6a 100%);
+}
+
+.bank-card--premium {
+  background:
+    radial-gradient(120% 150% at 88% 6%, rgba(126, 154, 214, 0.34) 0%, rgba(126, 154, 214, 0) 58%),
+    linear-gradient(135deg, #2a3566 0%, #1b2246 48%, #10142c 100%);
+}
+.bank-card--premium .bank-card-chip {
+  background: linear-gradient(135deg, #d8dcf0 0%, #9aa3cc 100%);
+}
+
+.bank-card--black {
+  background:
+    radial-gradient(120% 150% at 88% 6%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(135deg, #2b2b2b 0%, #141414 48%, #050505 100%);
+}
+.bank-card--black .bank-card-chip {
+  background: linear-gradient(135deg, #d7d7d7 0%, #9c9c9c 100%);
+}
+
+
+/* ==========================================================================
+   6. VARIANTES D'ÉTAT
+   ========================================================================== */
+
+.bank-card.is-pending {
+  background:
+    radial-gradient(120% 150% at 88% 6%, rgba(251, 190, 10, 0.26) 0%, rgba(251, 190, 10, 0) 58%),
+    linear-gradient(135deg, var(--ek-green-hover) 0%, var(--ek-green) 52%, var(--ek-green-press) 100%);
+}
+/* CARTE ÉMISE MAIS PAS ENCORE EN SERVICE.
+   Elle ne doit ressembler NI à une carte active (le vert plein d'une carte
+   qui marche : contresens visible, c'est ce qui arrivait sans cette règle,
+   faute de classe .is-not_activated), NI tout à fait à une carte bloquée :
+   ce n'est pas une sanction. D'où un voile plus léger que celui de
+   « bloquée » et un halo ambre, celui de l'attente. La mention écrite sur
+   la carte et la phrase sous la carte portent le sens ; la couleur seule ne
+   dit rien à qui ne la distingue pas (WCAG 1.4.1). */
+.bank-card.is-not_activated {
+  background:
+    linear-gradient(0deg, rgba(12, 20, 20, 0.22), rgba(12, 20, 20, 0.22)),
+    radial-gradient(120% 150% at 88% 6%, rgba(251, 190, 10, 0.30) 0%, rgba(251, 190, 10, 0) 58%),
+    linear-gradient(135deg, var(--ek-green-hover) 0%, var(--ek-green) 52%, var(--ek-green-press) 100%);
+  box-shadow: var(--ek-shadow-soft);
+}
+.bank-card.is-not_activated .bank-card-chip {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.34) 100%);
+}
+.bank-card.is-not_activated .bank-card-number { color: rgba(255, 255, 255, 0.78); }
+.bank-card.is-not_activated .bank-card-logo { opacity: 0.8; }
+.bank-card.is-not_activated .bank-card-contactless::before,
+.bank-card.is-not_activated .bank-card-contactless::after {
+  border-top-color: rgba(255, 255, 255, 0.52);
+  border-right-color: rgba(255, 255, 255, 0.52);
+}
+
+.bank-card.is-blocked,
+.bank-card.is-rejected {
+  background:
+    linear-gradient(0deg, rgba(12, 20, 20, 0.38), rgba(12, 20, 20, 0.38)),
+    linear-gradient(135deg, var(--ek-green) 0%, var(--ek-green-press) 100%);
+  box-shadow: var(--ek-shadow-soft);
+}
+.bank-card.is-blocked .bank-card-chip,
+.bank-card.is-rejected .bank-card-chip {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.26) 100%);
+}
+.bank-card.is-blocked .bank-card-number,
+.bank-card.is-rejected .bank-card-number { color: rgba(255, 255, 255, 0.72); }
+/* Le logo suit l'assourdissement des cartes inactives. */
+.bank-card.is-blocked .bank-card-logo,
+.bank-card.is-rejected .bank-card-logo { opacity: 0.72; }
+
+
+/* ==========================================================================
+   7. VARIANTE COMPACTE — tableau de bord
+   --------------------------------------------------------------------------
+   Sur « Mes cartes » la carte est le SUJET de la page et occupe une piste de
+   300 à 360px. Sur le tableau de bord elle est posée à côté du solde, dans
+   une colonne d'environ 260px : à taille pleine elle écraserait le montant,
+   qui reste l'élément héros de cet écran.
+
+   Une VARIANTE et non une seconde carte : mêmes classes, mêmes gammes, mêmes
+   états, mêmes mentions. Seules les dimensions changent — rien de ce qui
+   PORTE DU SENS n'est retiré (ni l'état, ni le format, ni les quatre derniers
+   chiffres). Réduire un visuel ne doit jamais revenir à taire une information.
+   ========================================================================== */
+
+.bank-card--compact {
+  gap: var(--ek-sp-2);
+  min-height: clamp(158px, 46vw, 184px);
+  padding: var(--ek-sp-4);
+  border-radius: 12px;
+}
+.bank-card--compact .bank-card-brand { font-size: 0.8125rem; letter-spacing: 0.06em; }
+.bank-card--compact .bank-card-logo { height: 22px; max-width: 124px; }
+.bank-card--compact .bank-card-chip { width: 34px; height: 24px; border-radius: 5px; }
+.bank-card--compact .bank-card-chip::before { inset: 4px 7px; }
+.bank-card--compact .bank-card-chipline { gap: 8px; }
+.bank-card--compact .bank-card-contactless { width: 17px; height: 22px; }
+.bank-card--compact .bank-card-contactless::before { width: 8px; height: 8px; }
+.bank-card--compact .bank-card-contactless::after { width: 17px; height: 17px; left: -4px; }
+/* ⚠️ LES QUATRE DERNIERS CHIFFRES SONT LA SEULE INFORMATION IDENTIFIANTE DE LA
+   VIGNETTE — et ils étaient les premiers rognés.
+
+   LE DÉFAUT, MESURÉ sur /app/dashboard.html à 1280 × 800, carte ACTIVE :
+   la boîte du numéro fait 208 px pour 222 px de texte. À la taille de police
+   par défaut du navigateur (racine 16 px) le texte mordait DÉJÀ 13 des 16 px
+   de rembourrage droit — 3 px de réserve avant le bord de la carte. Dès que
+   l'utilisateur relève la taille de police de son navigateur (Chrome →
+   Apparence → Taille de la police), `.bank-card { overflow: hidden }` coupait :
+   racine 18 px → 28 px des 52 visibles ; racine 20 px (« Grande ») → 7 sur 58 ;
+   racine 24 px (« Très grande ») → 0 sur 67. Les quatre chiffres
+   DISPARAISSAIENT entièrement, pour l'utilisateur qui a précisément demandé à
+   mieux voir.
+
+   DEUX CORRECTIFS, ET IL EN FALLAIT DEUX :
+     1. ici : le corps plafonne à 1rem (au lieu de 1,0625) et la chasse
+        redescend de 0,10 à 0,06 em — le numéro reste en chiffres tabulaires,
+        lisible, simplement moins étalé ;
+     2. dans client-app/dashboard.html : la colonne qui porte la vignette est
+        désormais mesurée en `rem` et non en px, donc elle GRANDIT avec le
+        réglage de l'utilisateur. Sans cela, aucune valeur de police ne tient :
+        un texte qui grossit dans une boîte qui ne grossit pas finit toujours
+        par sortir.
+   ⚠️ NE PAS « SIMPLIFIER » EN FIGEANT LA POLICE EN PIXELS. Un `font-size` en
+   px ignore le réglage du navigateur : le numéro tiendrait dans la carte en
+   restant illisible pour celui qui a besoin de gros caractères. C'est la
+   BOÎTE qui doit suivre, pas le texte qui doit renoncer. */
+.bank-card--compact .bank-card-number {
+  font-size: clamp(0.875rem, 0.8rem + 0.4vw, 1rem);
+  letter-spacing: 0.06em;
+}
+.bank-card--compact .bank-card-foot { gap: var(--ek-sp-3); }
+.bank-card--compact .bank-card-val { font-size: var(--ek-fs-xs); }
+.bank-card--compact.bank-card--virtual::before { inset: 5px; border-radius: 9px; }
+
+
+/* ==========================================================================
+   8. RESPONSIVE
+   ========================================================================== */
+
+/* CONTRASTE FORCÉ (Windows). Le système remplace les couleurs et SUPPRIME les
+   images de fond — or toute cette carte est faite de dégradés : sans ces
+   règles, elle perdait son contour, sa puce et son liseré, et ses mentions
+   flottaient dans la page sans plus rien qui les rattache à un objet.
+   Le thème traite déjà .badge et .btn ; .bank-card ne lui est pas connue. */
+@media (forced-colors: active) {
+  .bank-card { border: 1px solid CanvasText; }
+  .bank-card-chip { border: 1px solid CanvasText; }
+  .bank-card-format { border-color: CanvasText; }
+  /* Liseré « virtuelle » et arc décoratif : rendus visibles ou effacés, mais
+     jamais laissés dans un état où ils dessinent un cadre fantôme. */
+  .bank-card--virtual::before { border-color: CanvasText; }
+  .bank-card::after { display: none; }
+}
+
+@media (max-width: 420px) {
+  .bank-card { padding: var(--ek-sp-4); min-height: clamp(180px, 58vw, 200px); }
+  .bank-card-number { letter-spacing: 0.1em; }
+  .bank-card-logo { height: 24px; max-width: 132px; }
+
+  /* La variante compacte est DÉJÀ resserrée : la règle générique ci-dessus
+     la rallongerait (min-height 180px > 158px) au lieu de la réduire. On la
+     reprend donc explicitement, après elle. */
+  .bank-card--compact { min-height: clamp(158px, 50vw, 184px); }
+  .bank-card--compact .bank-card-logo { height: 22px; max-width: 124px; }
+}

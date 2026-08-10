@@ -236,6 +236,30 @@
   }
   .export-list { margin: 0; padding-left: 1.2em; }
   .export-list li { margin: 2px 0; }
+
+  /* ---------- Cibles tactiles ----------
+     §15 bis du thème rembourre `.hint a`, `.empty a` et `.form-note a` : trois
+     liens EN LIGNE dans une phrase. Ceux de `.contact-list` n'en sont pas —
+     leur <li> est en flex, ils deviennent donc des éléments de bloc et le
+     rembourrage ne les atteint pas. Mesuré à 21 px de haut sur un pointeur
+     grossier, pour l'adresse du conseiller : c'est le lien le plus utile de
+     la page pour qui veut faire corriger une donnée. */
+  @media (pointer: coarse) {
+    .contact-list a { display: inline-flex; align-items: center; min-height: 44px; }
+    /* Le bouton « Copier » du numéro client est rogné à 4px de rembourrage
+       pour rester une pilule discrète : mesuré à 25 px. */
+    .client-number-copy { min-height: 44px; }
+  }
+
+  /* ---------- Paysage court (téléphone couché) ----------
+     La page tient déjà sans débordement à 812 × 330 ; ce qui manque, c'est de
+     la hauteur. Le QR d'enrôlement en réclame 180 à lui seul, soit plus de la
+     moitié de la fenêtre, alors que la consigne à lire est à côté. */
+  @media (max-height: 520px) and (orientation: landscape) {
+    .qr-box { gap: var(--ek-sp-3); padding: var(--ek-sp-3); }
+    .qr-box img { width: min(132px, 100%); }
+    .backup-codes { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  }
 </style>
 </head>
 <body>
