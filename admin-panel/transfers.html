@@ -264,6 +264,33 @@
           attrs: { "data-reject": t.id },
         }));
       }
+      /* « Supprimer » n'apparaît QUE sur un virement EXÉCUTÉ, et c'est voulu :
+         lui seul a produit des écritures au grand livre. Un virement en attente,
+         bloqué, rejeté ou annulé se traite avec « Rejeter » ou « Annuler », qui
+         laissent au client une ligne d'information expliquant la décision — la
+         supprimer ne retirerait aucune écriture et effacerait cette explication.
+         Conséquence de rendu : une ligne EXÉCUTÉE ne porte que deux boutons
+         (« Piloter » + « Supprimer ») là où une ligne EN ATTENTE en porte trois.
+         La borne de largeur posée plus haut (205–230 px) reste donc valable
+         telle quelle, elle avait déjà été calculée pour trois. */
+      if (t.status === "COMPLETED") {
+        /* `title` est une DESCRIPTION, pas le nom du bouton : posé seul, il
+           REMPLACE l'intitulé dans l'arbre d'accessibilité — mesuré ici même,
+           le bouton s'annonçait « Supprimer ce virement et ses écritures… » et
+           perdait son libellé. Même remède qu'au bouton « Valider l'étape » de
+           transfer-detail.html : un aria-label explicite reprend le mot visible
+           (WCAG 2.5.3) et lui ajoute de quoi distinguer la ligne, puisque sept
+           boutons « Supprimer » se suivent dans ce tableau. */
+        actionsTd.appendChild(make("button", {
+          class: "danger",
+          text: "Supprimer",
+          attrs: {
+            "data-delete": t.id,
+            "aria-label": "Supprimer le virement de " + money(t.amount, t.currency) + " du " + formatDate(t.requestedAt),
+            title: "Supprimer ce virement et ses écritures — les soldes se déplacent",
+          },
+        }));
+      }
       tr.appendChild(actionsTd);
 
       return tr;
@@ -330,6 +357,52 @@
       });
     }
 
+    /* Suppression d'un virement exécuté — DEUX appels, dans cet ordre.
+       wireAction() ne convient pas ici : il enchaîne « motif → POST », sans
+       rien savoir de l'impact. Or l'ordre imposé est l'inverse — on demande
+       d'abord au serveur ce que la suppression déplacerait, on le MONTRE, et
+       le motif ne se saisit qu'ensuite, dans la même fenêtre. Le serveur
+       recalcule cet impact sous verrou au moment d'agir : ce qui est affiché
+       ici informe le conseiller, ce n'est jamais ce qui fait foi. */
+    function wireDelete() {
+      listEl.querySelectorAll("[data-delete]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.getAttribute("data-delete");
+          btn.disabled = true;
+          let impact;
+          try {
+            impact = await api("/api/admin/transfers/" + encodeURIComponent(id) + "/deletion-impact");
+          } catch (e) {
+            btn.disabled = false;
+            showMsg(msgEl, e.message || "Impact de la suppression indisponible.", "error");
+            return;
+          }
+          // Un refus se dit AVANT d'ouvrir la fenêtre : compte clôturé, solde qui
+          // passerait à découvert, virement qui n'est plus exécuté.
+          if (!impact.supprimable) {
+            btn.disabled = false;
+            showMsg(msgEl, impact.refus || "Ce virement ne peut pas être supprimé.", "error");
+            return;
+          }
+
+          const motif = await promptSuppressionVirement(impact);
+          if (!motif) { btn.disabled = false; return; }
+
+          try {
+            const r = await api("/api/admin/transfers/" + encodeURIComponent(id) + "/delete", {
+              method: "POST",
+              body: { reason: motif },
+            });
+            showMsg(msgEl, (r && r.message) || "Virement supprimé.", "success");
+            load();
+          } catch (e) {
+            btn.disabled = false;
+            showMsg(msgEl, e.message || "Suppression impossible.", "error");
+          }
+        });
+      });
+    }
+
     async function load() {
       const status = filterEl.value;
       let transfers;
@@ -354,9 +427,22 @@
       wireAction("data-reject", { path: "/reject", reasonTitle: "Rejeter le virement", done: "Virement rejeté." });
       wireAction("data-block", { path: "/block", reasonTitle: "Bloquer le virement", done: "Virement bloqué." });
       wireAction("data-unblock", { path: "/unblock", done: "Virement débloqué, remis en attente." });
+      wireDelete();
     }
 
     filterEl.addEventListener("change", () => { showMsg(msgEl, "", "info"); load(); });
+
+    /* Suppression faite depuis la fiche « Piloter » : la fiche n'existe plus, elle
+       nous renvoie ici avec son message. On le relève UNE fois — un rechargement
+       de page ne doit pas réafficher la confirmation d'un acte déjà passé. */
+    try {
+      const differe = sessionStorage.getItem("ek-transfer-deleted");
+      if (differe) {
+        sessionStorage.removeItem("ek-transfer-deleted");
+        showMsg(msgEl, differe, "success");
+      }
+    } catch (e) { /* mode privé */ }
+
     load();
   </script>
   <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en

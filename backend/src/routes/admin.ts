@@ -283,8 +283,13 @@ const cardEditSchema = z
     message: "Aucune modification fournie",
   });
 
-/** Sérialise une écriture pour le journal d'audit (Decimal et Date → chaînes). */
-function ledgerSnapshot(entry: {
+/**
+ * Sérialise une écriture pour le journal d'audit (Decimal et Date → chaînes).
+ * EXPORTÉE : la suppression d'un virement exécuté doit consigner les écritures
+ * qu'elle retire dans EXACTEMENT le même format que DELETE /api/admin/ledger/:id,
+ * sans quoi deux traces du même acte se reliraient différemment dans un an.
+ */
+export function ledgerSnapshot(entry: {
   id: string;
   accountId: string;
   transferId: string | null;

@@ -27,8 +27,17 @@ async function lockAccount(tx: Tx, accountId: string) {
  * Verrouille plusieurs comptes dans un ordre déterministe (identifiant croissant).
  * Deux virements croisés A→B et B→A qui verrouilleraient « source puis destination »
  * s'attendraient mutuellement : l'ordre commun supprime ce blocage.
+ *
+ * EXPORTÉE pour un seul appelant hors de ce fichier : la suppression d'un virement
+ * exécuté (routes/adminTransferDeletion.ts), qui doit retirer DEUX écritures sur
+ * DEUX comptes et rejouer les DEUX chaînes dans UNE SEULE transaction. Elle ne peut
+ * donc pas passer par deleteLedgerEntry(), qui ouvre sa propre transaction par appel
+ * — deux appels laisseraient entre eux un instant où l'émetteur est remonté et le
+ * destinataire pas encore débité. Le verrou doit rester posé du premier calcul de
+ * solde jusqu'au dernier rejeu, et c'est CET ordre-ci, commun à tout le fichier,
+ * qui doit être utilisé : en poser un autre rouvrirait le risque d'interblocage.
  */
-async function lockAccounts(tx: Tx, accountIds: string[]) {
+export async function lockAccounts(tx: Tx, accountIds: string[]) {
   const uniques = [...new Set(accountIds)].sort();
   for (const id of uniques) await lockAccount(tx, id);
 }
@@ -161,7 +170,15 @@ export class NegativeBalanceError extends Error {
   }
 }
 
-async function recomputeAccountChain(
+/**
+ * EXPORTÉE, mais TOUJOURS avec un client transactionnel : c'est l'unique autorité
+ * sur la chaîne `balanceAfter` et sur Account.balance. Quiconque supprime ou
+ * modifie une écriture DOIT repasser par elle — recopier son arithmétique ailleurs
+ * (ou écrire Account.balance à la main) est exactement ce qui produit un relevé
+ * dont les opérations ne somment plus au solde affiché.
+ * Voir routes/adminTransferDeletion.ts, son seul appelant hors de ce fichier.
+ */
+export async function recomputeAccountChain(
   tx: Tx,
   accountId: string,
   opts: { allowNegative?: boolean } = {}

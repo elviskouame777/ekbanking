@@ -605,6 +605,34 @@
       }));
       box.appendChild(g3);
 
+      /* 7. SUPPRESSION — uniquement sur un virement EXÉCUTÉ.
+         C'est le seul acte de cette page qui DÉTRUIT des écritures comptables,
+         d'où son groupe séparé, tout en bas, et son intitulé complet. Les autres
+         décisions changent un ÉTAT ; celle-ci retire de l'argent du calcul des
+         soldes. Voir routes/adminTransferDeletion.ts pour l'arbitrage complet
+         (pourquoi la ligne Transfer part vraiment, et ce que la banque y perd). */
+      if (t.status === "COMPLETED") {
+        const g4 = make("div", { class: "action-group" });
+        g4.appendChild(make("h3", { text: "4. Supprimer ce virement exécuté" }));
+        g4.appendChild(make("div", {
+          class: "actions",
+          children: [make("button", {
+            class: "danger",
+            text: "Supprimer le virement et ses écritures",
+            attrs: { "data-delete": t.id },
+          })],
+        }));
+        g4.appendChild(make("p", {
+          class: "hint",
+          text:
+            "Le virement disparaît de la banque et de l'historique du client, et ses écritures " +
+            "sont retirées du grand livre — ce qui DÉPLACE les soldes des comptes touchés. " +
+            "L'impact chiffré vous sera montré avant toute action, et un motif écrit est exigé. " +
+            "Le dossier complet est archivé au journal d'audit, qui en devient la seule trace. Irréversible.",
+        }));
+        box.appendChild(g4);
+      }
+
       return box;
     }
 
@@ -888,6 +916,51 @@
 
       const copyBtn = q("[data-copy-code]");
       if (copyBtn) copyBtn.addEventListener("click", () => copyCode(copyBtn.getAttribute("data-copy-code"), copyBtn));
+
+      /* Suppression : elle ne passe PAS par act(). act() rafraîchit la fiche
+         après coup — or il n'y a plus de fiche à recharger, et l'admin verrait
+         « Ce virement n'a pas pu être chargé » à la place de la confirmation
+         qu'il attend. On arrête le sondage et on ramène à la file, message en
+         main. L'impact est demandé au serveur AVANT d'ouvrir la fenêtre :
+         aucun chiffre n'est calculé par cette page. */
+      const deleteBtn = q("[data-delete]");
+      if (deleteBtn) {
+        deleteBtn.addEventListener("click", async () => {
+          if (busy) return;
+          busy = true;
+          setControlsDisabled(true);
+          try {
+            const impact = await api(
+              "/api/admin/transfers/" + encodeURIComponent(transferId) + "/deletion-impact"
+            );
+            if (!impact.supprimable) {
+              showMsg(msgEl, impact.refus || "Ce virement ne peut pas être supprimé.", "error");
+              return;
+            }
+            const motif = await promptSuppressionVirement(impact);
+            if (!motif) return;
+
+            const r = await api(
+              "/api/admin/transfers/" + encodeURIComponent(transferId) + "/delete",
+              { method: "POST", body: { reason: motif } }
+            );
+            stopped = true;
+            if (timer) { clearTimeout(timer); timer = null; }
+            try {
+              sessionStorage.setItem("ek-transfer-deleted", (r && r.message) || "Virement supprimé.");
+            } catch (e) { /* mode privé : on perdra le message, pas la suppression */ }
+            window.location.href = "transfers.html";
+          } catch (e) {
+            showMsg(msgEl, e.message || "Suppression impossible.", "error");
+          } finally {
+            if (!stopped) {
+              busy = false;
+              setControlsDisabled(false);
+              scheduleRefresh();
+            }
+          }
+        });
+      }
     }
 
     // ── Rendu complet ──────────────────────────────────────────────────

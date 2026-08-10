@@ -656,6 +656,225 @@ function promptConfirm(title, detail, confirmLabel = "Confirmer") {
   });
 }
 
+/* =====================================================================
+   CONFIRMATION D'UNE SUPPRESSION DE VIREMENT EXÉCUTÉ — L'IMPACT D'ABORD
+
+   Un virement exécuté a produit des ÉCRITURES au grand livre. Les retirer
+   DÉPLACE LES SOLDES : retirer un débit fait REMONTER l'émetteur, retirer un
+   crédit fait DESCENDRE le destinataire. Il n'y a pas de troisième voie —
+   garder le solde en retirant la ligne donnerait un relevé dont les opérations
+   ne somment plus au solde affiché.
+
+   Cette fenêtre existe donc pour une seule raison : un conseiller qui clique ne
+   doit pas DÉCOUVRIR le déplacement après coup. Elle annonce, AVANT d'agir, le
+   montant, les comptes touchés, et pour CHACUN le solde avant et le solde
+   après. Les chiffres viennent tous de GET …/deletion-impact : la page n'en
+   calcule aucun elle-même, l'addition se fait sur la chaîne réelle, côté
+   serveur. Un virement interne touche DEUX comptes, et les deux sont affichés.
+
+   Le motif écrit est dans la MÊME fenêtre que les chiffres, volontairement :
+   en deux fenêtres successives, on peut saisir le motif sans avoir lu l'impact.
+
+   Tout est bâti en createElement/textContent — noms de titulaires, notes et
+   libellés viennent de saisies clientes.
+
+   Renvoie le motif saisi, ou null si l'administrateur renonce.
+   ===================================================================== */
+function promptSuppressionVirement(impact) {
+  return new Promise((resolve) => {
+    const rendu = document.activeElement;
+    const el = (tag, opts) => {
+      const n = document.createElement(tag);
+      const o = opts || {};
+      if (o.class) n.className = o.class;
+      if (o.text !== undefined && o.text !== null) n.textContent = String(o.text);
+      if (o.style) n.setAttribute("style", o.style);
+      if (o.attrs) for (const k in o.attrs) n.setAttribute(k, o.attrs[k]);
+      if (o.children) o.children.forEach((c) => { if (c) n.appendChild(c); });
+      return n;
+    };
+
+    const backdrop = el("div", { class: "modal-backdrop" });
+    const modal = el("div", {
+      class: "modal modal-wide",
+      attrs: { role: "dialog", "aria-modal": "true" },
+    });
+
+    const titleId = "supp-vir-" + Math.random().toString(36).slice(2, 9);
+    modal.setAttribute("aria-labelledby", titleId);
+    modal.appendChild(el("h3", { attrs: { id: titleId }, text: "Supprimer définitivement ce virement exécuté" }));
+
+    // ── L'avertissement, en premier et sans détour.
+    const warn = el("div", {
+      style:
+        "margin:0 0 var(--ek-sp-5);padding:var(--ek-sp-4) var(--ek-sp-5);" +
+        "background:var(--ek-warn-bg);color:var(--ek-warn-ink);" +
+        "border:1px solid var(--ek-warn-line);border-left:3px solid var(--ek-gold-warm);" +
+        "border-radius:var(--ek-r-card);font-size:var(--ek-fs-sm);line-height:1.6;",
+    });
+    warn.appendChild(el("strong", { text: "Les soldes vont se déplacer. " }));
+    warn.appendChild(document.createTextNode(
+      "Ce virement a été exécuté : il a porté " + impact.nombreEcritures +
+      " écriture(s) au grand livre. Les retirer du relevé les retire du calcul du solde — " +
+      "retirer un débit fait remonter le compte, retirer un crédit le fait descendre. " +
+      "Les chiffres ci-dessous sont ceux que les comptes porteront après l'opération. " +
+      "L'action est IRRÉVERSIBLE : ni le virement ni ses écritures ne pourront être rétablis."
+    ));
+    modal.appendChild(warn);
+
+    // ── Le dossier supprimé, en clair.
+    const ligne = (label, valeur) =>
+      el("div", {
+        style: "display:flex;gap:var(--ek-sp-3);justify-content:space-between;padding:2px 0;",
+        children: [
+          el("span", { class: "hint", style: "margin:0;", text: label }),
+          el("span", { style: "font-weight:600;text-align:right;", text: valeur }),
+        ],
+      });
+
+    const resume = el("div", { style: "margin-bottom:var(--ek-sp-5);" });
+    resume.appendChild(ligne("Référence", impact.reference));
+    resume.appendChild(ligne("Type", impact.kind === "INTERNAL" ? "Virement interne" : "Virement externe"));
+    resume.appendChild(ligne("Montant", money(impact.amount, impact.currency)));
+    resume.appendChild(ligne("Demandé le", formatDate(impact.requestedAt)));
+    resume.appendChild(ligne("Exécuté le", impact.executedAt ? formatDate(impact.executedAt) : "date non enregistrée"));
+    if (impact.beneficiaryName) resume.appendChild(ligne("Bénéficiaire", impact.beneficiaryName));
+    modal.appendChild(resume);
+
+    // ── L'impact, compte par compte. Deux lignes pour un virement interne.
+    modal.appendChild(el("h4", {
+      style: "margin:0 0 var(--ek-sp-2);font-size:var(--ek-fs-sm);text-transform:uppercase;letter-spacing:.05em;",
+      text: "Impact sur les soldes",
+    }));
+
+    const table = el("table");
+    const head = el("tr");
+    ["Compte", "Titulaire", "Solde avant", "Solde après", "Variation"].forEach((h, i) => {
+      head.appendChild(el("th", { class: i >= 2 ? "num" : "", text: h }));
+    });
+    table.appendChild(el("thead", { children: [head] }));
+
+    const tbody = el("tbody");
+    (impact.comptes || []).forEach((c) => {
+      const tr = el("tr");
+      const tdc = el("td");
+      tdc.appendChild(el("code", { text: c.accountNumber }));
+      tdc.appendChild(el("div", {
+        class: "hint",
+        style: "margin-top:2px;",
+        text: c.role === "EMETTEUR" ? "Émetteur (débit retiré)" : "Destinataire (crédit retiré)",
+      }));
+      tr.appendChild(tdc);
+      tr.appendChild(el("td", { text: c.titulaire }));
+      tr.appendChild(el("td", { class: "num", text: money(c.soldeAvant, c.currency) }));
+      const apres = el("td", { class: "num" });
+      apres.appendChild(el("strong", { text: money(c.soldeApres, c.currency) }));
+      tr.appendChild(apres);
+      /* `variation` est une chaîne signée servie par le serveur (« +25000 »,
+         « -25000 ») : on formate sa VALEUR ABSOLUE et on repose le signe, pour
+         qu'un « -1,00 » de toLocaleString ne se retrouve pas préfixé deux fois. */
+      const baisse = String(c.variation).trim().startsWith("-");
+      tr.appendChild(el("td", {
+        class: "num",
+        style: "color:" + (baisse ? "var(--ek-red)" : "var(--ek-ink)") + ";white-space:nowrap;",
+        text: (baisse ? "− " : "+ ") + money(String(c.variation).replace(/^[+-]/, ""), c.currency),
+      }));
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    modal.appendChild(el("div", {
+      class: "table-scroll",
+      // 5 colonnes : le tableau défile DANS son conteneur plutôt que de faire
+      // déborder la fenêtre horizontalement sur un téléphone.
+      style: "--tbl-min:520px;",
+      attrs: { tabindex: "0", role: "region", "aria-label": "Impact de la suppression sur les soldes" },
+      children: [table],
+    }));
+
+    // ── Les écritures qui disparaissent du relevé du client.
+    const ecritures = [];
+    (impact.comptes || []).forEach((c) => (c.ecritures || []).forEach((e) => ecritures.push({ c, e })));
+    if (ecritures.length) {
+      modal.appendChild(el("h4", {
+        style: "margin:var(--ek-sp-5) 0 var(--ek-sp-2);font-size:var(--ek-fs-sm);text-transform:uppercase;letter-spacing:.05em;",
+        text: "Écritures retirées du grand livre (" + ecritures.length + ")",
+      }));
+      const ul = el("ul", { style: "margin:0;padding-left:1.1rem;font-size:var(--ek-fs-sm);line-height:1.6;" });
+      ecritures.forEach(({ c, e }) => {
+        ul.appendChild(el("li", {
+          text:
+            c.accountNumber + " · " + (e.type === "CREDIT" ? "Crédit" : "Débit") + " de " +
+            money(e.amount, c.currency) + " le " + formatDate(e.createdAt) +
+            " (solde après : " + money(e.balanceAfter, c.currency) + ")" +
+            (e.note ? " — " + e.note : ""),
+        }));
+      });
+      modal.appendChild(ul);
+      modal.appendChild(el("p", {
+        class: "hint",
+        /* La dernière phrase n'est pas une précaution de style : aucune route
+           d'administration ne sert AuditLog et aucune page du back-office ne
+           l'affiche. Annoncer « consigné au journal » sans dire qu'aucun écran
+           ne le lit laisserait croire au conseiller qu'il pourra retrouver le
+           dossier lui-même. Tant qu'un panneau « Journal d'audit » n'existe pas,
+           la seule réponse honnête est celle-ci. */
+        text: "Ces lignes disparaîtront du relevé, de l'historique et des « Dernières opérations » du client. Elles seront consignées au journal d'audit, qui en sera la seule trace — aucun écran du back-office ne le lit aujourd'hui : sa relecture passe par l'exploitant de la base.",
+      }));
+    }
+
+    // ── Le motif écrit, obligatoire.
+    const champId = titleId + "-motif";
+    modal.appendChild(el("label", { attrs: { for: champId }, text: "Motif écrit (obligatoire)" }));
+    const motif = el("textarea", { attrs: { id: champId, rows: "3" } });
+    modal.appendChild(motif);
+    modal.appendChild(el("p", {
+      class: "hint",
+      text: "Le virement supprimé n'existera plus : ce motif est la seule explication qui lui survivra, au journal d'audit, avec votre nom.",
+    }));
+    const erreur = el("p", {
+      style: "margin:var(--ek-sp-2) 0 0;color:var(--ek-red);font-size:var(--ek-fs-sm);display:none;",
+      attrs: { role: "alert" },
+    });
+    modal.appendChild(erreur);
+
+    const actions = el("div", { class: "actions", style: "justify-content:flex-end;" });
+    const cancel = el("button", { class: "secondary", text: "Annuler", attrs: { type: "button" } });
+    const ok = el("button", { class: "danger", text: "Supprimer définitivement", attrs: { type: "button" } });
+    actions.appendChild(cancel);
+    actions.appendChild(ok);
+    modal.appendChild(actions);
+
+    backdrop.appendChild(modal);
+    document.body.appendChild(backdrop);
+
+    const cleanup = (value) => {
+      document.removeEventListener("keydown", onKey, true);
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      try { if (rendu && rendu.focus) rendu.focus(); } catch (e) { /* ignoré */ }
+      resolve(value);
+    };
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); cleanup(null); } };
+    document.addEventListener("keydown", onKey, true);
+    cancel.addEventListener("click", () => cleanup(null));
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) cleanup(null); });
+    ok.addEventListener("click", () => {
+      const valeur = motif.value.trim();
+      // Même seuil que le serveur (routes/adminTransferDeletion.ts) : l'écran
+      // n'invente pas une règle, il évite un aller-retour pour la même réponse.
+      if (valeur.length < 5) {
+        erreur.textContent = "Un motif écrit est obligatoire (5 caractères minimum).";
+        erreur.style.display = "block";
+        try { motif.focus(); } catch (e) { /* ignoré */ }
+        return;
+      }
+      cleanup(valeur);
+    });
+
+    // Le bouton neutre prend le focus : jamais l'action destructrice sous Entrée.
+    try { cancel.focus(); } catch (e) { /* ignoré */ }
+  });
+}
+
 function promptReason(title, fieldLabel = "Raison") {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div");
