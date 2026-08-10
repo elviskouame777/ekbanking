@@ -230,6 +230,15 @@
   /* Sous-titre du relevé : rappelle de quel compte viennent les opérations. */
   .ledger-caption { margin: calc(-1 * var(--ek-sp-3)) 0 var(--ek-sp-4); }
 
+  /* LIGNE D'INFORMATION — une opération refusée, qui n'a rien déplacé.
+     Volontairement en retrait : elle appartient au récit du compte, pas à son
+     arithmétique. Le montant est là pour dire de quelle somme il s'agissait,
+     sans le signe qui en ferait un mouvement. */
+  .ledger-info { color: var(--ek-gray); }
+  .ledger-info .ledger-info-montant,
+  .ledger-info .num { font-variant-numeric: tabular-nums; }
+  .ledger-info .ledger-note { font-style: italic; }
+
   /* ── Pied du relevé : compteur, « plus anciennes », renvoi vers le PDF ──
      Posé sous la carte, jamais dedans : #ledger défile horizontalement sur
      téléphone et ces trois éléments doivent rester en place. */
@@ -1001,6 +1010,33 @@
        garde sa place de lecture et le défilement horizontal de la carte. */
     function ligneLedger(e, account) {
       const tr = el("tr");
+
+      /* ══════════════════════════════════════════════════════════════════
+         LIGNE D'INFORMATION — une opération REFUSÉE, qui n'a rien déplacé.
+
+         Un virement rejeté n'est PAS une écriture comptable : l'argent n'a
+         jamais quitté le compte, et le porter au grand livre ferait descendre
+         le solde tout en annonçant « non débité ». Il vit donc dans la table
+         des virements, et le relevé le montre ICI sans qu'aucune ligne du
+         grand livre n'existe pour lui.
+
+         D'où les deux colonnes muettes : pas de montant signé, pas de
+         « solde après ». Écrire un montant laisserait croire à un débit ;
+         répéter le solde laisserait croire que cette ligne l'a produit. La
+         colonne « solde après » n'appartient qu'aux écritures réelles, et sa
+         continuité — chaque solde se déduisant du précédent — doit rester
+         lisible de bout en bout.
+         ══════════════════════════════════════════════════════════════════ */
+      if (e.information) {
+        tr.className = "ledger-info";
+        tr.appendChild(el("td", null, formatDate(e.createdAt)));
+        tr.appendChild(el("td", null, "Information"));
+        tr.appendChild(el("td", "ledger-info-montant", e.montantIndicatif || "—"));
+        tr.appendChild(el("td", "num", "—"));
+        tr.appendChild(el("td", "ledger-note", e.note || ""));
+        return tr;
+      }
+
       const credit = e.type === "CREDIT";
       tr.appendChild(el("td", null, formatDate(e.createdAt)));
       tr.appendChild(el("td", null, credit ? "Crédit" : "Débit"));
@@ -1010,6 +1046,36 @@
       tr.appendChild(el("td", "num", money(e.balanceAfter, account.currency)));
       tr.appendChild(el("td", "ledger-note", e.note || ""));
       return tr;
+    }
+
+    /* ────────────────────────────────────────────────────────────────────
+       FUSION DES OPÉRATIONS REFUSÉES DANS LE RELEVÉ
+
+       Faite ICI, dans le navigateur, et non dans la route du grand livre :
+       cette route sert aussi le relevé PDF et le calcul de la chaîne des
+       soldes. Y mêler des lignes sans montant obligerait chaque lecteur à
+       savoir les ignorer — et le jour où l'un l'oublierait, un solde serait
+       faux. Le grand livre reste ce qu'il est ; c'est l'ÉCRAN qui compose.
+
+       Ne sont reprises que les opérations ÉMISES par ce compte et refusées
+       ou annulées : elles seules ont une raison d'apparaître au relevé sans
+       y avoir touché. Une demande encore en cours n'y a pas sa place — elle
+       vit dans « Mes virements » tant qu'elle n'est pas tranchée.
+       ──────────────────────────────────────────────────────────────────── */
+    function fusionnerRefus(entries, refus, account) {
+      if (!refus || !refus.length) return entries;
+      const lignes = refus.map((v) => ({
+        information: true,
+        createdAt: v.decidedAt || v.requestedAt,
+        montantIndicatif: money(v.amount, v.currency || account.currency),
+        note:
+          (v.status === "CANCELLED" ? "Virement annulé" : "Virement rejeté") +
+          (v.beneficiaryName ? " — bénéficiaire : " + v.beneficiaryName : "") +
+          " · aucun montant débité",
+      }));
+      return entries
+        .concat(lignes)
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     }
 
     function renderLedger(entries, account) {
@@ -1170,9 +1236,26 @@
         return;
       }
 
-      const table = renderLedger(lot.entries, account);
+      /* Les opérations refusées de CE compte, pour les intercaler au relevé.
+         Enveloppé : un relevé ne doit pas disparaître parce que la liste des
+         virements est momentanément indisponible — on affiche alors les seules
+         écritures, ce qui reste exact. */
+      let refus = [];
+      try {
+        const virements = await api("/api/client/transfers");
+        refus = (Array.isArray(virements) ? virements : []).filter(
+          (v) => (v.status === "REJECTED" || v.status === "CANCELLED") && v.fromAccountId === account.id
+        );
+      } catch (err) { /* relevé sans les lignes d'information */ }
+
+      const table = renderLedger(fusionnerRefus(lot.entries, refus, account), account);
       ledgerEl.replaceChildren(table);
 
+      /* Le curseur et les compteurs suivent les ÉCRITURES RÉELLES, jamais les
+         lignes d'information : celles-ci n'ont pas d'identifiant de grand livre
+         et ne comptent pas dans le « X sur Y » du relevé. Prendre la dernière
+         ligne AFFICHÉE ferait pointer la pagination sur un objet sans id, et
+         « Opérations plus anciennes » ne ramènerait plus rien. */
       const derniere = lot.entries[lot.entries.length - 1];
       ledgerEtat.compte = account;
       ledgerEtat.corps = table.tBodies[0];
