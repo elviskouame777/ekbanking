@@ -427,7 +427,11 @@
         suspend.addEventListener("click", function () {
           confirmDialog("Suspendre ce client ?", [
             { text: user.firstName + " " + user.lastName + " ne pourra plus se connecter à son espace.", strong: true },
-            "Ses comptes, virements et cartes restent inchangés. L'action est réversible depuis la base."
+            /* La phrase disait « réversible depuis la base » — c'était exact
+               tant qu'aucune route ne rendait l'accès. Le bouton « Réactiver »
+               existe désormais : dire encore « depuis la base » enverrait un
+               conseiller ouvrir un terminal pour un geste à un clic. */
+            "Ses comptes, virements et cartes restent inchangés. Vous pourrez le réactiver depuis cette fiche."
           ], { confirmLabel: "Suspendre" }).then(function (yes) {
             if (!yes) return;
             withBusy(suspend, "Suspension…", function () {
@@ -439,6 +443,50 @@
           });
         });
         actions.appendChild(suspend);
+      }
+
+      /* ══════════════════════════════════════════════════════════════════
+         RÉACTIVER — le pendant de « Suspendre », au même endroit.
+
+         N'apparaît que sur un dossier SUSPENDED : sur un CLOSED la route
+         répond 409, et un bouton qui refuse toujours est un bouton qui ment.
+         Une relation clôturée est un état définitif, elle ne se rouvre pas
+         d'ici.
+
+         Motif écrit demandé, comme pour les autres gestes qui rendent un
+         accès : c'est la manœuvre que tenterait quelqu'un ayant fait
+         suspendre un compte pour s'y faire ouvrir la porte, et c'est cette
+         ligne qu'un contrôle relira.
+         ══════════════════════════════════════════════════════════════════ */
+      if (user.status === "SUSPENDED") {
+        var reactiver = el("button", { class: "btn", id: "reactivate-btn", text: "Réactiver ce client" });
+        reactiver.addEventListener("click", function () {
+          confirmDialog("Réactiver ce client ?", [
+            { text: user.firstName + " " + user.lastName + " pourra de nouveau se connecter à son espace.", strong: true },
+            "Ses comptes, virements et cartes n'ont pas bougé pendant la suspension : il les retrouvera tels quels.",
+            "N'effectuez ce geste qu'à la demande du titulaire, APRÈS l'avoir identifié.",
+            "Le client en est notifié, et l'action est journalisée avec le motif que vous allez saisir."
+          ], { confirmLabel: "Continuer" }).then(function (yes) {
+            if (!yes) return;
+            return promptReason(
+              "Motif de la réactivation",
+              "Pourquoi cet accès est-il rendu, et comment le titulaire a-t-il été identifié ?"
+            ).then(function (raison) {
+              if (!raison) return;
+              clearFlash();
+              return withBusy(reactiver, "Réactivation…", function () {
+                return api("/api/admin/users/" + encodeURIComponent(userId) + "/reactivate", {
+                  method: "POST",
+                  body: { reason: raison }
+                });
+              }).then(function (r) {
+                flash((r && r.message) || "Client réactivé.", "success");
+                load();
+              }).catch(function (e) { flash(errText(e), "error"); });
+            });
+          });
+        });
+        actions.appendChild(reactiver);
       }
 
       /* Le réarmement de la double authentification a quitté cet en-tête : il vit

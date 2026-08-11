@@ -108,6 +108,12 @@ const REFUS_COMPTE_CLOTURE_COORDONNEES =
 
 const reasonSchema = z.object({ reason: z.string().min(1).max(280) });
 
+/* Motif d'un geste qui REND un accès — distinct de `reasonSchema` ci-dessus,
+   qui accepte un seul caractère. `min(5)` volontairement, comme les filets de
+   routes/adminSecurity.ts : une raison d'un caractère n'est pas une raison, et
+   c'est cette ligne qu'un contrôle relira dans un an. */
+const motifSchema = z.object({ reason: z.string().trim().min(5).max(280) });
+
 const adminPasswordSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(10, "Le mot de passe administrateur doit faire au moins 10 caractères"),
@@ -878,6 +884,117 @@ export async function adminRoutes(app: FastifyInstance) {
       "Il ne peut plus se connecter à son espace.",
     ]);
     return reply.send({ message: "Client suspendu" });
+  });
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     RÉACTIVATION — LE RETOUR QUE LA SUSPENSION N'AVAIT PAS
+
+     `/suspend` ci-dessus ne va que dans un sens : elle refuse tout client qui
+     n'est pas ACTIVE. Et `/approve` exige PENDING. Aucune route ne remettait
+     donc un SUSPENDED en ACTIVE : une suspension posée par erreur — un clic de
+     trop sur la fiche — enfermait le titulaire hors de son argent, et la seule
+     issue était d'écrire en base à la main, sans motif et sans trace.
+
+     ── CE QUE CETTE ROUTE REFUSE, ET POURQUOI ──────────────────────────────
+     Elle ne touche QU'AUX comptes SUSPENDED.
+       · CLOSED est TERMINAL par construction. Le rouvrir ici contournerait la
+         clôture — son motif écrit, son exigence de solde nul, sa trace. Le même
+         raisonnement que pour `toggle-block` d'un compte clôturé, quelques
+         lignes plus bas.
+       · PENDING relève de `/approve`, qui ouvre un compte et attribue un IBAN :
+         ce n'est pas le même acte, et le faire ici laisserait un client actif
+         sans compte.
+       · REJECTED est une décision d'entrée en relation, pas un incident.
+     Dans ces trois cas on explique et on s'arrête, plutôt que d'écrire un
+     statut que personne n'a décidé.
+
+     MOTIF ÉCRIT OBLIGATOIRE. Rendre l'accès à quelqu'un est un acte, pas une
+     correction silencieuse : c'est aussi la manœuvre que tenterait quelqu'un
+     ayant fait suspendre un compte pour s'y faire ouvrir la porte.
+
+     STATUT ET TRACE DANS LA MÊME TRANSACTION. Écrite après, une panne du
+     journal laisserait un accès rendu sans que rien ne dise par qui ni
+     pourquoi — exactement le défaut corrigé sur la suppression d'un virement
+     exécuté (routes/adminTransferDeletion.ts).
+
+     REVENDICATION CONDITIONNELLE (`updateMany ... where status: SUSPENDED`) et
+     non lecture-puis-écriture : deux conseillers sur la même fiche, ou une
+     suspension concurrente, ne doivent pas se recouvrir. Ce projet a déjà
+     mesuré 25 incohérences sur 25 tours sur un couple de boutons construit
+     autrement.
+     ═══════════════════════════════════════════════════════════════════════ */
+  app.post("/api/admin/users/:id/reactivate", async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    const parsed = motifSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: "Un motif écrit est obligatoire pour réactiver un client (5 caractères au moins).",
+      });
+    }
+    const motif = parsed.data.reason.trim();
+
+    const user = await prisma.user.findUnique({ where: { id } });
+    if (!user) return reply.code(404).send({ error: "Client introuvable" });
+
+    if (user.status === "ACTIVE") {
+      return reply.code(409).send({ error: "Ce client est déjà actif." });
+    }
+    if (user.status !== "SUSPENDED") {
+      return reply.code(409).send({
+        error:
+          user.status === "CLOSED"
+            ? "La relation de ce client est clôturée : c'est un état définitif, il ne se rouvre pas depuis cet écran."
+            : user.status === "PENDING"
+              ? "Ce dossier attend encore son approbation : ouvrez-le depuis la file d'attente."
+              : "Ce dossier a été refusé à l'entrée en relation : il ne se réactive pas.",
+      });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const claim = await tx.user.updateMany({
+        where: { id, status: "SUSPENDED" },
+        data: { status: "ACTIVE" },
+      });
+      if (claim.count === 0) {
+        throw new Error("Le statut de ce client vient de changer. Rechargez la fiche.");
+      }
+      await logAdminAction(
+        request.auth!.sub,
+        "REACTIVATE_USER",
+        "User",
+        id,
+        {
+          motif,
+          statutAvant: "SUSPENDED",
+          statutApres: "ACTIVE",
+          client: `${user.firstName} ${user.lastName}`,
+          numeroClient: user.customerNumber,
+        },
+        tx
+      );
+    });
+
+    /* Le titulaire est prévenu : c'est aussi ce qui l'alerte si le geste ne
+       vient pas d'une demande de sa part. Jamais attendu — un incident de
+       notification n'annule pas un accès rendu. */
+    notify(
+      id,
+      "SECURITY",
+      "Votre accès a été rétabli",
+      "Votre espace client est de nouveau accessible. Si vous n'êtes pas à l'origine de cette " +
+        "demande, contactez votre conseiller sans tarder.",
+      "/app/dashboard.html"
+    );
+
+    notifierTelegram("securite", "Client RÉACTIVÉ", async () => [
+      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Client", valeur: `${user.firstName} ${user.lastName}` },
+      { label: "Motif", valeur: motif },
+      "Il peut de nouveau se connecter à son espace.",
+    ]);
+
+    return reply.send({ message: "Client réactivé. Il peut de nouveau se connecter." });
   });
 
   // ── Comptes ────────────────────────────────────────────
