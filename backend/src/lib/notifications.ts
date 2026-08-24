@@ -25,7 +25,17 @@ export type NotificationType =
    * sur un écran verrouillé — la correspondance, elle, ne se lit que dans la
    * messagerie, après authentification.
    */
-  | "MESSAGE";
+  | "MESSAGE"
+  /**
+   * Annonce NOMINATIVE de la banque (voir routes/alerts.ts).
+   *
+   * Déposée pour un destinataire unique seulement. Une diffusion à TOUS n'en
+   * dépose aucune : ce serait une ligne par client et par annonce, exactement
+   * la facture que le modèle ClientAlert existe pour éviter. La trace des
+   * diffusions est rendue par GET /api/client/alerts?inclureFermees=1, que la
+   * page des notifications relit sans écrire.
+   */
+  | "BANK_ALERT";
 
 export async function notify(
   userId: string,

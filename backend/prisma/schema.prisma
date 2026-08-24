@@ -376,10 +376,10 @@ model User {
   /// radicalement différent : pinHash APPROUVE une session ouverte ailleurs
   /// (qrLogin.ts), loginCodeHash OUVRE une session. Un seul secret volé ferait
   /// les deux.
-  loginCodeHash      String?
+  loginCodeHash         String?
   /// Instant de la dernière définition ou modification du code. Sert à la fiche
   /// de sécurité du titulaire ; ne porte aucun secret.
-  loginCodeUpdatedAt DateTime?
+  loginCodeUpdatedAt    DateTime?
   /// Instant où un CONSEILLER a posé lui-même le code à six chiffres
   /// (POST /api/admin/users/:id/security/login-code/set), remis à `null` dès que
   /// le titulaire choisit le sien (PUT /api/auth/client/code-connexion).
@@ -444,9 +444,9 @@ model User {
 
   /// Instant de la DÉCISION DE CLÔTURE de la banque. Non nul ⇔ status = CLOSED.
   /// Sert au message de refus de connexion (« clôturé le … ») et à la fiche.
-  closedAt      DateTime?
+  closedAt        DateTime?
   /// Motif écrit par la banque, OBLIGATOIRE côté route (jamais de clôture muette).
-  closureReason String?
+  closureReason   String?
   /// Administrateur qui a prononcé la clôture. Colonne SIMPLE, SANS relation
   /// Prisma vers AdminUser : déclarer la relation obligerait à ajouter un champ
   /// inverse dans le modèle AdminUser, que d'autres chantiers modifient au même
@@ -454,13 +454,20 @@ model User {
   /// cette colonne n'est qu'un raccourci d'affichage.
   closedByAdminId String?
 
-  accounts      Account[]
-  beneficiaries Beneficiary[]
-  notifications Notification[]
+  accounts        Account[]
+  beneficiaries   Beneficiary[]
+  notifications   Notification[]
   /// Dossier client : pièces justificatives déposées par le titulaire.
-  documents     ClientDocument[]
+  documents       ClientDocument[]
   /// Messagerie sécurisée : UNE conversation par titulaire, avec la banque.
-  conversation  Conversation?
+  conversation    Conversation?
+  /// Alertes NOMINATIVES adressées à ce titulaire. Les diffusions à TOUS n'y
+  /// figurent pas — elles ne portent aucun destinataire, c'est tout leur intérêt
+  /// (voir le modèle ClientAlert).
+  alerts          ClientAlert[]
+  /// Alertes que ce titulaire a FERMÉES. Une ligne par fermeture réelle, jamais
+  /// une par diffusion.
+  alertDismissals ClientAlertDismissal[]
 
   @@index([status])
 }
@@ -592,6 +599,180 @@ model Notification {
 }
 
 /// ═══════════════════════════════════════════════════════════════════════════
+/// ALERTES CLIENTS — la banque s'adresse à L'ÉCRAN, pas à la boîte de réception
+///
+/// ⚠️ LA RÈGLE QUI PRIME SUR TOUT CE QUI SUIT, ET QUI A DICTÉ CHAQUE COLONNE :
+/// UNE ALERTE N'EMPÊCHE JAMAIS UN TITULAIRE D'ATTEINDRE SON ARGENT.
+/// Une fenêtre « urgente » qu'on ne peut pas fermer, ou une bannière
+/// « persistante » qui recouvre la navigation, enferme le client hors de ses
+/// comptes. C'est exactement le même défaut que toutes les portes à sens unique
+/// déjà corrigées sur ce projet — le refus de connexion sans recours, la
+/// clôture sans délivrance des relevés —, sous une autre forme. Consulter son
+/// solde, faire un virement et joindre son conseiller doivent rester possibles
+/// PENDANT l'alerte, quelle qu'elle soit.
+///
+/// « PERSISTANTE » VEUT DIRE « ELLE REVIENT À CHAQUE VISITE ».
+/// Elle ne veut JAMAIS dire « elle bloque l'écran ». C'est la traduction
+/// littérale de la règle ci-dessus en une phrase que le code peut appliquer, et
+/// c'est ce qui explique qu'aucune colonne « bloquant » n'existe ici : il n'y a
+/// pas de champ à cocher pour construire le piège, donc personne ne le cochera.
+///
+/// ─────────────────────────────────────────────────────────────────────────
+/// UNE ALERTE N'EST PAS UNE NOTIFICATION, ET LES DEUX MODÈLES COEXISTENT.
+///
+///   Notification : UNE LIGNE PAR DESTINATAIRE. On va la chercher (la cloche).
+///                  Elle a un état lu/non lu et ne disparaît jamais.
+///   ClientAlert  : UNE LIGNE, N DESTINATAIRES. Elle vient à vous (bannière ou
+///                  fenêtre). Elle a un état actif/désactivé/expiré.
+///
+/// Écrire une alerte à 10 000 titulaires en déposant 10 000 notifications
+/// coûterait 10 000 lignes PAR ANNONCE. C'est précisément ce que ce modèle
+/// évite : une ligne d'alerte, plus une ligne PAR FERMETURE RÉELLE (voir
+/// ClientAlertDismissal). Une annonce que personne ne ferme ne coûte qu'elle-même.
+///
+/// L'ENVOI DÉPOSE-T-IL AUSSI UNE NOTIFICATION ? OUI, MAIS SEULEMENT SI L'ALERTE
+/// EST NOMINATIVE. Le raisonnement est écrit en entier dans routes/alerts.ts,
+/// à l'endroit où le dépôt a lieu ; en deux lignes : pour un titulaire unique,
+/// c'est UNE ligne, et la cloche est le meilleur endroit où retrouver un
+/// message qu'on a fermé trop vite. Pour une diffusion à tous, ce serait la
+/// facture de 10 000 lignes que ce modèle existe pour éviter — la trace est
+/// alors rendue par GET /api/client/alerts?inclureFermees=1, qui relit CETTE
+/// table sans en écrire une seule ligne de plus.
+/// ═══════════════════════════════════════════════════════════════════════════
+model ClientAlert {
+  id String @id @default(uuid())
+
+  /// Titre court : texte de la bannière, titre de la fenêtre.
+  /// ⚠️ SAISI PAR UN ADMINISTRATEUR ET AFFICHÉ À DES CLIENTS. Normalisé à
+  /// l'écriture (lib/texteSaisi.ts : contrôles C0/C1, formatage bidirectionnel
+  /// Unicode, largeurs nulles) et rendu en textContent, JAMAIS en innerHTML —
+  /// même règle que Message.body. Une alerte annonçant un montant ou une date
+  /// mérite exactement la précaution qui a été prise pour la messagerie : sans
+  /// elle, « report au <U+202E>10<U+202C> mars » se LIT « 01 » à l'écran.
+  title String
+
+  /// Corps du message. Stocké BRUT — ni HTML, ni Markdown, ni échappement — et
+  /// normalisé comme le titre. Aucune route ne le rend dans un contexte qui
+  /// l'interpréterait.
+  body String
+
+  /// NIVEAU D'URGENCE — "NORMAL" ou "URGENT". C'est LUI qui commande la forme :
+  ///
+  ///   NORMAL  → BANNIÈRE, facile à fermer. La fermeture est DÉFINITIVE.
+  ///   URGENT  → FENÊTRE (au lieu de la bannière), et la fermeture ne vaut que
+  ///             pour la visite en cours : l'alerte revient à la connexion
+  ///             suivante tant qu'elle est active. C'est ÇA, « persistante ».
+  ///
+  /// ⚠️ IL N'Y A DÉLIBÉRÉMENT AUCUNE COLONNE « persistant » NI « bloquant ».
+  /// La persistance est DÉDUITE du niveau (routes/alerts.ts, presentationDe()),
+  /// elle n'est pas un champ que l'administration coche. Deux raisons, et la
+  /// seconde est la vraie :
+  ///   1. la demande dit « persistante ou refermable SELON CE NIVEAU » : la
+  ///      persistance n'est donc pas un axe libre, c'est une conséquence ;
+  ///   2. un champ libre aurait rendu représentable l'état « persistante ET non
+  ///      fermable » — la porte à sens unique que la règle interdit. Un état
+  ///      qu'aucune colonne ne peut porter est un état qu'aucun écran ne peut
+  ///      produire, qu'aucun futur remaniement ne peut ressusciter par erreur,
+  ///      et qu'aucune relecture n'a besoin de vérifier.
+  ///
+  /// String et non enum Prisma, comme ClientDocument.status et Notification.type :
+  /// un troisième niveau n'exigerait alors aucune migration d'enum, et zod reste
+  /// seul juge à l'entrée (routes/alerts.ts).
+  level String @default("NORMAL")
+
+  /// DESTINATAIRE.
+  ///   NULL     = DIFFUSION À TOUS LES TITULAIRES. UNE SEULE LIGNE, jamais une
+  ///              par client (exigence C). C'est le coeur de ce modèle.
+  ///   non NULL = alerte NOMINATIVE, adressée à ce titulaire et à lui seul.
+  ///
+  /// Le filtrage vit dans la requête de lecture (`targetUserId IS NULL OR
+  /// targetUserId = <porteur du jeton>`), jamais dans le navigateur : un client
+  /// ne doit pas RECEVOIR l'alerte nominative d'un autre, pas seulement « ne pas
+  /// l'afficher ».
+  targetUserId String?
+  targetUser   User?   @relation(fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  /// FIN DE VALIDITÉ (exigence E). NULL = pas de date de fin.
+  /// Une annonce de maintenance encore affichée trois mois plus tard décrédibilise
+  /// tout le reste : passé cette date, la lecture cesse de la servir SANS
+  /// qu'aucune tâche planifiée n'ait à passer, et sans rien effacer.
+  endsAt DateTime?
+
+  /// DÉSACTIVATION PAR L'ADMINISTRATION (exigence E). NULL = alerte active.
+  /// Une DATE NULLABLE plutôt qu'un booléen `active` : c'est la convention de ce
+  /// schéma (Message.hiddenAt, User.closedAt, ClientDocument.reviewedAt) et elle
+  /// dit en plus QUAND, ce qu'un booléen perd.
+  /// Rien n'est jamais supprimé : une annonce faite à toute la clientèle est une
+  /// trace, au même titre qu'une correspondance.
+  deactivatedAt   DateTime?
+  /// Administrateur ayant désactivé. Colonne SIMPLE, sans relation Prisma —
+  /// même choix que User.closedByAdminId : la trace faisant foi est AuditLog
+  /// (action ALERT_DEACTIVATE, actorId), cette colonne n'est qu'un raccourci.
+  deactivatedById String?
+
+  createdAt     DateTime @default(now())
+  /// Auteur de l'alerte. `createdById` est un raccourci d'affichage (idem
+  /// ci-dessus) ; `createdByName` est le nom FIGÉ À L'ÉCRITURE, sur le patron de
+  /// Message.senderName : renommer un administrateur ne doit pas réécrire
+  /// l'histoire des annonces déjà faites, et supprimer son compte ne doit pas
+  /// laisser une annonce anonyme.
+  createdById   String?
+  createdByName String?
+
+  dismissals ClientAlertDismissal[]
+
+  /// Index de la lecture cliente : « les alertes encore actives, plus récentes
+  /// d'abord ». Le prédicat sur endsAt et targetUserId se règle en mémoire sur
+  /// le petit lot que cet index rend — une banque publie des dizaines
+  /// d'annonces, pas des millions.
+  @@index([deactivatedAt, createdAt])
+  @@index([targetUserId])
+}
+
+/// FERMETURE D'UNE ALERTE PAR UN TITULAIRE — la trace qui fait tenir « fermer ».
+///
+/// ⚠️ POURQUOI CETTE TABLE EXISTE, PLUTÔT QU'UN localStorage (exigence B).
+/// Une fermeture qui ne vit que dans le navigateur revient sur le téléphone, sur
+/// l'ordinateur du bureau, dans une fenêtre privée, et après le premier
+/// nettoyage de cache. « Facile à fermer » devient alors « se rouvre sans
+/// cesse » — c'est-à-dire la version lente du même enfermement que la fenêtre
+/// non fermable. La fermeture est donc un FAIT, enregistré PAR TITULAIRE ET PAR
+/// ALERTE : elle suit le client d'un appareil à l'autre.
+///
+/// ⚠️ ET C'EST AUSSI CE QUI TIENT L'EXIGENCE C.
+/// La ligne n'est écrite QUE si le client ferme RÉELLEMENT. Une annonce faite à
+/// 10 000 titulaires dont 200 la ferment coûte 1 + 200 lignes, pas 10 000 + 200.
+/// L'absence de ligne est l'état par défaut, et il ne s'écrit nulle part.
+///
+/// CE QUE LA LIGNE VEUT DIRE DÉPEND DU NIVEAU DE L'ALERTE, PAS DE LA LIGNE :
+///   alerte NORMALE : elle existe ⇒ ne plus jamais afficher cette bannière ;
+///   alerte URGENTE : elle vaut pour la VISITE en cours (voir la constante
+///                    RAPPEL_URGENT_MS dans routes/alerts.ts) ; passé ce délai,
+///                    l'alerte revient — mais elle se referme toujours.
+/// Un seul enregistrement pour les deux, relu différemment : le client ne
+/// « ferme » pas deux choses différentes selon l'urgence, il ferme.
+model ClientAlertDismissal {
+  id String @id @default(uuid())
+
+  alertId String
+  alert   ClientAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Instant de la DERNIÈRE fermeture. Réécrit à chaque fermeture (upsert) :
+  /// c'est ce qui fait qu'une alerte urgente refermée après son retour repart
+  /// pour une visite complète, au lieu de revenir en boucle.
+  dismissedAt DateTime @default(now())
+
+  /// UNE SEULE LIGNE PAR (ALERTE, TITULAIRE). C'est cette contrainte qui rend
+  /// la fermeture IDEMPOTENTE : deux clics, deux onglets ou deux appareils
+  /// n'écrivent pas deux lignes, et la route n'a pas à arbitrer une course.
+  @@unique([alertId, userId])
+  @@index([userId])
+}
+
+/// ═══════════════════════════════════════════════════════════════════════════
 /// MESSAGERIE SÉCURISÉE — le titulaire écrit à son conseiller, la banque répond.
 ///
 /// UNE SEULE CONVERSATION PAR TITULAIRE (`userId` est @unique). Ce n'est pas une
@@ -640,10 +821,10 @@ model Conversation {
   // lecture indexée.
 
   /// Instant du dernier message, toutes provenances : c'est l'ordre de la corbeille.
-  lastMessageAt DateTime @default(now())
+  lastMessageAt  DateTime @default(now())
   /// Dernier numéro d'ordre attribué dans ce fil (0 = fil encore vide).
   /// C'est LUI qui distribue `Message.seq`, sous le verrou de ligne de l'UPDATE.
-  lastSeq       Int      @default(0)
+  lastSeq        Int      @default(0)
   /// Provenance du dernier message (CLIENT | ADMIN), pour l'aperçu de la corbeille.
   lastSenderType String?
   /// Premiers caractères du dernier message, pour l'aperçu de la corbeille.
@@ -825,16 +1006,16 @@ model Message {
 /// Carnet de bénéficiaires du client. Un bénéficiaire fraîchement ajouté est
 /// inutilisable pendant 24 h (usableAt), sauf déblocage anticipé par l'admin.
 model Beneficiary {
-  id            String            @id @default(uuid())
-  userId        String
-  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  label         String
-  kind          TransferKind
+  id                   String            @id @default(uuid())
+  userId               String
+  user                 User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label                String
+  kind                 TransferKind
   /// Virement interne : numéro de compte EKBANKING du destinataire.
-  accountNumber String?
+  accountNumber        String?
   /// Virement externe : coordonnées libres du bénéficiaire.
-  iban          String?
-  bankName      String?
+  iban                 String?
+  bankName             String?
   /// ── Virement par pays (lib/coordonneesBancaires.ts) ──────────────────────
   /// Toutes ces colonnes sont NULLABLES et sans défaut : les bénéficiaires
   /// enregistrés avant ce chantier n'ont ni pays ni canal, et restent
@@ -857,13 +1038,13 @@ model Beneficiary {
   /// recherche d'un compte EKBANKING (routes/transfers.ts), un numéro étranger
   /// y tomberait en 404 — ou pire, sur le compte d'un autre client.
   foreignAccountNumber String?
-  status        BeneficiaryStatus @default(COOLDOWN)
-  createdAt     DateTime          @default(now())
+  status               BeneficiaryStatus @default(COOLDOWN)
+  createdAt            DateTime          @default(now())
   /// Instant à partir duquel le bénéficiaire devient utilisable (création + 24 h).
-  usableAt      DateTime
-  approvedAt    DateTime?
-  approvedById  String?
-  approvedBy    AdminUser?        @relation(fields: [approvedById], references: [id])
+  usableAt             DateTime
+  approvedAt           DateTime?
+  approvedById         String?
+  approvedBy           AdminUser?        @relation(fields: [approvedById], references: [id])
 
   transfers Transfer[]
 
@@ -944,14 +1125,14 @@ model LedgerEntry {
 }
 
 model Transfer {
-  id              String         @id @default(uuid())
-  kind            TransferKind
-  fromAccountId   String?
-  fromAccount     Account?       @relation("FromAccount", fields: [fromAccountId], references: [id])
-  toAccountId     String?
-  toAccount       Account?       @relation("ToAccount", fields: [toAccountId], references: [id])
-  beneficiaryName String?
-  beneficiaryIban String?
+  id                              String         @id @default(uuid())
+  kind                            TransferKind
+  fromAccountId                   String?
+  fromAccount                     Account?       @relation("FromAccount", fields: [fromAccountId], references: [id])
+  toAccountId                     String?
+  toAccount                       Account?       @relation("ToAccount", fields: [toAccountId], references: [id])
+  beneficiaryName                 String?
+  beneficiaryIban                 String?
   /// ── Instantané des coordonnées du bénéficiaire (virement par pays) ───────
   /// Recopiées À LA CRÉATION du virement, comme le sont déjà beneficiaryName et
   /// beneficiaryIban : un bénéficiaire peut être supprimé du carnet alors que le
@@ -967,15 +1148,15 @@ model Transfer {
   /// Numéro de compte ÉTRANGER du bénéficiaire. Le compte EKBANKING crédité
   /// d'un virement interne reste, lui, désigné par toAccountId.
   beneficiaryForeignAccountNumber String?
-  amount          Decimal        @db.Decimal(18, 2)
-  currency        String         @default("XOF")
-  note            String?
-  status          TransferStatus @default(PENDING)
-  requestedAt     DateTime       @default(now())
-  decidedAt       DateTime?
-  decidedById     String?
-  decidedBy       AdminUser?     @relation(fields: [decidedById], references: [id])
-  decisionNote    String?
+  amount                          Decimal        @db.Decimal(18, 2)
+  currency                        String         @default("XOF")
+  note                            String?
+  status                          TransferStatus @default(PENDING)
+  requestedAt                     DateTime       @default(now())
+  decidedAt                       DateTime?
+  decidedById                     String?
+  decidedBy                       AdminUser?     @relation(fields: [decidedById], references: [id])
+  decisionNote                    String?
 
   /// Bénéficiaire choisi dans le carnet du client (null pour les virements historiques).
   beneficiaryId String?

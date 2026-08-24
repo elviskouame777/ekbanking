@@ -358,6 +358,46 @@ function renderNav(active) {
 
   applyIcons(el);
   refreshNotificationBadge();
+  poserAlertes();
+}
+
+/* =====================================================================
+   ALERTES DE LA BANQUE — une ligne ici, aucune dans les huit pages
+
+   L'administration écrit une annonce ; elle s'affiche en BANNIÈRE sous la
+   barre de navigation, ou en FENÊTRE si elle est urgente. Tout est construit
+   par /shared/alertes-client.js : ce fichier ne fait que l'appeler.
+
+   POURQUOI L'APPEL VIT DANS renderNav() ET NON DANS HUIT BALISES <script>.
+   renderNav() est appelé par EXACTEMENT les huit pages authentifiées de
+   l'espace client, et par aucune autre : la bannière couvre donc tout
+   l'espace client sans qu'un seul fichier HTML soit touché, et il n'existe
+   aucun risque qu'une page nouvelle « oublie » la bannière — si elle a une
+   navigation, elle a les annonces. Les écrans d'authentification (connexion,
+   inscription, vérification, approbation QR, enrôlement) n'appellent pas
+   renderNav() : ils n'affichent donc pas d'annonce, ce qui est la bonne
+   réponse — une annonce s'adresse à un titulaire connu.
+
+   LE MODULE EST CHARGÉ À LA VOLÉE, exactement comme applyIcons() charge le
+   catalogue d'icônes : les pages n'ont pas à connaître ce fichier. S'il ne
+   se charge pas (réseau, fichier absent), il ne se passe RIEN — pas
+   d'erreur à l'écran, pas de trou dans la mise en page. Le sens du défaut
+   est le bon : une annonce manquante est une gêne, une page cassée serait
+   un client hors de ses comptes.
+   ===================================================================== */
+function poserAlertes() {
+  if (window.EKAlertes && typeof window.EKAlertes.poser === "function") {
+    try { window.EKAlertes.poser(); } catch { /* jamais d'erreur à l'écran */ }
+    return;
+  }
+  /* Déjà en cours de chargement : le module se pose tout seul à son
+     exécution (il vérifie la présence de #nav et du jeton). On ne demande
+     donc pas un second téléchargement. */
+  if (document.getElementById("ek-alertes-script")) return;
+  const script = document.createElement("script");
+  script.id = "ek-alertes-script";
+  script.src = "/shared/alertes-client.js";
+  document.head.appendChild(script);
 }
 
 /**

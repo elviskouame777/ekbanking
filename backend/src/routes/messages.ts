@@ -5,6 +5,7 @@ import { prisma } from "../lib/prisma.js";
 import { requireClient, requireAdmin } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
 import { notify } from "../lib/notifications.js";
+import { normaliserTexteSaisi } from "../lib/texteSaisi.js";
 import { notifierTelegram, nomClient } from "../lib/telegram.js";
 import { notifierParEmail, baseUrlPublique } from "../lib/mailer.js";
 /* ⚠️ LE MÊME CHEMIN QUE LES PIÈCES DU DOSSIER CLIENT, ET C'EST LE POINT LE PLUS
@@ -330,57 +331,27 @@ const PIECES_JOINTES = {
 /** Longueur du nom de fichier AFFICHÉ (le nom téléchargé, lui, est composé). */
 const LONGUEUR_NOM_PIECE = 100;
 
-/* ─────────────────────────────────────────────────────────────
+/* ---------------------------------------------------------
    NORMALISATION DU CORPS
 
-   Le corps arrive d'un champ de saisie : il peut contenir des retours chariot
-   Windows, des espaces en fin de ligne, et des caractères de contrôle qu'aucun
-   clavier ne produit mais qu'un appel direct à l'API peut poser.
+   /!\ LE FILTRE A QUITTE CE FICHIER, exactement comme celui des noms de pieces
+   jointes juste en dessous. Il vit maintenant dans lib/texteSaisi.ts, sous le
+   nom normaliserTexteSaisi() ; `normaliserCorps` n'en est plus qu'un alias
+   local, pour ne rien changer aux deux appels de ce fichier.
 
-   ⚠️ L'OCTET NUL N'EST PAS UNE QUESTION D'HYGIÈNE : une colonne `text` de
-   Postgres le REFUSE (« invalid byte sequence for encoding UTF8: 0x00 »). Sans
-   ce filtre, un corps contenant un octet nul ferait remonter une erreur Prisma
-   brute en 500 au lieu d'un refus propre.
-   ───────────────────────────────────────────────────────────── */
-function normaliserCorps(brut: string): string {
-  return (
-    brut
-      // Retours chariot Windows et Mac classique → saut de ligne simple.
-      .replace(/\r\n?/g, "\n")
-      // Caractères de contrôle C0/C1, SAUF le saut de ligne et la tabulation.
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, "")
-      /* FORMATAGE BIDIRECTIONNEL et caractères de LARGEUR NULLE.
-         ⚠️ CE N'EST PAS DE L'HYGIÈNE, C'EST UNE QUESTION DE PREUVE. Ces points
-         de code ne dessinent rien : ils réordonnent ce que l'œil lit. Un client
-         écrivant « le virement de <U+202E>01<U+202C> euros » fait afficher
-         « 10 » au conseiller alors que « 01 » est stocké — mesuré sur ce
-         serveur, capture d'écran à l'appui. Dans une conversation bancaire où
-         circulent des montants et des références, l'écran et l'enregistrement
-         doivent dire la MÊME chose : c'est ce qui sera relu, exporté, produit
-         en cas de litige. Les caractères de largeur nulle, eux, découpent un
-         mot sans se voir (« vire<U+200B>ment ») et faussent toute recherche.
-         Filtré ICI parce que ce point passe dans les DEUX sens — envoi du
-         client et réponse de l'administration — et qu'il assainit du même coup
-         l'aperçu de la corbeille. Le corriger en CSS ne marcherait pas :
-         `unicode-bidi: isolate` isole une bulle de ses voisines, il n'annule
-         pas un U+202E posé À L'INTÉRIEUR du texte. */
-      // eslint-disable-next-line no-misleading-character-class
-      .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
-      /* Empilement de DIACRITIQUES COMBINANTS. Ils se posent tous sur un même
-         caractère de base : la ligne garde sa hauteur pour la mise en page,
-         mais l'encre s'étire en colonne verticale par-dessus le reste de la
-         conversation (mesuré : 1200 marques dans une bulle de 87 px, peinture
-         courant sur tout le panneau de lecture du conseiller). Quatre marques
-         d'affilée couvrent tout alphabet réel ; au-delà, c'est du barbouillage.
-         Le filet CSS (shared/messagerie.css) borne l'affichage ; celui-ci évite
-         en plus de STOCKER 4000 caractères qui ne portent aucun sens. */
-      .replace(/([\u0300-\u036F]{4})[\u0300-\u036F]+/g, "$1")
-      // Plus de deux lignes vides d'affilée n'apporte rien et casse la mise en page.
-      .replace(/\n{3,}/g, "\n\n")
-      .trim()
-  );
-}
+   POURQUOI IL A DEMENAGE. Un SECOND chemin de texte libre, saisi par un humain
+   et relu par un autre, vient de s'ouvrir : les ALERTES CLIENTS
+   (routes/alerts.ts), ecrites par un administrateur et affichees a TOUTE la
+   clientele. Le recopier la-bas aurait garanti qu'au premier retouchage il en
+   resterait un des deux a jour -- et le point de code qui fait lire « 10 » la
+   ou « 01 » est stocke est au moins aussi grave dans une annonce de plafond
+   que dans un message. C'est le chemin, pas la route, qui doit porter la regle.
+
+   Le contenu du filtre est INCHANGE a la virgule pres ; toute sa justification
+   (octet nul refuse par Postgres, renversement d'ecriture, diacritiques
+   empiles) est restee avec lui, dans lib/texteSaisi.ts.
+   --------------------------------------------------------- */
+const normaliserCorps = normaliserTexteSaisi;
 
 /* ─────────────────────────────────────────────────────────────
    NORMALISATION DU NOM D'UNE PIÈCE JOINTE

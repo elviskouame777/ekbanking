@@ -2592,3 +2592,189 @@ body:has(> footer.pied-client) > footer.pied-client { flex: none; }
   .pied-client > .foot-legal { text-align: center; }
   .pied-client .foot-aide { text-align: center; }
 }
+
+
+/* ==========================================================================
+   20. ALERTES CLIENTS — LA BANNIÈRE ET LA FENÊTRE URGENTE
+   Construites par /shared/alertes-client.js, posées UNE FOIS par page (aucune
+   page ne recopie ce balisage). Deux formes, commandées par le seul niveau
+   d'urgence de l'alerte :
+     NORMAL  → .ek-alerte            bannière ambre, refermée pour de bon ;
+     URGENT  → .ek-alerte-fenetre    fenêtre, refermée pour la visite en cours.
+
+   ⚠️ LA RÈGLE QUI A DICTÉ CHAQUE DÉCLARATION DE CETTE SECTION
+   UNE ALERTE N'EMPÊCHE JAMAIS UN TITULAIRE D'ATTEINDRE SON ARGENT. Tout ce qui
+   suit — la bannière DANS LE FLUX plutôt qu'épinglée, sa hauteur BORNÉE, la
+   fenêtre qui garde son pied d'action à l'écran — n'a qu'un objet : que le
+   solde, le virement et la messagerie restent atteignables PENDANT l'alerte.
+   « Persistante » veut dire « elle revient à chaque visite », jamais « elle
+   recouvre l'écran ». Une bannière qui recouvrirait la navigation et une
+   fenêtre qu'on ne peut pas fermer sont le même défaut, et c'est celui que ce
+   projet a déjà corrigé sous d'autres formes (le refus de connexion sans
+   recours, la clôture sans délivrance des relevés).
+
+   ─────────────────────────────────────────────────────────────────────────
+   POURQUOI LA BANNIÈRE N'EST NI `fixed` NI `sticky`, ET C'EST LE POINT CLÉ
+   Elle est posée en ENFANT DIRECT de <body>, APRÈS `.topbar`, dans le flux.
+     · Épinglée, elle mangerait une bande de chaque écran, à chaque défilement,
+       sur toutes les pages : c'est-à-dire qu'elle recouvrirait exactement le
+       chemin vers les comptes que la règle protège.
+     · `.topbar` est `sticky; top: 0; z-index: 40` (§4). Posée AVANT elle, la
+       bannière glisserait dessous au premier défilement et recouvrirait à
+       moitié la marque ; posée APRÈS, la barre passe par-dessus proprement.
+     · Le menu mobile (§19) déplie `#nav` DANS le flux de la barre : la
+       bannière descend d'autant, elle ne masque donc jamais le bouton à trois
+       traits ni une entrée de navigation, sans une règle de plus.
+   ========================================================================== */
+
+/* La région entière. `flex: none` : sur une page bâtie en colonne — toute page
+   pourvue du pied client (§19), et messages.html qui porte en plus une hauteur
+   FERME — un enfant de la colonne prend sa part du total. La bannière doit
+   prendre SA hauteur et rien d'autre : ni s'étirer, ni se laisser comprimer. */
+.ek-alertes { flex: none; }
+/* Aucune alerte : AUCUN nœud n'est inséré (voir alertes-client.js). Ce filet ne
+   couvre que le cas où la dernière bannière vient d'être refermée. */
+.ek-alertes:empty { display: none; }
+
+.ek-alerte {
+  background: var(--ek-warn-bg);
+  color: var(--ek-warn-ink);
+  border-bottom: 1px solid var(--ek-warn-line);
+}
+/* Une alerte urgente s'ouvre en FENÊTRE ; cette variante habille le rappel qui
+   reste en bannière une fois la fenêtre refermée. */
+.ek-alerte--urgent {
+  background: var(--ek-bad-bg);
+  color: var(--ek-bad-ink);
+  border-bottom-color: var(--ek-bad-line);
+}
+
+/* Le bandeau est pleine largeur (il se lit comme une annonce de la banque),
+   son CONTENU suit la grille du contenu : même largeur maximale et même
+   gouttière que `.container` (§3), donc aligné avec la page dessous. */
+.ek-alerte__bloc {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ek-sp-3);
+  max-width: var(--ek-container);
+  margin: 0 auto;
+  padding: 10px clamp(16px, 4vw, 24px);
+}
+.ek-alerte__icone { flex: none; margin-top: 3px; }
+/* ⚠️ `min-width: 0` : un élément flex refuse par défaut de descendre sous la
+   largeur de son plus long mot insécable. Un IBAN ou une référence collés dans
+   une alerte élargiraient sinon la bannière et feraient défiler la page
+   HORIZONTALEMENT — sur toutes les pages à la fois. */
+.ek-alerte__texte { flex: 1 1 auto; min-width: 0; }
+
+.ek-alerte__titre {
+  margin: 0;
+  font-size: var(--ek-fs-base);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* ── LA HAUTEUR DE LA BANNIÈRE EST BORNÉE, ET CE N'EST PAS COSMÉTIQUE ──────
+   MESURÉ sur client-app/messages.html, la seule page du produit dont le <body>
+   porte une hauteur FERME (height: 100dvh) pour que le fil de conversation
+   défile seul : 1 px de bannière = 1 px de conversation en moins, au pixel
+   près, jusqu'au plancher de 132 px du fil. Marge absorbable sans perte
+   visible : ~98 px à 375 × 812, ~150 px à 1280 × 800 ; au-delà de ~160 px la
+   zone de rédaction passe sous la ligne de flottaison.
+   Et sur les autres pages, une annonce de quarante lignes repousserait le
+   solde d'un écran entier : le client devrait défiler pour atteindre son
+   argent — la règle en tête de section dit non.
+
+   LE CORPS DÉFILE DONC DANS SA PROPRE BOÎTE plutôt que de grandir. Rien n'est
+   masqué, rien n'est tronqué, le texte entier reste lu par un lecteur d'écran
+   (il est dans le DOM) et atteignable à la molette, au doigt et au clavier —
+   alertes-client.js pose `tabindex="0"` sur cette boîte QUAND ELLE DÉBORDE
+   RÉELLEMENT, et seulement alors : pas d'arrêt de tabulation inutile sur les
+   annonces courtes, qui sont l'immense majorité.
+   `overscroll-behavior` reste à sa valeur par défaut : arrivé en bas de ces
+   trois lignes, le geste continue et fait défiler la page. Le contenir ici
+   ferait de la bannière un puits où le doigt s'arrête. */
+.ek-alerte__corps {
+  margin: 2px 0 0;
+  font-size: var(--ek-fs-sm);
+  line-height: 1.5;
+  /* Les sauts de ligne saisis par l'administration sont conservés ; le texte
+     est du TEXTE (posé en textContent), jamais du balisage interprété. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: calc(1.5em * 3);
+  overflow-y: auto;
+}
+/* Un cadran court n'a pas les mêmes pixels à donner : sur messages.html
+   (hauteur ferme) et sur un téléphone couché, le corps se réduit à une ligne,
+   le reste restant atteignable par le défilement de la boîte. Le titre, lui,
+   n'est jamais réduit : c'est la phrase qui porte l'annonce. */
+body[data-coquille="hauteur-ferme"] .ek-alerte__corps { max-height: 1.5em; }
+@media (max-height: 520px) {
+  .ek-alerte__corps { max-height: 1.5em; }
+}
+.ek-alerte__corps:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* Bouton de fermeture : `.icon-btn` (§17) fait DÉJÀ 44 × 44 px — le plancher
+   tactile — et hérite de la couleur du bandeau. Il ne porte jamais une croix
+   seule : alertes-client.js lui pose un aria-label et un title qui NOMMENT
+   l'alerte (« Fermer l'alerte : Maintenance… »). L'anneau de focus repasse en
+   `currentColor` : la menthe du thème n'a pas de contraste sur un aplat ambre. */
+.ek-alerte .ek-alerte__fermer { flex: none; margin: -4px -6px -4px 0; }
+.ek-alerte .ek-alerte__fermer:hover { background: rgba(12, 20, 20, 0.09); }
+.ek-alerte .ek-alerte__fermer:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* ── LA FENÊTRE DES ALERTES URGENTES ──────────────────────────────────────
+   Elle réemploie `.modal-backdrop` et `.modal` (§11) tels quels, donc aussi
+   §11 bis : son pied d'action reste collé au bas du panneau même quand le
+   texte déborde. C'est ce qui garantit que le bouton « Fermer » ne finit pas
+   sous la ligne de flottaison sur un téléphone couché (812 × 330) — le défaut
+   exact que §11 bis raconte, et qui serait ici un enfermement, pas une gêne. */
+.ek-alerte-fenetre .modal { max-width: 520px; }
+.ek-alerte-fenetre__tete {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ek-sp-3);
+}
+.ek-alerte-fenetre__pastille {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--ek-bad-bg);
+  color: var(--ek-bad-ink);
+}
+.ek-alerte-fenetre__tete h3 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+/* Seconde sortie, en haut à droite : la première chose que cherche un œil qui
+   veut refermer. Elle double le bouton du pied — jamais elle ne le remplace. */
+.ek-alerte-fenetre__croix { flex: none; margin: -2px -8px 0 0; }
+.ek-alerte-fenetre__corps {
+  margin: var(--ek-sp-4) 0 0;
+  font-size: var(--ek-fs-base);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ek-alerte-fenetre__note {
+  margin: var(--ek-sp-3) 0 0;
+  font-size: var(--ek-fs-sm);
+  color: var(--ek-gray);
+}
+.ek-alerte-fenetre .actions { margin-top: var(--ek-sp-5); justify-content: flex-end; }
+
+/* Une annonce n'a pas à s'imprimer sur un relevé (même règle que le pied, §16). */
+@media print {
+  .ek-alertes { display: none !important; }
+}

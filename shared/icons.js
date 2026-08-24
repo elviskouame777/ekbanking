@@ -88,6 +88,22 @@
       '<path d="M20 11.5 12.4 19a4.6 4.6 0 0 1-6.5-6.5l7.9-7.9a3.1 3.1 0 0 1 4.4 4.4l-7.9 7.9a1.6 1.6 0 0 1-2.2-2.2l7.2-7.2"/>',
     /* Double coche « lu » des bulles envoyées (une seule pour « remis »). */
     "check-double": '<path d="m2.5 12.5 4 4L14 9"/><path d="m11 16.5 1 1L21.5 8"/>',
+    /* ── Triangle d'avertissement ─────────────────────────────────────
+       Porté par les ALERTES CLIENTS (shared/alertes-client.js) : bannière
+       d'annonce et fenêtre urgente. Il vit ICI, dans le catalogue, et non
+       en SVG recopié dans une page — c'est ce qui garantit que toutes les
+       icônes du produit gardent le même trait, la même grille et le même
+       réglage d'accessibilité. Un SVG collé dans un fichier de page est
+       une icône qui, au premier retouchage du jeu, restera en arrière.
+
+       Dessiné sur la même grille 24×24 et au même trait que `info`, dont
+       il reprend mot pour mot la barre et le point (`M12 …v… / M12 …h.01`)
+       : les deux niveaux d'une alerte se lisent alors comme deux membres
+       d'une même famille, pas comme deux pictogrammes empruntés ailleurs.
+       Les coins sont arrondis par de petits arcs (rayon 1,5), sans quoi
+       les pointes d'un triangle au trait s'affinent en épines à 16 px. */
+    warning:
+      '<path d="M10.7 4.1 2.9 17.5a1.5 1.5 0 0 0 1.3 2.3h15.6a1.5 1.5 0 0 0 1.3-2.3L13.3 4.1a1.5 1.5 0 0 0-2.6 0Z"/><path d="M12 9.4v4.3"/><path d="M12 16.7h.01"/>',
   };
 
   var TAILLE_PAR_DEFAUT = "1.05em";

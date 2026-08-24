@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Alertes — Admin EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+<style>
+  /* Aperçu de la forme que prendra l'annonce. Il reprend les tons des
+     bannières du client sans importer sa feuille : deux fichiers qui se
+     copieraient finiraient par diverger, et cet aperçu n'a pas à être exact
+     au pixel — il doit dire « bannière » ou « fenêtre », rien de plus. */
+  .apercu {
+    display: flex; gap: var(--ek-sp-3); align-items: flex-start;
+    padding: var(--ek-sp-4); border-radius: var(--ek-r-card);
+    border: 1px solid var(--ek-line); background: var(--ek-surface);
+  }
+  .apercu.is-urgent { border-color: var(--ek-red); background: var(--ek-red-soft, #FDECEA); }
+  .apercu .ek-icon { flex: none; width: 22px; height: 22px; }
+  .apercu-titre { margin: 0 0 4px; font-weight: 600; }
+  .apercu-corps { margin: 0; color: var(--ek-gray); white-space: pre-wrap; }
+
+  .alerte-ligne.is-retiree { opacity: 0.55; }
+  .alerte-badge { font-size: var(--ek-fs-xs); }
+  .alerte-corps { white-space: pre-wrap; max-width: 52ch; }
+</style>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="section-title" style="margin-top:0;align-items:center;">
+      <div>
+        <h1 style="margin:0;">Alertes</h1>
+        <p class="hint" style="margin-bottom:0;">
+          Un message affiché DANS l'espace du client, en bannière — ou en fenêtre si
+          l'annonce est urgente. Une alerte ne bloque jamais l'accès aux comptes :
+          même urgente, elle se ferme.
+        </p>
+      </div>
+    </div>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+    <div class="card">
+      <h2 style="margin-top:0;">Nouvelle alerte</h2>
+      <form id="form-alerte" autocomplete="off">
+        <label for="titre">Titre</label>
+        <input type="text" id="titre" maxlength="120" required />
+
+        <label for="corps">Message</label>
+        <textarea id="corps" rows="4" maxlength="1000" required></textarea>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:var(--ek-sp-4);">
+          <div>
+            <label for="niveau">Niveau</label>
+            <select id="niveau">
+              <option value="NORMAL">Normale — bannière refermable</option>
+              <option value="URGENT">Urgente — fenêtre, et revient à chaque visite</option>
+            </select>
+            <p class="hint">
+              Le niveau commande la FORME, jamais le droit de fermer. Une urgente
+              réapparaît tant qu'elle est active, mais le client peut toujours la
+              refermer et atteindre ses comptes.
+            </p>
+          </div>
+          <div>
+            <label for="cible">Destinataire</label>
+            <select id="cible"><option value="">Tous les clients</option></select>
+            <p class="hint">Une diffusion à tous n'écrit qu'une seule ligne, quel que soit le nombre de titulaires.</p>
+          </div>
+          <div>
+            <label for="fin">Fin d'affichage (facultatif)</label>
+            <input type="datetime-local" id="fin" />
+            <p class="hint">Une annonce de maintenance encore visible trois mois plus tard décrédibilise les suivantes.</p>
+          </div>
+        </div>
+
+        <h3 style="margin-bottom:var(--ek-sp-3);">Aperçu</h3>
+        <div class="apercu" id="apercu">
+          <span class="ek-icon" data-icon="info" aria-hidden="true"></span>
+          <div>
+            <p class="apercu-titre" id="apercu-titre">Titre de l'annonce</p>
+            <p class="apercu-corps" id="apercu-corps">Le message tel que le client le lira.</p>
+          </div>
+        </div>
+
+        <div class="actions" style="margin-top:var(--ek-sp-5);">
+          <button type="submit" id="diffuser">Diffuser l'alerte</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="section-title"><h2>Alertes diffusées</h2></div>
+    <div id="liste"></div>
+  </div>
+
+  <script src="app.js"></script>
+<script src="/shared/mobile-nav.js" defer></script>
+  <script>
+  (function () {
+    "use strict";
+    requireAuth();
+    renderNav("alertes.html");
+
+    var msgEl = document.getElementById("msg");
+    var listeEl = document.getElementById("liste");
+    var form = document.getElementById("form-alerte");
+    var titreEl = document.getElementById("titre");
+    var corpsEl = document.getElementById("corps");
+    var niveauEl = document.getElementById("niveau");
+    var cibleEl = document.getElementById("cible");
+    var finEl = document.getElementById("fin");
+    var diffuser = document.getElementById("diffuser");
+    var apercuEl = document.getElementById("apercu");
+
+    /* Construction d'éléments. `text` passe par textContent, JAMAIS par
+       innerHTML : le titre et le corps d'une alerte sont saisis par un
+       conseiller et relus ici, dans le back-office — c'est exactement le
+       chemin par lequel un balisage collé depuis un message client
+       s'exécuterait dans la session d'un administrateur. */
+    function el(tag, opts, enfants) {
+      var n = document.createElement(tag);
+      var o = opts || {};
+      for (var k in o) {
+        if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+        if (k === "text") { if (o.text !== undefined && o.text !== null) n.textContent = String(o.text); }
+        else if (k === "class") { n.className = o[k]; }
+        else if (o[k] !== undefined && o[k] !== null) { n.setAttribute(k, String(o[k])); }
+      }
+      (enfants || []).forEach(function (c) { if (c) n.appendChild(c); });
+      return n;
+    }
+
+    function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); }
+    function flash(text, type) {
+      showMsg(msgEl, text, type || "info");
+      try { msgEl.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* ignoré */ }
+    }
+    function clearFlash() { showMsg(msgEl, "", "info"); }
+    function errText(err) {
+      var m = err && err.message ? String(err.message) : "";
+      if (!m || m === "[object Object]" || m === "undefined") {
+        return "Données refusées par le serveur. Vérifiez les valeurs saisies.";
+      }
+      return m;
+    }
+    function withBusy(btn, label, run) {
+      var previous = btn ? btn.textContent : null;
+      if (btn) { btn.disabled = true; btn.textContent = label; }
+      var restore = function () { if (btn) { btn.disabled = false; btn.textContent = previous; } };
+      return Promise.resolve().then(run).then(
+        function (v) { restore(); return v; },
+        function (e) { restore(); throw e; }
+      );
+    }
+
+    /* APERÇU. textContent, jamais innerHTML : ce texte est saisi ici puis
+       affiché à TOUS les clients, et l'aperçu doit montrer exactement ce que la
+       bannière montrera — du texte. Voir shared/alertes-client.js, même règle. */
+    function majApercu() {
+      var urgent = niveauEl.value === "URGENT";
+      apercuEl.classList.toggle("is-urgent", urgent);
+      var icone = apercuEl.querySelector(".ek-icon");
+      if (icone) {
+        icone.setAttribute("data-icon", urgent ? "warning" : "info");
+        if (window.EKIcons && EKIcons.apply) { try { EKIcons.apply(apercuEl); } catch (e) { /* décor */ } }
+      }
+      document.getElementById("apercu-titre").textContent = titreEl.value.trim() || "Titre de l'annonce";
+      document.getElementById("apercu-corps").textContent = corpsEl.value.trim() || "Le message tel que le client le lira.";
+    }
+    [titreEl, corpsEl, niveauEl].forEach(function (c) {
+      c.addEventListener("input", majApercu);
+      c.addEventListener("change", majApercu);
+    });
+
+    /* Le carnet des destinataires. Une alerte nominative vise un titulaire
+       précis : on ne saisit pas son identifiant à la main, on le choisit. */
+    function chargerClients() {
+      return api("/api/admin/users").then(function (r) {
+        var liste = Array.isArray(r) ? r : (r && r.items) || [];
+        liste.forEach(function (u) {
+          if (!u || !u.id) return;
+          var o = document.createElement("option");
+          o.value = u.id;
+          o.textContent = (u.firstName || "") + " " + (u.lastName || "") +
+            (u.customerNumber ? " — " + u.customerNumber : "");
+          cibleEl.appendChild(o);
+        });
+      }).catch(function () {
+        /* Le formulaire reste utilisable pour une diffusion à TOUS : un carnet
+           indisponible ne doit pas empêcher d'annoncer une panne. */
+        var o = document.createElement("option");
+        o.value = "";
+        o.textContent = "(liste des clients indisponible — diffusion à tous seulement)";
+        o.disabled = true;
+        cibleEl.appendChild(o);
+      });
+    }
+
+    function ligne(a) {
+      var retiree = !!a.deactivatedAt;
+      var tr = el("tr", { class: "alerte-ligne" + (retiree ? " is-retiree" : "") });
+      tr.appendChild(el("td", { text: formatDate(a.createdAt) }));
+      tr.appendChild(el("td", {}, [
+        el("span", {
+          class: "badge alerte-badge " + (a.level === "URGENT" ? "blocked" : "active"),
+          text: a.level === "URGENT" ? "Urgente" : "Normale"
+        })
+      ]));
+      tr.appendChild(el("td", { text: a.cible }));
+      tr.appendChild(el("td", {}, [
+        el("strong", { text: a.title }),
+        el("p", { class: "alerte-corps hint", text: a.body })
+      ]));
+      tr.appendChild(el("td", { text: a.endsAt ? formatDate(a.endsAt) : "—" }));
+      tr.appendChild(el("td", { class: "num", text: String(a.fermetures) }));
+
+      var actions = el("td");
+      if (retiree) {
+        actions.appendChild(el("span", { class: "hint", text: "Retirée le " + formatDate(a.deactivatedAt) }));
+      } else {
+        var retirer = el("button", { class: "danger", text: "Retirer" });
+        retirer.addEventListener("click", function () {
+          clearFlash();
+          /* On demande confirmation : retirer une annonce diffusée à tous par
+             un clic de trop la fait disparaître de l'écran de TOUS les
+             titulaires d'un coup, et rien ne la ramène — il faut la
+             réécrire. Le geste est réversible pour la banque, jamais pour la
+             visite en cours du client. */
+          promptConfirm(
+            "Retirer cette alerte ?",
+            a.nominative
+              ? "Elle disparaîtra de l'espace de " + a.cible + "."
+              : "Elle disparaîtra de l'espace de TOUS les clients. Pour la rediffuser, il faudra la réécrire.",
+            "Retirer"
+          ).then(function (ok) {
+            if (!ok) return;
+            return withBusy(retirer, "Retrait…", function () {
+            return api("/api/admin/alerts/" + encodeURIComponent(a.id) + "/deactivate", { method: "POST" });
+          }).then(function (r) {
+            flash((r && r.message) || "Alerte retirée.", "success");
+            charger();
+          });
+          }).catch(function (e) { flash(errText(e), "error"); });
+        });
+        actions.appendChild(retirer);
+      }
+      tr.appendChild(actions);
+      return tr;
+    }
+
+    function charger() {
+      return api("/api/admin/alerts").then(function (r) {
+        var liste = (r && r.alertes) || [];
+        clear(listeEl);
+        if (!liste.length) {
+          listeEl.appendChild(el("div", { class: "empty", text: "Aucune alerte diffusée pour le moment." }));
+          return;
+        }
+        var table = el("table");
+        var thead = el("thead");
+        var hr = el("tr");
+        ["Diffusée le", "Niveau", "Destinataire", "Message", "Fin", "Fermetures", ""].forEach(function (h) {
+          hr.appendChild(el("th", { text: h }));
+        });
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        var tbody = el("tbody");
+        liste.forEach(function (a) { tbody.appendChild(ligne(a)); });
+        table.appendChild(tbody);
+        listeEl.appendChild(el("div", {
+          class: "table-scroll", tabindex: "0", role: "region", "aria-label": "Alertes diffusées"
+        }, [table]));
+      }).catch(function (e) {
+        clear(listeEl);
+        listeEl.appendChild(el("div", { class: "empty", text: "Alertes indisponibles : " + errText(e) }));
+      });
+    }
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      var corps = {
+        title: titreEl.value.trim(),
+        body: corpsEl.value.trim(),
+        level: niveauEl.value
+      };
+      if (cibleEl.value) corps.targetUserId = cibleEl.value;
+      /* Le champ datetime-local rend une heure LOCALE sans fuseau. On la
+         convertit en instant réel, sinon une fin d'affichage saisie à 18 h
+         serait comprise comme 18 h UTC — et l'annonce disparaîtrait une ou
+         deux heures trop tôt, ou trop tard, selon la saison. */
+      if (finEl.value) corps.endsAt = new Date(finEl.value).toISOString();
+
+      withBusy(diffuser, "Diffusion…", function () {
+        return api("/api/admin/alerts", { method: "POST", body: corps });
+      }).then(function (r) {
+        flash((r && r.message) || "Alerte diffusée.", "success");
+        form.reset();
+        majApercu();
+        charger();
+      }).catch(function (err) { flash(errText(err), "error"); });
+    });
+
+    majApercu();
+    chargerClients();
+    charger();
+  })();
+  </script>
+  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
+       DERNIER et en defer : les scripts de la page ont deja pose leurs
+       ecouteurs, et les reponses aux actions (.msg role="status") sont
+       explicitement laissees intactes. -->
+  <script src="/shared/aide.js" defer></script>
+</body>
+</html>

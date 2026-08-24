@@ -440,6 +440,10 @@ function renderNav(active) {
     ["transfers.html", "Virements", "transfer"],
     ["beneficiaries.html", "Bénéficiaires", "users"],
     ["cards.html", "Cartes", "card"],
+    /* Alertes affichées DANS l'espace du client — bannière, ou fenêtre si
+       l'annonce est urgente. Placée après les files de validation : on y va
+       pour annoncer quelque chose, pas pour traiter un dossier. */
+    ["alertes.html", "Alertes", "warning"],
     // Messagerie clients. Placée après les files de validation et avant les
     // écrans de paramétrage : c'est un poste de travail quotidien, pas un
     // réglage. Elle porte une pastille de messages non lus (voir

@@ -25,6 +25,7 @@ import { securityRoutes } from "./routes/security.js";
 import { adminSecurityRoutes } from "./routes/adminSecurity.js";
 import { qrLoginRoutes } from "./routes/qrLogin.js";
 import { closureRoutes } from "./routes/closure.js";
+import { alertRoutes } from "./routes/alerts.js";
 import { UPLOADS_DIR, ensureUploadsDir, MAX_UPLOAD_BYTES } from "./lib/uploads.js";
 import { CODE_ROOT } from "./lib/storage.js";
 
@@ -259,6 +260,9 @@ await app.register(qrLoginRoutes);
 // Aucune écriture comptable, aucune suppression : une clôture est une transition
 // d'état, et rien d'autre. Voir l'en-tête de routes/closure.ts.
 await app.register(closureRoutes);
+// Alertes affichées dans l'espace client : bannière, ou fenêtre si l'annonce
+// est urgente. Aucune ne peut empêcher un titulaire d'atteindre son argent.
+await app.register(alertRoutes);
 
 // Médias téléversés depuis l'admin. Servis sous CSP verrouillée : un SVG de logo
 // s'affiche normalement via <img>, mais ne peut exécuter aucun script s'il est

@@ -128,6 +128,25 @@
         <li><p class="empty">Chargement de vos notifications…</p></li>
       </ul>
     </div>
+
+    <!-- ANNONCES DE LA BANQUE — la trace des bannières et des fenêtres.
+         C'est ICI qu'aboutit le lien « Voir les autres annonces » posé au-dessus
+         des pages par shared/alertes-client.js. Sans cette section, ce lien
+         menait à une page qui ne les contenait pas : une annonce fermée d'un
+         geste trop rapide était perdue pour de bon. On demande explicitement
+         `inclureFermees=1` — le seul intérêt de cette liste est de rendre ce
+         qu'on a déjà refermé. -->
+    <section id="annonces-bloc" hidden>
+      <div class="page-head" style="margin-top:2rem;">
+        <h2 style="font-size:1.15rem;">Annonces de votre banque</h2>
+        <p class="hint" data-aide="non">
+          Les messages affichés en haut de votre espace, y compris ceux que vous avez déjà fermés.
+        </p>
+      </div>
+      <div class="card">
+        <ul class="notif-list" id="annonces-liste"></ul>
+      </div>
+    </section>
   </div>
 
   <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
@@ -181,6 +200,9 @@
       PROFILE_UPDATED: "Profil",
       MESSAGE: "Messagerie",
       MESSAGE_RECU: "Messagerie",
+      // Annonce nominative de la banque (routes/alerts.ts). Sans cette entrée,
+      // la ligne s'affichait sans sa catégorie, seule de toute la liste.
+      BANK_ALERT: "Annonce",
     };
 
     /* Pages réellement servies sous /app/. Une notification qui pointe ailleurs
@@ -359,7 +381,55 @@
       }
     }
 
+    /* ---------------------------------------------------------------
+       Annonces de la banque.
+
+       Chargées SÉPARÉMENT des notifications et posées APRÈS elles : si cet
+       appel échoue, la page reste celle qu'elle a toujours été. La section
+       demeure alors masquée plutôt que d'afficher un bloc d'erreur — une
+       annonce indisponible n'est pas une nouvelle à donner au client, et la
+       cloche, elle, doit rester lisible.
+       --------------------------------------------------------------- */
+    async function chargerAnnonces() {
+      const bloc = document.getElementById("annonces-bloc");
+      const liste = document.getElementById("annonces-liste");
+      if (!bloc || !liste) return;
+      let annonces = [];
+      try {
+        const data = await api("/api/client/alerts?inclureFermees=1");
+        annonces = (data && Array.isArray(data.alertes)) ? data.alertes : [];
+      } catch (err) {
+        return; // section masquée, page intacte
+      }
+      if (!annonces.length) return;
+
+      liste.replaceChildren();
+      annonces.forEach(function (a) {
+        const li = document.createElement("li");
+        li.className = "notif-item";
+        const corps = el("div", "notif-body");
+        const titre = el("p", "notif-title", a.title);
+        if (String(a.level).toUpperCase() === "URGENT") {
+          /* Le niveau est dit en TEXTE, pas seulement par une couleur : sur
+             cette page il n'y a ni bannière ni fenêtre pour le porter. */
+          /* `pending` : l'ambre de « demande une attention », déjà défini
+             dans theme.css. PAS le rouge de `blocked`, qui dit « sanction » —
+             une annonce urgente appelle à lire, elle n'interdit rien. */
+          const marque = el("span", "badge pending", "Urgent");
+          marque.style.marginLeft = ".5rem";
+          titre.appendChild(marque);
+        }
+        corps.appendChild(titre);
+        corps.appendChild(el("p", "notif-text", a.body));
+        corps.appendChild(el("p", "notif-date", formatDate(a.createdAt)));
+        li.appendChild(corps);
+        liste.appendChild(li);
+      });
+      bloc.hidden = false;
+    }
+
     load();
+    chargerAnnonces();
   </script>
   <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
        DERNIER et en defer : les scripts de la page ont deja pose leurs
