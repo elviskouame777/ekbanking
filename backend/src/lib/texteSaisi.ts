@@ -71,6 +71,34 @@ export function normaliserTexteSaisi(brut: string): string {
          voisines, il n'annule pas un U+202E posé À L'INTÉRIEUR du texte. */
       // eslint-disable-next-line no-misleading-character-class
       .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
+      /* DEMI-CARACTÈRES DE SUBSTITUTION ISOLÉS — même raison que l'octet nul
+         ci-dessus, et le même dégât, en pire.
+
+         Un demi-caractère non apparié (U+D800–U+DFFF seul) forme une chaîne JS
+         parfaitement légale mais n'est PAS de l'UTF-8 valide : Postgres le
+         refuse. Le texte traversait zod (qui n'y voit qu'une chaîne), traversait
+         ce filtre intact, et cassait à l'ÉCRITURE — donc en 500 portant
+         l'erreur Prisma brute, c'est-à-dire le CHEMIN ABSOLU du serveur et
+         cinq lignes de code source, renvoyés à l'appelant.
+
+         ⚠️ MESURÉ PAR LE CHEMIN CLIENT, pas seulement par l'administrateur :
+         POST /api/client/messages avec un corps portant la séquence rendait
+         500 et le chemin complet du dépôt sur la machine. N'importe quel
+         titulaire connecté pouvait donc cartographier le serveur et
+         interrompre sa propre messagerie à volonté.
+
+         On les RETIRE plutôt que de les remplacer : un demi-caractère isolé ne
+         porte aucun sens — il ne peut être qu'une troncature ou une sonde. Les
+         paires valides (émojis, écritures hors plan zéro) sont conservées. */
+      .replace(/[\uD800-\uDFFF]/g, (c, i, texte) => {
+        const code = c.charCodeAt(0);
+        const haut = code < 0xdc00;
+        const voisin = texte.charCodeAt(haut ? i + 1 : i - 1);
+        const apparie = haut
+          ? voisin >= 0xdc00 && voisin <= 0xdfff
+          : voisin >= 0xd800 && voisin <= 0xdbff;
+        return apparie ? c : "";
+      })
       /* Empilement de DIACRITIQUES COMBINANTS. Ils se posent tous sur un même
          caractère de base : la ligne garde sa hauteur pour la mise en page,
          mais l'encre s'étire en colonne verticale par-dessus le reste de la
@@ -83,7 +111,20 @@ export function normaliserTexteSaisi(brut: string): string {
          HAUT de chaque page de l'espace client. Une colonne d'encre qui
          déborderait de son cadre passerait par-dessus la barre de navigation,
          c'est-à-dire par-dessus le chemin qui mène aux comptes. */
-      .replace(/([\u0300-\u036F]{4})[\u0300-\u036F]+/g, "$1")
+      /* ⚠️ TOUTES LES MARQUES COMBINANTES, PAS UNE PLAGE SUR DOUZE.
+         La version d'origine ne bornait que U+0300–U+036F (les diacritiques
+         latins). Unicode en compte une douzaine d'autres plages, et elles
+         empilent exactement pareil. MESURÉ : un titre valant « A » suivi de
+         115 marques U+20DB passait entier — 116 caractères, donc sous le
+         plafond de 120 — et faisait défiler la page HORIZONTALEMENT sur les
+         huit pages de l'espace client, la bannière étant posée sur chacune.
+         Un groupe base+marques est INSÉCABLE : ni `overflow-wrap: anywhere`
+         ni `min-width: 0` ne mordent dessus, la mise en page ne peut donc pas
+         rattraper ce que le filtre laisse passer.
+         `\p{Mn}` (non espaçantes) et `\p{Me}` (englobantes) les couvrent
+         toutes. `\p{Mc}` en est délibérément EXCLU : les marques espaçantes
+         portent du sens dans les écritures indiennes, on ne les tronque pas. */
+      .replace(/([\p{Mn}\p{Me}]{4})[\p{Mn}\p{Me}]+/gu, "$1")
       // Plus de deux lignes vides d'affilée n'apporte rien et casse la mise en page.
       .replace(/\n{3,}/g, "\n\n")
       .trim()

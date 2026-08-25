@@ -2713,6 +2713,22 @@ body:has(> footer.pied-client) > footer.pied-client { flex: none; }
 body[data-coquille="hauteur-ferme"] .ek-alerte__corps { max-height: 1.5em; }
 @media (max-height: 520px) {
   .ek-alerte__corps { max-height: 1.5em; }
+
+  /* ⚠️ SUR UN ÉCRAN BAS, LES ANNONCES SONT BORNÉES — MESURÉ À 812 × 330.
+     Deux bannières et leur renvoi faisaient 175 px, soit 53 % de la hauteur
+     utile, et poussaient le bouton « Envoyer » de la messagerie 111 px SOUS
+     la ligne de flottaison : joindre son conseiller demandait un défilement
+     de plus, pendant l'alerte. Le corps était déjà limité à une ligne
+     ci-dessus ; ce qui manquait était un plafond sur l'EMPILEMENT.
+     La zone défile donc dans son propre cadre au lieu de repousser la page :
+     aucune annonce n'est perdue, et ce qu'il y a dessous reste où il est.
+     `overscroll-behavior: contain` évite qu'un doigt qui fait défiler les
+     annonces emporte la page entière avec lui. */
+  .ek-alertes {
+    max-height: 38vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 .ek-alerte__corps:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 

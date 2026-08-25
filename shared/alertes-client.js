@@ -110,6 +110,11 @@
      le CONTENU de la page, pas la navigation, qui n'a jamais été menacée. */
   var MAX_BANNIERES = 2;
 
+  /* Nombre maximal de FENÊTRES urgentes ouvertes sur une visite. Une seule :
+     une fenêtre recouvre la page, et deux d'affilée transforment l'annonce en
+     péage. Les urgentes au-delà redescendent en bannière — voir afficher(). */
+  var MAX_FENETRES_URGENTES = 1;
+
   /* ------------------------------------------------------------------
      EXIGENCE B — LA FERMETURE DOIT TENIR : ELLE EST ENREGISTRÉE PAR LE
      SERVEUR, PAR TITULAIRE ET PAR ALERTE. Ce n'est PAS un choix local.
@@ -741,19 +746,30 @@
       else normales.push(alertes[i]);
     }
 
-    if (normales.length) {
+    /* ⚠️ LA FORME LA PLUS INTRUSIVE EST LA PLUS PLAFONNÉE. C'ÉTAIT L'INVERSE.
+       Les bannières — qui laissent tout le reste atteignable — étaient bornées
+       à deux, et les FENÊTRES, qui recouvrent la page, ne l'étaient pas du
+       tout : la file les enchaînait toutes, une par une, à CHAQUE visite
+       puisqu'une urgente revient tant qu'elle est active. Cinq annonces
+       urgentes en cours, c'était cinq panneaux à refermer avant d'atteindre
+       son solde — la règle même que ce fichier dit tenir.
+       Une seule fenêtre s'ouvre donc. Les urgentes suivantes redescendent en
+       BANNIÈRE, en tête de liste : elles gardent leur rouge, leur icône et leur
+       role="alert", elles ne prennent plus la page. Rien n'est perdu — le
+       renvoi mène à la liste complète. */
+    var enFenetre = urgentes.slice(0, MAX_FENETRES_URGENTES);
+    var bandes = urgentes.slice(MAX_FENETRES_URGENTES).concat(normales);
+
+    if (bandes.length) {
       var zone = region();
-      var visibles = Math.min(normales.length, MAX_BANNIERES);
-      for (var j = 0; j < visibles; j++) poserBanniere(zone, normales[j]);
-      if (normales.length > visibles) zone.appendChild(renvoi(normales.length - visibles));
+      var visibles = Math.min(bandes.length, MAX_BANNIERES);
+      for (var j = 0; j < visibles; j++) poserBanniere(zone, bandes[j]);
+      if (bandes.length > visibles) zone.appendChild(renvoi(bandes.length - visibles));
     }
 
-    /* Les urgentes passent en fenêtre, une à la fois : deux panneaux
-       superposés seraient illisibles, et le second masquerait la sortie du
-       premier. La file se vide à mesure qu'on referme. */
-    for (var k = 0; k < urgentes.length; k++) {
-      if (k === 0) afficherUrgente(urgentes[k]);
-      else fileUrgentes.push(urgentes[k]);
+    for (var k = 0; k < enFenetre.length; k++) {
+      if (k === 0) afficherUrgente(enFenetre[k]);
+      else fileUrgentes.push(enFenetre[k]);
     }
   }
 

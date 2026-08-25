@@ -81,7 +81,21 @@ async function clientAlertRoutes(app: FastifyInstance) {
             : [{ OR: [{ level: "URGENT" as const }, { dismissals: { none: { userId } } }] }]),
         ],
       },
-      orderBy: [{ createdAt: "desc" }],
+      /* ⚠️ LE NIVEAU PASSE AVANT LA DATE, ET C'EST LE POINT ENTIER.
+         Trié sur la seule date, le plafond ci-dessous ÉVINÇAIT les urgentes.
+         MESURÉ : une alerte « fraude en cours, ne communiquez jamais votre
+         code », puis vingt annonces ordinaires publiées après elle — un
+         titulaire qui n'avait rien fermé (rien ne l'y oblige : l'écran n'en
+         montre que deux et renvoie le reste vers un lien) recevait vingt
+         NORMALES et PLUS l'urgente. Elle ne s'ouvrait plus en fenêtre, sur
+         aucune page, sur aucun appareil, alors qu'elle était toujours active.
+         Pire : la fiche du conseiller l'affichait « active, 0 fermeture »,
+         ce qui se lit « personne ne l'a encore lue » là où la vérité était
+         « plus personne ne peut la recevoir ».
+         `level: "desc"` place URGENT avant NORMAL — le tri est alphabétique,
+         donc SI un troisième niveau apparaît un jour, ce tri doit être revu :
+         c'est la seule chose à savoir avant de toucher à l'énumération. */
+      orderBy: [{ level: "desc" }, { createdAt: "desc" }],
       /* Deux plafonds, parce que les deux appels ne servent pas à la même chose.
          L'affichage en tête de page n'a que faire de la 21ᵉ annonce : il n'en
          montre que deux et renvoie au reste. La page « Annonces de votre
@@ -212,8 +226,21 @@ async function adminAlertRoutes(app: FastifyInstance) {
        exactement le piège déjà corrigé dans la messagerie. */
     const title = normaliserLigneSaisie(parsed.data.title);
     const body = normaliserTexteSaisi(parsed.data.body);
-    if (!title || !body) {
-      return reply.code(400).send({ error: "Le titre et le message doivent contenir du texte lisible." });
+    /* ⚠️ LES SEUILS SONT REVÉRIFIÉS ICI, SUR LE TEXTE RÉELLEMENT PUBLIÉ.
+       creationSchema porte ses min(3)/min(5) sur la saisie BRUTE, avant que la
+       normalisation n'ait retiré quoi que ce soit ; or elle ne peut que
+       raccourcir. MESURÉ : un titre de trois caractères de largeur nulle suivis
+       de « ok » et un corps de cinq suivis de « ab » franchissaient les seuils
+       et étaient publiés à toute la clientèle sous la forme « ok » / « ab ».
+       Le test `!title || !body` seul n'attrapait que la chaîne vide.
+       Les PLAFONDS (max 120 / 1000), eux, restent sûrs au premier passage :
+       un texte qui ne fait que raccourcir ne peut pas les franchir après coup. */
+    if (title.length < 3 || body.length < 5) {
+      return reply.code(400).send({
+        error:
+          "Une fois nettoyé de ses caractères invisibles, ce texte est trop court : " +
+          "il faut au moins 3 caractères de titre et 5 de message.",
+      });
     }
 
     if (targetUserId) {
