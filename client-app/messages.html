@@ -267,6 +267,22 @@
        fil prend tout ce qui reste — il défile, donc il ne perd rien. Un
        plancher ici pousserait la zone de rédaction hors de la fenêtre pour
        gagner quelques pixels de conversation : le mauvais échange. */
+    /* ⚠️ FILET ABSOLU : LA CARTE DÉFILE AU LIEU DE COUPER.
+       Tout ce bloc a été écrit pour une coquille de 330 px partagée entre la
+       barre du haut et la messagerie. Depuis, une zone d'annonces s'insère
+       entre les deux et prend sa part de cette hauteur FERME. Le calcul ne
+       tombait plus juste : MESURÉ à 812 x 330 avec deux bannières, la carte
+       recevait 118 px pour un contenu de 250 — et comme elle porte
+       `overflow: hidden` (les coins arrondis), la zone de rédaction n'était
+       pas repoussée, elle était COUPÉE. Le bouton « Envoyer » se trouvait à
+       y = 392 pour une fenêtre de 330, et AUCUN défilement ne le ramenait :
+       ni la molette, ni le doigt, ni la barre de la page. Seule une tabulation
+       clavier le révélait, par le défilement programmatique du navigateur.
+       Un titulaire ne pouvait littéralement plus écrire à son conseiller.
+       `overflow-y: auto` ne rend pas la place manquante — il garantit que ce
+       qui déborde reste ATTEIGNABLE. Les coins restent nets : le contenu est
+       toujours découpé sur la boîte de bordure. */
+    .card--fil { overflow-y: auto; overscroll-behavior: contain; }
     .card--fil > #fil { min-height: 60px; }
     .card--fil .ek-fil--autonome { padding: var(--ek-sp-2) var(--ek-sp-3); }
     .card--fil .ek-compose { padding: var(--ek-sp-2) var(--ek-sp-3); }
@@ -292,6 +308,9 @@
     .fil-interlocuteur .rond { width: 28px; height: 28px; }
     /* Même arbitrage qu'au palier large : la zone de rédaction passe avant le
        plancher du fil (voir la note ci-dessus). */
+    /* Même filet qu'au palier large ci-dessus : la carte défile au lieu de
+       couper quand la zone d'annonces mange la hauteur ferme. */
+    .card--fil { overflow-y: auto; overscroll-behavior: contain; }
     .card--fil > #fil { min-height: 60px; }
     .card--fil .ek-fil--autonome { padding: var(--ek-sp-2) var(--ek-sp-3); }
     .card--fil .ek-compose { padding: var(--ek-sp-2) var(--ek-sp-3); }

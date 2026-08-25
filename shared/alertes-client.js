@@ -421,7 +421,27 @@
     var texte = el("div", "ek-alerte__texte");
     if (alerte.titre) {
       var titre = el("p", "ek-alerte__titre");
-      titre.textContent = alerte.titre; // TEXTE, jamais innerHTML
+      /* ⚠️ L'URGENCE EST DITE EN TOUTES LETTRES, PAS SEULEMENT EN COULEUR.
+         Les deux bandeaux ne se distinguaient que par leur fond : 1,10 : 1 de
+         contraste entre l'ambre et le rouge pâle — mesuré — et la MÊME icône
+         d'avertissement dans les deux cas. Simulé en deutéranopie, l'écart
+         tombe à ΔE 8,8 sur les fonds et 7,7 sur les textes : un titulaire
+         daltonien voyait deux bandeaux beiges identiques et ne pouvait pas
+         savoir lequel disait « hameçonnage en cours ». C'est WCAG 1.4.1, et
+         c'est aussi du simple bon sens dans une banque.
+         La page des notifications le faisait déjà bien (badge « Urgent ») ;
+         la bannière, elle, ne portait rien. Le mot est posé AVANT le titre :
+         un lecteur d'écran l'annonce donc en premier. */
+      if (alerte.urgent) {
+        var marque = el("span", "ek-alerte__niveau");
+        marque.textContent = "Urgent";
+        titre.appendChild(marque);
+        /* Une espace RÉELLE derrière l'étiquette. Sans elle, le texte du nœud
+           vaut « UrgentHameçonnage… » : la marge n'existe que pour l'œil, et
+           un lecteur d'écran peut prononcer les deux mots collés. */
+        titre.appendChild(document.createTextNode(" "));
+      }
+      titre.appendChild(document.createTextNode(alerte.titre)); // TEXTE, jamais innerHTML
       texte.appendChild(titre);
     }
     var corps = null;
@@ -579,13 +599,21 @@
     compteur += 1;
     var idTitre = "ek-alerte-titre-" + compteur;
     var idCorps = "ek-alerte-corps-" + compteur;
+    var idNote = "ek-alerte-note-" + compteur;
 
     var fond = el("div", "modal-backdrop ek-alerte-fenetre");
     var panneau = el("div", "modal");
     panneau.setAttribute("role", "alertdialog");
     panneau.setAttribute("aria-modal", "true");
     panneau.setAttribute("aria-labelledby", idTitre);
-    if (alerte.corps) panneau.setAttribute("aria-describedby", idCorps);
+    /* La description accessible porte le corps de l'annonce PUIS la phrase qui
+       rappelle que l'espace reste utilisable. Deux identifiants séparés par une
+       espace : c'est la forme qu'attend aria-describedby, et l'ordre est celui
+       dans lequel on veut que ce soit entendu. */
+    panneau.setAttribute(
+      "aria-describedby",
+      alerte.corps ? idCorps + " " + idNote : idNote
+    );
 
     /* --- En-tête : pictogramme, titre, croix --- */
     var tete = el("div", "ek-alerte-fenetre__tete");
@@ -620,6 +648,12 @@
     /* Ce que le client doit savoir de la suite : il referme sans rien perdre.
        Dit ici, la fermeture cesse d'être un pari. */
     var note = el("p", "ek-alerte-fenetre__note");
+    /* Cette phrase entre dans la DESCRIPTION accessible de la fenêtre (voir
+       aria-describedby plus haut). Sans son identifiant, elle n'était lue que
+       par exploration manuelle du panneau — or c'est exactement l'information
+       qui évite de croire à un blocage, pour quelqu'un qui ne voit pas que la
+       page est toujours là derrière. */
+    note.id = idNote;
     note.textContent =
       "Vous pouvez refermer cette fenêtre et continuer à utiliser votre espace : " +
       "vos comptes, vos virements et votre messagerie restent accessibles. " +
@@ -762,9 +796,17 @@
 
     if (bandes.length) {
       var zone = region();
-      var visibles = Math.min(bandes.length, MAX_BANNIERES);
+      /* ⚠️ LA RANGÉE DE RENVOI COMPTE DANS LE BUDGET. Le plafond ne portait que
+         sur les bannières : deux bandeaux PLUS la ligne « voir les N autres »
+         faisaient trois rangées, soit 266 px mesurés à 375 x 812 — un tiers de
+         l'écran à traverser avant le premier chiffre du solde, quand le budget
+         écrit plus haut en prévoit deux. Dès qu'un renvoi est nécessaire, il
+         prend donc la place de la seconde bannière : le total reste à deux
+         rangées, et rien n'est perdu puisque le renvoi mène à la liste. */
+      var deborde = bandes.length > MAX_BANNIERES;
+      var visibles = deborde ? MAX_BANNIERES - 1 : bandes.length;
       for (var j = 0; j < visibles; j++) poserBanniere(zone, bandes[j]);
-      if (bandes.length > visibles) zone.appendChild(renvoi(bandes.length - visibles));
+      if (deborde) zone.appendChild(renvoi(bandes.length - visibles));
     }
 
     for (var k = 0; k < enFenetre.length; k++) {

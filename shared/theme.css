@@ -2725,12 +2725,37 @@ body[data-coquille="hauteur-ferme"] .ek-alerte__corps { max-height: 1.5em; }
      `overscroll-behavior: contain` évite qu'un doigt qui fait défiler les
      annonces emporte la page entière avec lui. */
   .ek-alertes {
-    max-height: 38vh;
+    /* 22vh et non 38 : sur une coquille de 330 px à hauteur FERME (100dvh),
+       chaque pixel pris ici est pris à la page, pas ajouté au défilement.
+       38vh laissait 118 px à une messagerie qui en réclame 230 pour son
+       en-tête et sa zone de rédaction — et la carte portant `overflow:
+       hidden`, le surplus n'était pas défilé mais COUPÉ. */
+    max-height: 22vh;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 }
 .ek-alerte__corps:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* Marque « Urgent » posée en tête du titre d'une bannière urgente. Elle existe
+   parce que la couleur seule ne suffisait pas : 1,10 : 1 entre le fond ambre et
+   le fond rouge pâle, et la même icône dans les deux cas (WCAG 1.4.1).
+   Elle emprunte l'encre du bandeau — donc 6,85 : 1 sur son propre fond, mesuré
+   — et non une couleur à elle : un aplat de plus serait un contraste de plus à
+   garantir, pour rien. Majuscules et interlettrage la font lire comme une
+   étiquette et non comme le premier mot de la phrase. */
+.ek-alerte__niveau {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border: 1px solid currentColor;
+  border-radius: var(--ek-r-pill);
+  font-size: var(--ek-fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: baseline;
+}
 
 /* Bouton de fermeture : `.icon-btn` (§17) fait DÉJÀ 44 × 44 px — le plancher
    tactile — et hérite de la couleur du bandeau. Il ne porte jamais une croix
@@ -2751,6 +2776,27 @@ body[data-coquille="hauteur-ferme"] .ek-alerte__corps { max-height: 1.5em; }
    sous la ligne de flottaison sur un téléphone couché (812 × 330) — le défaut
    exact que §11 bis raconte, et qui serait ici un enfermement, pas une gêne. */
 .ek-alerte-fenetre .modal { max-width: 520px; }
+
+/* Anneau de focus de la CROIX de la fenêtre. La règle de la bannière
+   (`.ek-alerte .ek-alerte__fermer:focus-visible`) ne l'atteint pas : cette
+   croix-là vit dans la fenêtre, pas dans un bandeau. Elle héritait donc de
+   `.icon-btn:focus-visible`, en menthe — 2,87 : 1 sur le blanc du panneau,
+   sous le seuil de 3 : 1 de WCAG 1.4.11. Le vert foncé du thème y monte à
+   5,02 : 1, comme l'anneau du bouton du pied juste en dessous. */
+.ek-alerte-fenetre .icon-btn:focus-visible {
+  outline: 2px solid var(--ek-green);
+  outline-offset: 2px;
+}
+
+/* Le renvoi « Voir les N autres annonces » est le SEUL chemin vers les
+   annonces qui ne tiennent pas en bannière. Il était posé nu dans un
+   paragraphe : 19 px de haut, à viser au doigt, quand la croix voisine en fait
+   44. Le padding vertical lui donne un plancher tactile sans changer la mise
+   en page — `inline-block` pour que la hauteur s'applique vraiment. */
+.ek-alerte__titre a {
+  display: inline-block;
+  padding-block: 10px;
+}
 .ek-alerte-fenetre__tete {
   display: flex;
   align-items: flex-start;
