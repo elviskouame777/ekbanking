@@ -165,9 +165,28 @@ async function adminAlertRoutes(app: FastifyInstance) {
       take: 100,
       include: {
         targetUser: { select: { firstName: true, lastName: true, customerNumber: true } },
-        _count: { select: { dismissals: true } },
       },
     });
+
+    /* ⚠️ LE COMPTAGE DES FERMETURES PORTE SUR LES 100 LIGNES AFFICHÉES, PAS SUR
+       TOUTE LA TABLE. `_count: { select: { dismissals: true } }` faisait
+       produire à Prisma une sous-requête NON CORRÉLÉE — un GROUP BY sur
+       ClientAlertDismissal ENTIÈRE, calculé avant que le LIMIT 100 ne
+       s'applique. Or cette table ne fait que grandir : c'est son principe, une
+       ligne par fermeture réelle, conservée comme trace.
+       MESURÉ par EXPLAIN ANALYZE sur des tables temporaires calquées :
+       200 000 fermetures = 44 ms, 1 000 000 = 203 ms, 3 000 000 = 613 ms, pour
+       rendre cent lignes. Croissance strictement linéaire, et cette page est la
+       SEULE d'où l'on puisse arrêter une annonce urgente. Un groupBy borné aux
+       identifiants réellement affichés retombe sur un parcours d'index. */
+    const parAlerte = alertes.length
+      ? await prisma.clientAlertDismissal.groupBy({
+          by: ["alertId"],
+          where: { alertId: { in: alertes.map((a) => a.id) } },
+          _count: { _all: true },
+        })
+      : [];
+    const fermeturesDe = new Map(parAlerte.map((f) => [f.alertId, f._count._all]));
     return {
       alertes: alertes.map((a) => ({
         id: a.id,
@@ -183,7 +202,7 @@ async function adminAlertRoutes(app: FastifyInstance) {
         deactivatedAt: a.deactivatedAt,
         createdAt: a.createdAt,
         createdByName: a.createdByName,
-        fermetures: a._count.dismissals,
+        fermetures: fermeturesDe.get(a.id) ?? 0,
       })),
     };
   });
@@ -269,6 +288,26 @@ async function adminAlertRoutes(app: FastifyInstance) {
     }
     if (endsAt && endsAt.getTime() <= Date.now()) {
       return reply.code(400).send({ error: "La date de fin doit être postérieure à maintenant." });
+    }
+    /* ⚠️ BORNE HAUTE — ET LE DÉFAUT QU'ELLE FERME DÉPENDAIT DU FUSEAU HORAIRE.
+       Pour dire « pas de fin », on tape volontiers 31/12/9999. La page convertit
+       correctement l'heure LOCALE en instant réel ; mais dans tout fuseau à
+       décalage négatif cette conversion franchit l'an 10000 et produit une date
+       ISO à année étendue (« +010000-01-01T04:59:00.000Z »), que Postgres ne
+       sait pas ranger. `z.coerce.date()` l'acceptait, le test ci-dessus la
+       laissait passer, et c'est l'écriture qui explosait : 500 « Internal Server
+       Error » sans un mot sur le champ en cause, annonce non diffusée.
+       MESURÉ : le même geste réussit à Abidjan (UTC+0) et échoue à Montréal.
+       Un refus lisible vaut mieux qu'une panne qui dépend d'où l'on se trouve.
+       Le plafond est volontairement large : ce n'est pas une règle de gestion,
+       c'est la limite de ce que la base sait stocker. */
+    const AN_9999 = Date.UTC(9999, 11, 31, 23, 59, 59);
+    if (endsAt && endsAt.getTime() > AN_9999) {
+      return reply.code(400).send({
+        error:
+          "Cette date de fin est trop lointaine. Pour une annonce sans échéance, " +
+          "laissez le champ vide : elle restera affichée jusqu'à ce que vous la retiriez.",
+      });
     }
 
     const admin = await prisma.adminUser.findUnique({

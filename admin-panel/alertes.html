@@ -77,7 +77,11 @@
           </div>
           <div>
             <label for="fin">Fin d'affichage (facultatif)</label>
-            <input type="datetime-local" id="fin" />
+            <!-- `max` : le segment « année » d'un datetime-local accepte jusqu'à
+                 six chiffres. Sans borne, « 20267 » au lieu de « 2026 » est jugé
+                 VALIDE par le navigateur et produit une date que Date ne sait pas
+                 analyser. Voir le garde-fou du gestionnaire d'envoi plus bas. -->
+            <input type="datetime-local" id="fin" max="9999-12-31T23:59" />
             <p class="hint">Une annonce de maintenance encore visible trois mois plus tard décrédibilise les suivantes.</p>
           </div>
         </div>
@@ -300,7 +304,23 @@
          convertit en instant réel, sinon une fin d'affichage saisie à 18 h
          serait comprise comme 18 h UTC — et l'annonce disparaîtrait une ou
          deux heures trop tôt, ou trop tard, selon la saison. */
-      if (finEl.value) corps.endsAt = new Date(finEl.value).toISOString();
+      /* ⚠️ UNE FAUTE DE FRAPPE DANS L'ANNÉE TUAIT LE BOUTON EN SILENCE.
+         Un chiffre de trop (« 20267 ») donne une valeur que le navigateur juge
+         valide et que Date ne sait pas analyser : `toISOString()` levait une
+         RangeError SYNCHRONE, donc avant withBusy et hors de portée du .catch
+         qui suit. Le clic ne produisait alors RIEN — pas d'appel, pas de
+         bandeau, pas même un bouton occupé. Le conseiller recliquait.
+         MESURÉ : « 20267-03-01T18:00 » → checkValidity() vrai, toISOString()
+         lève. On teste donc la date AVANT de la convertir, et on le dit. */
+      if (finEl.value) {
+        var fin = new Date(finEl.value);
+        if (isNaN(fin.getTime())) {
+          flash("Cette date de fin n'est pas valide — vérifiez l'année.", "error");
+          try { finEl.focus(); } catch (e) { /* ignoré */ }
+          return;
+        }
+        corps.endsAt = fin.toISOString();
+      }
 
       withBusy(diffuser, "Diffusion…", function () {
         return api("/api/admin/alerts", { method: "POST", body: corps });

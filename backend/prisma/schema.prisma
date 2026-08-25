@@ -710,7 +710,11 @@ model ClientAlert {
   deactivatedAt   DateTime?
   /// Administrateur ayant désactivé. Colonne SIMPLE, sans relation Prisma —
   /// même choix que User.closedByAdminId : la trace faisant foi est AuditLog
-  /// (action ALERT_DEACTIVATE, actorId), cette colonne n'est qu'un raccourci.
+  /// (action DEACTIVATE_CLIENT_ALERT, actorId), cette colonne n'est qu'un raccourci.
+  /// ⚠️ Le fichier de migration porte encore les anciens noms inventés
+  /// (ALERT_CREATE / ALERT_DEACTIVATE) : NE LE CORRIGEZ PAS. Prisma vérifie la
+  /// somme de contrôle des migrations déjà appliquées, et l'éditer ferait
+  /// échouer `migrate deploy` en production. Les noms qui font foi sont ici.
   deactivatedById String?
 
   createdAt     DateTime @default(now())
@@ -768,9 +772,21 @@ model ClientAlertDismissal {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  /// Instant de la DERNIÈRE fermeture. Réécrit à chaque fermeture (upsert) :
-  /// c'est ce qui fait qu'une alerte urgente refermée après son retour repart
-  /// pour une visite complète, au lieu de revenir en boucle.
+  /// Instant de la PREMIÈRE fermeture, et il n'est JAMAIS réécrit : l'upsert de
+  /// routes/alerts.ts porte `update: {}`, la branche de mise à jour est vide.
+  ///
+  /// ⚠️ CE COMMENTAIRE AFFIRMAIT LE CONTRAIRE, ET FAISAIT REPOSER SUR CETTE
+  /// RÉÉCRITURE LE FAIT QU'UNE URGENTE NE REVIENNE PAS EN BOUCLE. C'est faux
+  /// deux fois. Rien ne réécrit ce champ (mesuré : deux fermetures espacées de
+  /// 2,5 s laissent le même horodatage), et AUCUN code ne le LIT — ni route ni
+  /// écran. Ce qui empêche la boucle est un filet de NAVIGATEUR
+  /// (sessionStorage, shared/alertes-client.js), qui meurt avec l'onglet.
+  /// Quiconque remanierait la fermeture en se fiant à l'ancienne version aurait
+  /// retiré la mauvaise pièce.
+  ///
+  /// Le champ reste : il date la fermeture pour qui relira la table plus tard.
+  /// Le seul usage réel de cette table est l'EXISTENCE de la ligne (filtre
+  /// `dismissals: { none: { userId } }`) et son décompte sur la fiche admin.
   dismissedAt DateTime @default(now())
 
   /// UNE SEULE LIGNE PAR (ALERTE, TITULAIRE). C'est cette contrainte qui rend
