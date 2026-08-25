@@ -82,7 +82,13 @@ async function clientAlertRoutes(app: FastifyInstance) {
         ],
       },
       orderBy: [{ createdAt: "desc" }],
-      take: 20,
+      /* Deux plafonds, parce que les deux appels ne servent pas à la même chose.
+         L'affichage en tête de page n'a que faire de la 21ᵉ annonce : il n'en
+         montre que deux et renvoie au reste. La page « Annonces de votre
+         banque », elle, EST le reste — la plafonner au même rang y rendait des
+         annonces ACTIVES inatteignables par le moindre écran, alors que le
+         texte de la page promet de tout rendre, y compris le déjà fermé. */
+      take: toutes ? 200 : 20,
       select: { id: true, title: true, body: true, level: true, createdAt: true },
     });
 
@@ -127,7 +133,21 @@ async function adminAlertRoutes(app: FastifyInstance) {
 
   app.get(ADMIN, async () => {
     const alertes = await prisma.clientAlert.findMany({
-      orderBy: [{ deactivatedAt: "asc" }, { createdAt: "desc" }],
+      /* ⚠️ `nulls: "first"` N'EST PAS UN DÉTAIL — SANS LUI LA PAGE DEVIENT
+         INUTILISABLE À L'USAGE. `deactivatedAt = NULL` désigne l'alerte ACTIVE,
+         et Postgres range les NULL en DERNIER sur un tri ASC. Le tri « les
+         actives d'abord » faisait donc exactement l'inverse : les retirées
+         remontaient, et comme rien n'est jamais supprimé ici, la centième
+         retirée finissait par consommer toute la fenêtre. MESURÉ sur la base
+         locale : 134 alertes actives, 4 904 retirées, et ZÉRO active dans les
+         100 lignes renvoyées. Le conseiller ne voyait plus que des annonces
+         mortes, et le bouton « Retirer » n'existant que sur ces lignes, il
+         n'avait plus AUCUN moyen d'arrêter l'annonce urgente qu'il venait de
+         diffuser à toute la clientèle. */
+      orderBy: [
+        { deactivatedAt: { sort: "asc", nulls: "first" } },
+        { createdAt: "desc" },
+      ],
       take: 100,
       include: {
         targetUser: { select: { firstName: true, lastName: true, customerNumber: true } },
@@ -154,6 +174,30 @@ async function adminAlertRoutes(app: FastifyInstance) {
     };
   });
 
+  /**
+   * LE CARNET DES DESTINATAIRES — trois champs, et rien d'autre.
+   *
+   * Cet écran sert à écrire un titre et un message. Il remplissait pourtant sa
+   * liste déroulante avec /api/admin/users, qui rend le dossier COMPLET de
+   * toute la clientèle : numéro de pièce d'identité, date et lieu de naissance,
+   * adresse, IBAN, soldes — 145 Ko pour 109 clients, MESURÉ, alors que trois
+   * champs suffisent. L'appel était correctement autorisé ; il était
+   * surdimensionné. Toute capture du trafic de cette page, ou tout script
+   * injecté dans le back-office, y trouvait le fichier clientèle entier.
+   *
+   * Seuls les comptes ACTIVE sont proposés, et c'est le pendant du refus posé
+   * plus bas : l'espace client est fermé aux autres, une annonce déposée là
+   * n'atteindrait personne. Autant ne pas les offrir au choix.
+   */
+  app.get(ADMIN + "/destinataires", async () => {
+    const clients = await prisma.user.findMany({
+      where: { status: "ACTIVE" },
+      select: { id: true, firstName: true, lastName: true, customerNumber: true },
+      orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    });
+    return { clients };
+  });
+
   app.post(ADMIN, async (request, reply) => {
     const parsed = creationSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -173,8 +217,28 @@ async function adminAlertRoutes(app: FastifyInstance) {
     }
 
     if (targetUserId) {
-      const cible = await prisma.user.findUnique({ where: { id: targetUserId }, select: { id: true } });
+      const cible = await prisma.user.findUnique({
+        where: { id: targetUserId },
+        select: { id: true, status: true, firstName: true, lastName: true },
+      });
       if (!cible) return reply.code(404).send({ error: "Client introuvable" });
+      /* ON REFUSE D'ÉCRIRE À QUELQU'UN QUI NE POURRA PAS LIRE.
+         requireClient rejette tout titulaire dont le statut n'est pas ACTIVE
+         (lib/auth.ts) : une annonce adressée à un compte en attente, rejeté,
+         suspendu ou clos était acceptée avec un franc « Alerte diffusée. »,
+         déposait sa notification, écrivait sa ligne d'audit — et n'atteignait
+         jamais personne. Le pire cas est le plus probable : « votre dossier est
+         bloqué, appelez-nous » envoyé précisément à un compte suspendu.
+         Mieux vaut un refus lisible tout de suite qu'un accusé de diffusion
+         mensonger. Le conseiller garde la messagerie et le téléphone. */
+      if (cible.status !== "ACTIVE") {
+        return reply.code(400).send({
+          error:
+            `${cible.firstName} ${cible.lastName} ne peut pas recevoir d'alerte : ` +
+            `son compte est « ${cible.status} », et l'espace client lui est fermé. ` +
+            `Une annonce affichée dans un espace inaccessible n'atteint personne.`,
+        });
+      }
     }
     if (endsAt && endsAt.getTime() <= Date.now()) {
       return reply.code(400).send({ error: "La date de fin doit être postérieure à maintenant." });

@@ -130,7 +130,45 @@
      donc jamais se substituer durablement à l'enregistrement serveur ni
      masquer une alerte qu'on n'a pas réellement fermée.
      ------------------------------------------------------------------ */
-  var CLE_FILET = "ek_alertes_fermees";
+  var PREFIXE_FILET = "ek_alertes_fermees";
+
+  /* ⚠️ LE FILET EST NOMINATIF, ET CE N'EST PAS UN RAFFINEMENT.
+     Sur une clé unique et partagée, voici ce qui se produisait — MESURÉ :
+     poste d'agence ou ordinateur familial, UN SEUL onglet. Le client A ferme la
+     fenêtre « Ne communiquez jamais votre code par téléphone », puis se
+     déconnecte. Le client B se connecte dans le même onglet. Le serveur renvoie
+     bien l'annonce à B, qui ne l'a jamais fermée — mais le filet, qui survit à
+     la déconnexion (clearSession ne vide que le localStorage, et logout navigue
+     dans le même onglet), la jetait avant l'affichage. B ne voyait NI fenêtre
+     NI bannière, et rien ne signalait l'escamotage.
+     La clé porte donc l'identifiant du titulaire. Il est lu dans le jeton, qui
+     appartient au client et ne contient aucun secret : en cas d'échec de
+     lecture on se rabat sur une empreinte du jeton lui-même, ce qui reste
+     propre à une session — jamais sur une clé commune. */
+  function identiteSession() {
+    var brut = jeton();
+    if (!brut) return "anonyme";
+    try {
+      var charge = brut.split(".")[1];
+      if (charge) {
+        var b64 = charge.replace(/-/g, "+").replace(/_/g, "/");
+        while (b64.length % 4) b64 += "=";
+        var sub = JSON.parse(window.atob(b64)).sub;
+        if (sub) return String(sub);
+      }
+    } catch (err) {
+      /* jeton illisible : on retombe sur l'empreinte ci-dessous */
+    }
+    /* Repli : un pliage court du jeton. Ce n'est pas un condensat cryptographique
+       et n'a pas à l'être — il ne protège rien, il SÉPARE deux sessions. */
+    var h = 0;
+    for (var i = 0; i < brut.length; i++) h = ((h << 5) - h + brut.charCodeAt(i)) | 0;
+    return "j" + (h >>> 0).toString(36);
+  }
+
+  function cleFilet() {
+    return PREFIXE_FILET + ":" + identiteSession();
+  }
 
   /* ------------------------------------------------------------------
      Session. Lue directement plutôt qu'empruntée à app.js : ce module doit
@@ -150,7 +188,7 @@
 
   function fermeesLocalement() {
     try {
-      var brut = window.sessionStorage.getItem(CLE_FILET);
+      var brut = window.sessionStorage.getItem(cleFilet());
       var liste = brut ? JSON.parse(brut) : [];
       return Object.prototype.toString.call(liste) === "[object Array]" ? liste : [];
     } catch (err) {
@@ -164,7 +202,7 @@
       if (liste.indexOf(id) === -1) liste.push(id);
       /* Borné : un onglet ouvert toute la journée ne fait pas grossir le
          stockage indéfiniment. */
-      window.sessionStorage.setItem(CLE_FILET, JSON.stringify(liste.slice(-50)));
+      window.sessionStorage.setItem(cleFilet(), JSON.stringify(liste.slice(-50)));
     } catch (err) {
       /* Stockage refusé (navigation privée stricte) : le filet n'existe pas,
          la fermeture serveur reste seule — c'est déjà le cas nominal. */

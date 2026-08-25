@@ -183,8 +183,11 @@
     /* Le carnet des destinataires. Une alerte nominative vise un titulaire
        précis : on ne saisit pas son identifiant à la main, on le choisit. */
     function chargerClients() {
-      return api("/api/admin/users").then(function (r) {
-        var liste = Array.isArray(r) ? r : (r && r.items) || [];
+      /* Carnet ALLÉGÉ : trois champs, comptes actifs seulement. Voir le
+         commentaire de la route — /api/admin/users rendait ici le dossier
+         complet de toute la clientèle pour peupler une liste de noms. */
+      return api("/api/admin/alerts/destinataires").then(function (r) {
+        var liste = (r && r.clients) || [];
         liste.forEach(function (u) {
           if (!u || !u.id) return;
           var o = document.createElement("option");

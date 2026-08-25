@@ -664,7 +664,10 @@ model ClientAlert {
   ///             suivante tant qu'elle est active. C'est ÇA, « persistante ».
   ///
   /// ⚠️ IL N'Y A DÉLIBÉRÉMENT AUCUNE COLONNE « persistant » NI « bloquant ».
-  /// La persistance est DÉDUITE du niveau (routes/alerts.ts, presentationDe()),
+  /// La persistance est DÉDUITE du niveau, dans le filtre SQL de
+  /// GET /api/client/alerts (routes/alerts.ts) : une URGENTE est renvoyée même
+  /// si une ligne de fermeture existe, une NORMALE non. C'est TOUT le
+  /// mécanisme — il n'y a pas de fonction dédiée à chercher ailleurs.
   /// elle n'est pas un champ que l'administration coche. Deux raisons, et la
   /// seconde est la vraie :
   ///   1. la demande dit « persistante ou refermable SELON CE NIVEAU » : la
@@ -746,9 +749,14 @@ model ClientAlert {
 ///
 /// CE QUE LA LIGNE VEUT DIRE DÉPEND DU NIVEAU DE L'ALERTE, PAS DE LA LIGNE :
 ///   alerte NORMALE : elle existe ⇒ ne plus jamais afficher cette bannière ;
-///   alerte URGENTE : elle vaut pour la VISITE en cours (voir la constante
-///                    RAPPEL_URGENT_MS dans routes/alerts.ts) ; passé ce délai,
-///                    l'alerte revient — mais elle se referme toujours.
+///   alerte URGENTE : elle NE MASQUE RIEN côté serveur — l'alerte est renvoyée
+///                    à chaque appel tant qu'elle est active. La ligne ne sert
+///                    alors qu'à dire au conseiller combien de titulaires l'ont
+///                    vue. Ce qui évite de rouvrir la fenêtre à chaque page
+///                    d'une MÊME visite est un filet de navigateur
+///                    (sessionStorage, shared/alertes-client.js), qui meurt
+///                    avec l'onglet. AUCUN DÉLAI n'intervient : ne cherchez pas
+///                    de constante de temporisation, il n'y en a jamais eu.
 /// Un seul enregistrement pour les deux, relu différemment : le client ne
 /// « ferme » pas deux choses différentes selon l'urgence, il ferme.
 model ClientAlertDismissal {
