@@ -498,7 +498,12 @@
     var texte = el("div", "ek-alerte__texte");
     var p = el("p", "ek-alerte__titre");
     var lien = document.createElement("a");
-    lien.href = "notifications.html";
+    /* L'ANCRE N'EST PAS DÉCORATIVE. Sans elle, ce lien déposait le client tout
+       en haut de la page des notifications, où la section des annonces est
+       plusieurs écrans plus bas, sans repère : il fallait deviner qu'il y avait
+       quelque chose à chercher. C'est le SEUL chemin vers les annonces qui ne
+       tiennent pas en bannière — il doit mener À elles, pas à leur page. */
+    lien.href = "notifications.html#annonces-bloc";
     lien.textContent =
       nombre > 1
         ? "Voir les " + nombre + " autres annonces de votre banque"

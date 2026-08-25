@@ -136,7 +136,10 @@ export function normaliserTexteSaisi(brut: string): string {
  *
  * Même filtre, plus l'écrasement des sauts de ligne : un titre est affiché dans
  * une bannière dont la hauteur commande la place qui reste au reste de la page
- * (voir l'encadré « ce que coûte un pixel de bannière » dans routes/alerts.ts).
+ * Le chiffrage, lui, vit là où la bannière est construite et dessinée :
+ * shared/alertes-client.js (plafond de rangées) et shared/theme.css (plafond de
+ * hauteur sur écran bas). Il n'y a PAS d'encadré à ce sujet dans routes/alerts.ts
+ * — cette référence renvoyait à un texte qui n'a jamais existé.
  * Un titre de douze lignes n'est pas un titre, c'est une hauteur imposée à
  * l'écran du client.
  */

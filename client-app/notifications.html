@@ -428,8 +428,29 @@
       bloc.hidden = false;
     }
 
-    load();
-    chargerAnnonces();
+    /* ARRIVÉ PAR LA BANNIÈRE, ON REMONTE LA SECTION — ON NE DESCEND PAS VERS ELLE.
+       La bannière renvoie vers « notifications.html#annonces-bloc ». Trois
+       raisons de ne pas s'en remettre à un défilement :
+         1. la section est `hidden` tant que les annonces ne sont pas arrivées,
+            donc le navigateur traite l'ancre bien avant qu'il y ait une cible ;
+         2. la refaire nous-mêmes après coup ne suffit pas — MESURÉ : le saut
+            visait juste, puis la liste des notifications finissait de se rendre
+            par-dessous et repoussait la section à 29 350 px ;
+         3. même corrigé, cela reste un défilement de trente mille pixels, où le
+            client perd de vue d'où il vient.
+       Déplacer le bloc coûte une ligne et ne dépend de rien : ce qu'il a demandé
+       est en haut de la page, à l'endroit où il regarde. La liste des
+       notifications reste juste en dessous, dans son ordre habituel. */
+    function remonterLesAnnonces() {
+      if (window.location.hash !== "#annonces-bloc") return;
+      var bloc = document.getElementById("annonces-bloc");
+      var conteneur = bloc && bloc.parentNode;
+      var tete = conteneur && conteneur.querySelector(".page-head");
+      if (!bloc || bloc.hidden || !tete) return;
+      conteneur.insertBefore(bloc, tete.nextSibling);
+    }
+
+    Promise.all([load(), chargerAnnonces()]).then(remonterLesAnnonces);
   </script>
   <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
        DERNIER et en defer : les scripts de la page ont deja pose leurs
