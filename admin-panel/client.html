@@ -1832,7 +1832,7 @@
     }
 
     /* ======================================================================
-       BLOC DEVISE DU COMPTE — aucune conversion, jamais
+       BLOC DEVISE DU COMPTE — conversion au taux admin (fxRates)
        ====================================================================== */
 
     function currencyBlock(account) {
@@ -1856,7 +1856,7 @@
         el("legend", { text: "Devise de ce compte" }),
         el("p", {
           class: "zone-note soft",
-          text: "Aucun montant ne sera converti — seule l'unité affichée change. Le solde et toutes les écritures gardent exactement les mêmes valeurs."
+          text: "Le solde et toutes les écritures seront convertis au taux de change saisi dans « Réglages du site ». Si aucun taux n'existe pour la devise concernée, le changement est refusé."
         }),
         el("div", { class: "row", style: "align-items:flex-end;" }, [
           el("div", {}, [el("label", {}, [txt("Devise"), select])]),
@@ -1871,17 +1871,17 @@
           return;
         }
         confirmDialog("Changer la devise du compte " + account.accountNumber + " ?", [
-          { text: "Le solde de " + money(account.balance, account.currency) + " deviendra " + money(account.balance, next) + " : le NOMBRE est identique, seule l'unité change. Aucun taux de change n'est appliqué.", strong: true },
-          "Cette étiquette s'applique aussi à tout l'historique du compte. Le client verra immédiatement ses montants libellés en " + next + "."
-        ], { confirmLabel: "Changer en " + next }).then(function (yes) {
+          { text: "Le solde de " + money(account.balance, account.currency) + " sera CONVERTI en " + next + " au taux de change saisi dans les réglages de la banque.", strong: true },
+          "La conversion s'applique aussi à tout l'historique du compte. Le client verra immédiatement ses montants recalculés en " + next + ". Si aucun taux n'est enregistré pour " + next + " (ou pour " + account.currency + "), l'opération sera refusée."
+        ], { confirmLabel: "Convertir en " + next }).then(function (yes) {
           if (!yes) return;
           clearFlash();
-          withBusy(applyBtn, "Changement…", function () {
+          withBusy(applyBtn, "Conversion…", function () {
             return api("/api/admin/accounts/" + account.id + "/currency", {
               method: "PUT", body: { currency: next }
             });
           }).then(function (res) {
-            flash(res.message || ("Devise changée en " + next + ". Aucun montant converti."), "success");
+            flash(res.message || ("Devise convertie en " + next + "."), "success");
             load();
           }).catch(function (e) { flash(errText(e), "error"); });
         });

@@ -11,7 +11,13 @@ import {
   formatCustomerNumber,
   normalizeCustomerNumber,
 } from "../lib/identifiers.js";
-import { applyManualAdjustment, updateLedgerEntry, deleteLedgerEntry } from "../lib/ledger.js";
+import {
+  applyManualAdjustment,
+  updateLedgerEntry,
+  deleteLedgerEntry,
+  recomputeAccountChain,
+} from "../lib/ledger.js";
+import { lireTaux } from "../lib/fx.js";
 import { logAdminAction } from "../lib/audit.js";
 import { encryptSecret, decryptSecret, groupPan } from "../lib/crypto.js";
 import {
@@ -1235,32 +1241,89 @@ export async function adminRoutes(app: FastifyInstance) {
     }
 
     const nouvelleDevise = parsed.data.currency;
-    if (nouvelleDevise === account.currency) {
+    const ancienneDevise = account.currency;
+    if (nouvelleDevise === ancienneDevise) {
       return reply.send({
         message: "Ce compte est déjà libellé dans cette devise. Aucun montant n'a été converti.",
-        currency: account.currency,
+        ancienneDevise,
+        currency: ancienneDevise,
         balance: account.balance,
         conversionAppliquee: false,
       });
     }
 
-    // Changement d'étiquette UNIQUEMENT : les montants du registre et le solde
-    // restent identiques au centime près. Aucune conversion, jamais.
-    const updated = await prisma.account.update({
-      where: { id },
-      data: { currency: nouvelleDevise },
+    // CONVERSION DES MONTANTS. Le solde ET chaque écriture du grand livre sont
+    // recalculés au taux de change saisi par l'administration (SiteSetting.fxRates),
+    // via la devise de référence de la banque (defaultCurrency).
+    //
+    // Convention de la table : { "XOF": "650" } se lit « 1 defaultCurrency = 650 XOF ».
+    // Pour passer d'une devise A à une devise B, on repasse par la référence R :
+    //   montant_R = montant_A / taux[A]   (taux[R] = 1 par construction)
+    //   montant_B = montant_R * taux[B]
+    // soit un seul facteur multiplicatif :
+    //   facteur = taux[B] / taux[A]
+    const reglages = await getSiteSetting();
+    const reference = reglages.defaultCurrency.toUpperCase();
+    const taux = lireTaux(reglages.fxRates);
+    const tauxA = ancienneDevise.toUpperCase() === reference ? 1 : taux[ancienneDevise.toUpperCase()];
+    const tauxB = nouvelleDevise.toUpperCase() === reference ? 1 : taux[nouvelleDevise.toUpperCase()];
+
+    // Sans taux pour l'une des deux devises, la conversion serait arbitraire :
+    // on refuse plutôt que d'inventer un chiffre. L'admin doit d'abord renseigner
+    // le taux dans les Réglages du site.
+    if (!tauxA || !tauxB) {
+      const manquantes = [
+        !tauxA ? ancienneDevise.toUpperCase() : null,
+        !tauxB ? nouvelleDevise.toUpperCase() : null,
+      ].filter(Boolean);
+      return reply.code(409).send({
+        error:
+          `Conversion impossible : aucun taux de change enregistré pour ${manquantes.join(" et ")}. ` +
+          `Renseignez le taux dans « Réglages du site » (devise de référence : ${reference}) avant de changer la devise de ce compte.`,
+      });
+    }
+
+    const facteur = new Prisma.Decimal(tauxB).div(tauxA);
+
+    // Transaction : convertir chaque écriture au facteur, puis rejouer la chaîne
+    // pour que les soldes successifs (balanceAfter) et le solde du compte restent
+    // cohérents au centime près avec les montants convertis.
+    const { balance, nbEcritures } = await prisma.$transaction(async (tx) => {
+      const entries = await tx.ledgerEntry.findMany({
+        where: { accountId: id },
+        select: { id: true, amount: true },
+      });
+      for (const e of entries) {
+        const converti = e.amount.mul(facteur).toDecimalPlaces(2);
+        if (!converti.equals(e.amount)) {
+          await tx.ledgerEntry.update({ where: { id: e.id }, data: { amount: converti } });
+        }
+      }
+      // allowNegative : une simple mise à l'échelle préserve le signe du solde ;
+      // on n'introduit aucun découvert, donc on ne bloque pas un compte déjà négatif.
+      const nouveauSolde = await recomputeAccountChain(tx, id, { allowNegative: true });
+      await tx.account.update({ where: { id }, data: { currency: nouvelleDevise } });
+      return { balance: nouveauSolde, nbEcritures: entries.length };
     });
+
     await logAdminAction(request.auth!.sub, "SET_ACCOUNT_CURRENCY", "Account", id, {
-      ancienneDevise: account.currency,
+      ancienneDevise,
       nouvelleDevise,
-      soldeInchange: account.balance.toString(),
+      ancienSolde: account.balance.toString(),
+      nouveauSolde: balance.toString(),
+      taux: facteur.toString(),
+      ecrituresConverties: nbEcritures,
     });
     return reply.send({
-      message: `Devise du compte changée de ${account.currency} en ${nouvelleDevise}. AUCUN montant n'a été converti : le solde et l'historique gardent exactement les mêmes valeurs, seule l'étiquette de devise change.`,
-      ancienneDevise: account.currency,
-      currency: updated.currency,
-      balance: updated.balance,
-      conversionAppliquee: false,
+      message:
+        `Devise du compte changée de ${ancienneDevise} en ${nouvelleDevise}. ` +
+        `Le solde et l'historique (${nbEcritures} écriture${nbEcritures > 1 ? "s" : ""}) ont été convertis ` +
+        `au taux 1 ${ancienneDevise} = ${facteur.toFixed(6)} ${nouvelleDevise}.`,
+      ancienneDevise,
+      currency: nouvelleDevise,
+      balance,
+      taux: facteur.toString(),
+      conversionAppliquee: true,
     });
   });
 
