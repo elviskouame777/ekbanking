@@ -18,16 +18,28 @@ ekbanking/
 Les 3 frontends sont du HTML/CSS/JS statique (pas de build) servis directement
 par le backend Fastify — un seul serveur à lancer en dev.
 
+## Prérequis
+
+- **Node.js ≥ 20** et **npm**
+- **PostgreSQL 16+** (binaires `initdb` / `pg_ctl` / `createdb`) — les scripts gèrent un cluster local dédié sur le port `5434`, indépendant de tout service système.
+  - **Windows** : [PostgreSQL officiel](https://www.postgresql.org/download/windows/) (les scripts `.ps1` pointent vers `C:\Program Files\PostgreSQL\16\bin`).
+  - **macOS** : [Postgres.app](https://postgresapp.com) ou `brew install postgresql@16` — les scripts `.sh` détectent automatiquement les binaires.
+  - **Linux** : paquet `postgresql` de la distribution.
+
 ## Démarrage (première fois)
+
+**macOS / Linux :**
 
 ```bash
 cd backend
 npm install
-./init-db.ps1          # crée le cluster Postgres local dédié (port 5434)
+./init-db.sh           # crée le cluster Postgres local dédié (port 5434)
 npm run prisma:migrate
 npm run seed            # crée l'admin par défaut (voir .env)
 npm run dev
 ```
+
+**Windows (PowerShell)** — mêmes étapes avec `./init-db.ps1` à la place de `./init-db.sh`.
 
 Puis ouvrir :
 - Site vitrine : http://localhost:4100/
@@ -36,11 +48,15 @@ Puis ouvrir :
 
 ## Démarrages suivants
 
+**macOS / Linux :**
+
 ```bash
 cd backend
-./start-db.ps1
+./start-db.sh          # démarre la base (./stop-db.sh pour l'arrêter)
 npm run dev
 ```
+
+**Windows (PowerShell)** — `./start-db.ps1` à la place de `./start-db.sh`.
 
 ## Flux principal
 
