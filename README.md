@@ -66,6 +66,46 @@ npm run dev
 4. L'admin approuve (exécute le virement / active la carte), rejette, ou bloque (virements) — tout est tracé dans le registre (`LedgerEntry`) et le journal d'audit (`AuditLog`).
 5. L'admin peut aussi créditer/débiter un compte manuellement depuis la fiche client (dépôt/retrait simulé, raison obligatoire).
 
+## Déploiement sur un VPS Debian/Ubuntu (une commande)
+
+Sur un VPS fraîchement démarré (Debian 11+ / Ubuntu 22.04+, root requis) :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/elviskouame777/ekbanking/main/install.sh | sudo bash
+```
+
+Le script [`install.sh`](install.sh) :
+
+1. installe Node 20, PostgreSQL et les paquets manquants (`apt-get`),
+2. crée l'utilisateur système `ekbanking`, la base, le rôle PostgreSQL,
+3. clone le dépôt dans `/opt/ekbanking` (ou le met à jour s'il est déjà là),
+4. génère `/opt/ekbanking/backend/.env` avec des secrets aléatoires (JWT, clés
+   de chiffrement cartes et documents, mot de passe DB, mot de passe admin),
+5. installe les dépendances, applique les migrations, compile, exécute le seed,
+6. déploie une unité systemd `ekbanking.service` et la démarre,
+7. affiche l'URL, l'e-mail et le mot de passe admin à utiliser pour la
+   première connexion.
+
+Il est **idempotent** : relancer la commande met à jour le code, rejoue les
+migrations et redémarre le service, sans toucher aux secrets ni au mot de passe
+admin.
+
+Par défaut il écoute sur **127.0.0.1:4100** — mettez un reverse proxy
+(nginx, Caddy, Cloudflare Tunnel) devant pour servir en HTTPS. Pour écouter sur
+toutes les interfaces à la place, relancer avec `EKB_HOST=0.0.0.0`.
+
+Les variables suivantes surchargent les défauts (toutes optionnelles) :
+
+| Variable          | Défaut                                          |
+| ----------------- | ----------------------------------------------- |
+| `EKB_REPO_URL`    | `https://github.com/elviskouame777/ekbanking.git` |
+| `EKB_BRANCH`      | `main`                                          |
+| `EKB_INSTALL_DIR` | `/opt/ekbanking`                                |
+| `EKB_PORT`        | `4100`                                          |
+| `EKB_HOST`        | `127.0.0.1`                                     |
+| `EKB_ADMIN_EMAIL` | `admin@ekbanking.local`                         |
+| `EKB_PUBLIC_URL`  | *(vide)* — URL publique pour les liens dans les e-mails |
+
 ## Déploiement (Render)
 
 Le dépôt contient un Blueprint Render prêt à l'emploi : **[`render.yaml`](render.yaml)**
