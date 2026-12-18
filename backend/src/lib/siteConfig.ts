@@ -38,6 +38,105 @@ export function bornerHauteurLogo(valeur: unknown): number {
   return Math.min(LOGO_HAUTEUR_MAX, Math.max(LOGO_HAUTEUR_MIN, Math.round(n)));
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   THÈME VISUEL — les listes fermées et leurs valeurs par défaut.
+
+   Trois consommateurs les lisent : la configuration publique ci-dessous
+   (ceinture : une valeur écrite à la main en base ne doit pas pouvoir casser
+   les trois frontends), le schéma de validation de routes/adminSite.ts (refus
+   d'une valeur hors liste à la saisie) et l'écran d'administration (menu
+   déroulant). Les défauts reprennent EXACTEMENT les valeurs écrites en dur
+   jusqu'ici dans shared/theme.css (section 1. Tokens) : tant qu'un
+   administrateur n'a rien changé, le rendu reste rigoureusement identique.
+
+   POURQUOI UNE LISTE FERMÉE POUR LA POLICE. Un champ libre laisserait passer
+   une typo (« Montseratt ») ou une famille qui n'existe pas sur Google Fonts :
+   les trois frontends retomberaient alors sur la police système, visible à
+   l'œil nu. On reste sur un choix parmi huit familles éprouvées, chargées
+   depuis fonts.googleapis.com dans les poids 300 → 700 — latin + latin-ext,
+   ce qui couvre le français, l'espagnol et le portugais.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+export const THEME_PRIMARY_DEFAUT = "#213A38";
+export const THEME_ACCENT_DEFAUT = "#5CA785";
+export const THEME_SURFACE_DEFAUT = "#F0EDDE";
+
+/** Google Fonts autorisées. Ajouter une famille ici suffit : le schéma Zod
+ *  d'adminSite.ts et le sélecteur de l'onglet « Apparence » la lisent. */
+export const POLICES_AUTORISEES = [
+  "Montserrat",
+  "Inter",
+  "Poppins",
+  "Lato",
+  "Roboto",
+  "Open Sans",
+  "Nunito",
+  "Work Sans",
+] as const;
+export const THEME_FONT_DEFAUT: (typeof POLICES_AUTORISEES)[number] = "Montserrat";
+
+/**
+ * Modes d'affichage du fond de l'écran de connexion.
+ *
+ * 'aucun' est le DÉFAUT : le fond posé par shared/theme.css (bande crème
+ * pâle, carte claire) reste en place. C'est le comportement historique du
+ * login, où le texte noir est parfaitement lisible. Les trois autres modes
+ * sont des CHOIX EXPLICITES de l'administrateur :
+ *   · 'image'   : photo de fond + voile noir 35 % ;
+ *   · 'degrade' : dégradé diagonal de la couleur primaire ;
+ *   · 'uni'     : aplat de la couleur primaire.
+ *
+ * Quand l'admin pique 'degrade' ou 'uni', il doit savoir que le fond devient
+ * sombre et que le preset actif (ou le login.html) doit forcer les textes en
+ * clair pour rester lisibles. Le preset 'pro-banque' le fait déjà. En mode
+ * 'defaut' + 'degrade', le texte reste sombre et devient illisible — on s'en
+ * tient donc à 'aucun' par défaut.
+ */
+export const LOGIN_MODES_FOND = ["aucun", "image", "degrade", "uni"] as const;
+export const LOGIN_MODE_FOND_DEFAUT: (typeof LOGIN_MODES_FOND)[number] = "aucun";
+
+/**
+ * Presets de thème livrés avec le site. Chacun est une feuille de style
+ * complète dans /shared/themes/<nom>.css, chargée par shared/site-config.js.
+ * 'defaut' n'a pas de feuille associée : c'est shared/theme.css seul,
+ * éventuellement nuancé par les quatre champs couleur/police customisables.
+ */
+export const THEME_PRESETS_AUTORISES = ["defaut", "pro-banque"] as const;
+export const THEME_PRESET_DEFAUT: (typeof THEME_PRESETS_AUTORISES)[number] = "defaut";
+
+export function bornerPreset(valeur: unknown): (typeof THEME_PRESETS_AUTORISES)[number] {
+  return (THEME_PRESETS_AUTORISES as readonly string[]).includes(valeur as string)
+    ? (valeur as (typeof THEME_PRESETS_AUTORISES)[number])
+    : THEME_PRESET_DEFAUT;
+}
+
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * Ramène une couleur hexadécimale à une forme utilisable. Toute valeur
+ * inutilisable — null, chaîne vide, triplet court, nom CSS, ligne migrée à la
+ * main — retombe sur le défaut : un token CSS absent ferait disparaître des
+ * aplats entiers des trois frontends sans qu'aucune erreur ne soit levée.
+ */
+export function bornerCouleur(valeur: unknown, defaut: string): string {
+  if (typeof valeur !== "string") return defaut;
+  const v = valeur.trim();
+  return HEX_RE.test(v) ? v.toUpperCase() : defaut;
+}
+
+/** Même logique pour la police et le mode de fond : la valeur doit être dans
+ *  la liste fermée connue du frontend, sinon on retombe sur le défaut. */
+export function bornerPolice(valeur: unknown): (typeof POLICES_AUTORISEES)[number] {
+  return (POLICES_AUTORISEES as readonly string[]).includes(valeur as string)
+    ? (valeur as (typeof POLICES_AUTORISEES)[number])
+    : THEME_FONT_DEFAUT;
+}
+export function bornerModeFondLogin(valeur: unknown): (typeof LOGIN_MODES_FOND)[number] {
+  return (LOGIN_MODES_FOND as readonly string[]).includes(valeur as string)
+    ? (valeur as (typeof LOGIN_MODES_FOND)[number])
+    : LOGIN_MODE_FOND_DEFAUT;
+}
+
 /** Renvoie la ligne de configuration, en la créant avec ses valeurs par défaut au premier appel. */
 export async function getSiteSetting() {
   const existing = await prisma.siteSetting.findUnique({ where: { id: SINGLETON_ID } });
@@ -150,6 +249,55 @@ export async function getPublicSiteConfig() {
       contactEmail: setting.contactEmail,
       contactPhone: setting.contactPhone,
       contactAddress: setting.contactAddress,
+    },
+    /**
+     * Thème visuel appliqué sur :root par shared/site-config.js au chargement.
+     *
+     * Chaque valeur passe par un borneur : une ligne écrite à la main en base
+     * (ou importée d'une autre version) ne peut pas faire disparaître un aplat
+     * en renvoyant un token invalide — on retombe sur le défaut, qui est aussi
+     * la valeur écrite en dur dans theme.css (section 1. Tokens).
+     *
+     * Les variantes (hover, press, soft, 050) ne sont PAS calculées ici : le
+     * frontend les dérive de ces trois couleurs par mélange avec blanc ou
+     * noir, pour qu'une unique source pilote la palette entière.
+     */
+    theme: {
+      /**
+       * Preset lu en premier par shared/site-config.js : s'il vaut autre chose
+       * que 'defaut', la feuille correspondante dans /shared/themes/ est chargée
+       * et les quatre tokens ci-dessous ne sont PAS appliqués (le preset dicte
+       * sa propre palette, les panacher briserait la cohérence).
+       */
+      preset: bornerPreset(setting.themePreset),
+      primary: bornerCouleur(setting.themePrimary, THEME_PRIMARY_DEFAUT),
+      accent: bornerCouleur(setting.themeAccent, THEME_ACCENT_DEFAUT),
+      surface: bornerCouleur(setting.themeSurface, THEME_SURFACE_DEFAUT),
+      fontFamily: bornerPolice(setting.themeFontFamily),
+    },
+    /**
+     * Écran de connexion (client-app/login.html et admin-panel/login.html).
+     *
+     * On DÉCIDE ICI le repli « mode image sans fichier ⇒ degrade » plutôt que
+     * dans les deux pages, pour la même raison que `logoDisplayMode` : une
+     * image manquante ne doit jamais faire disparaître le fond, et trancher
+     * côté serveur empêche les deux login.html de diverger.
+     *
+     * Les deux textes sont NULL quand l'admin n'a rien saisi : les login.html
+     * portent déjà leurs libellés propres (« Connexion », « Espace client »)
+     * qui restent affichés tant qu'aucune valeur ne les remplace. On ne rebascule
+     * PAS sur heroTitle / tagline — ce sont des accroches marketing, pas des
+     * étiquettes d'écran de connexion. applyLogin dans site-config.js n'écrit
+     * un textContent que si la valeur reçue est une chaîne non vide.
+     */
+    login: {
+      backgroundMode:
+        setting.loginBackgroundMode === "image" && !setting.loginBackgroundUrl
+          ? "degrade"
+          : bornerModeFondLogin(setting.loginBackgroundMode),
+      backgroundUrl: setting.loginBackgroundUrl ?? null,
+      title: setting.loginTitle?.trim() || null,
+      subtitle: setting.loginSubtitle?.trim() || null,
     },
   };
 }

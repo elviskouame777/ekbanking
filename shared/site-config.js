@@ -476,6 +476,236 @@
    *    configuration, plutôt qu'au DOMContentLoaded, évite au logo d'être
    *    dessiné à 28 px puis de sauter à sa taille réglée.
    */
+  /* ──────────────────────────────────────────────────────────────────────
+     THÈME VISUEL — pose primary / accent / surface + police sur :root
+     ──────────────────────────────────────────────────────────────────────
+
+     theme.css utilise déjà `var(--ek-green)`, `var(--ek-mint)`, `var(--ek-cream)`
+     et `var(--ek-font)` partout. On SURCHARGE ces variables en les posant sur
+     document.documentElement : la cascade prend la définition la plus
+     spécifique, et aucun fichier CSS n'est modifié.
+
+     LES VARIANTES (hover, press, soft, 050) SONT DÉRIVÉES ICI, pas stockées.
+     Une couleur unique en base pilote les cinq tons dérivés — un admin qui
+     change la couleur ne peut pas laisser deux variantes contredire la
+     référence. Les coefficients de mélange ci-dessous REPRODUISENT, à ±2 unités
+     RGB près, les valeurs écrites en dur dans theme.css pour le thème Saham :
+     si l'admin ne change rien, le rendu reste le même.
+
+     APPELÉE SANS ATTENDRE LE DOM, comme applyLogoHeight : les variables CSS
+     n'ont besoin d'aucun élément, et poser la couleur après le premier rendu
+     ferait clignoter la page du thème par défaut au thème configuré.
+  */
+  var POLICES_FALLBACK =
+    "'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif";
+
+  var POLICE_LINK_ID = "ek-police-dyn";
+
+  function parseHex(hex) {
+    if (typeof hex !== "string") return null;
+    var m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+    if (!m) return null;
+    var n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function toHex(rgb) {
+    function h(v) {
+      v = Math.max(0, Math.min(255, Math.round(v)));
+      var s = v.toString(16);
+      return s.length === 1 ? "0" + s : s;
+    }
+    return "#" + h(rgb[0]) + h(rgb[1]) + h(rgb[2]);
+  }
+
+  /** Mélange `rgb` avec `target` à `pct` % (0 = rgb pur, 1 = target pur). */
+  function mix(rgb, target, pct) {
+    var p = Math.max(0, Math.min(1, pct));
+    return [
+      rgb[0] * (1 - p) + target[0] * p,
+      rgb[1] * (1 - p) + target[1] * p,
+      rgb[2] * (1 - p) + target[2] * p,
+    ];
+  }
+
+  var WHITE = [255, 255, 255];
+  var BLACK = [0, 0, 0];
+
+  /* ──────────────────────────────────────────────────────────────────────
+     PRESETS DE THÈME — feuilles livrées dans /shared/themes/
+     ──────────────────────────────────────────────────────────────────────
+
+     Un preset est une feuille de style INDÉPENDANTE qui surcharge toutes les
+     variables CSS et redessine la structure visuelle. Elle est chargée en
+     plus de shared/theme.css (jamais en remplacement : les 3 frontends ont
+     besoin du socle de theme.css pour que les composants rendent).
+
+     Quand un preset est actif, on NE pose PAS les tokens primary/accent/
+     surface/font du bloc `theme` : le preset dicte sa propre palette, les
+     panacher briserait la cohérence qu'il a été fait pour porter.
+
+     'defaut' : aucun lien ajouté, aucun preset chargé — c'est theme.css seul
+     avec les éventuels tokens customisables par-dessus.
+  */
+  var PRESETS_CONNUS = { "pro-banque": true };
+  var PRESET_LINK_ID = "ek-preset-dyn";
+
+  function applyThemePreset(cfg) {
+    try {
+      var preset = cfg && cfg.theme && cfg.theme.preset;
+      /* Lien éventuel du tour précédent retiré : si l'admin vient de repasser
+         en 'defaut', la feuille du preset précédent doit disparaître. */
+      var ancien = document.getElementById(PRESET_LINK_ID);
+      if (ancien) ancien.parentNode.removeChild(ancien);
+      if (!preset || preset === "defaut") return false;
+      if (!PRESETS_CONNUS[preset]) return false;
+      var head = document.head || document.getElementsByTagName("head")[0];
+      if (!head) return false;
+      var link = document.createElement("link");
+      link.id = PRESET_LINK_ID;
+      link.rel = "stylesheet";
+      link.href = "/shared/themes/" + preset + ".css";
+      head.appendChild(link);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function applyTheme(cfg) {
+    try {
+      var theme = cfg && cfg.theme;
+      if (!theme || typeof theme !== "object") return;
+      /* Preset actif ⇒ on NE pose PAS les tokens customisables : la feuille
+         du preset tient la palette, l'écraser ici la casserait. */
+      if (theme.preset && theme.preset !== "defaut") return;
+      var racine = document.documentElement;
+      if (!racine || !racine.style || typeof racine.style.setProperty !== "function") return;
+
+      var primary = parseHex(theme.primary);
+      if (primary) {
+        racine.style.setProperty("--ek-green", toHex(primary));
+        racine.style.setProperty("--ek-green-hover", toHex(mix(primary, WHITE, 0.16)));
+        racine.style.setProperty("--ek-green-press", toHex(mix(primary, BLACK, 0.30)));
+        racine.style.setProperty("--ek-green-soft",  toHex(mix(primary, WHITE, 0.88)));
+        racine.style.setProperty("--ek-green-050",   toHex(mix(primary, WHITE, 0.94)));
+      }
+
+      var accent = parseHex(theme.accent);
+      if (accent) {
+        racine.style.setProperty("--ek-mint", toHex(accent));
+        racine.style.setProperty("--ek-mint-hover", toHex(mix(accent, BLACK, 0.16)));
+        racine.style.setProperty("--ek-mint-ink",   toHex(mix(accent, BLACK, 0.40)));
+      }
+
+      var surface = parseHex(theme.surface);
+      if (surface) {
+        racine.style.setProperty("--ek-cream", toHex(surface));
+        racine.style.setProperty("--ek-cream-soft", toHex(mix(surface, WHITE, 0.50)));
+        racine.style.setProperty("--ek-cream-line", toHex(mix(surface, BLACK, 0.10)));
+      }
+
+      /* Police : la famille choisie passe EN TÊTE de la pile existante.
+         `--ek-font` est utilisée partout dans theme.css (body, inputs, boutons,
+         tableaux) donc une seule variable suffit. On conserve les fallbacks
+         système : la famille Google Fonts met ~150 ms à arriver, et pendant
+         cet intervalle le texte doit déjà être lisible. */
+      var famille = typeof theme.fontFamily === "string" ? theme.fontFamily.trim() : "";
+      if (famille) {
+        racine.style.setProperty(
+          "--ek-font",
+          "'" + famille + "', " + POLICES_FALLBACK
+        );
+
+        /* Charge la famille depuis Google Fonts si elle n'est pas Montserrat
+           (déjà importée par theme.css). On n'ajoute AUCUN lien pour Montserrat :
+           le dédoublement serait inutile. Lien idempotent : rejoué sur un
+           changement de thème, il remplace le précédent. */
+        if (famille !== "Montserrat") {
+          try {
+            var head = document.head || document.getElementsByTagName("head")[0];
+            if (head) {
+              var ancien = document.getElementById(POLICE_LINK_ID);
+              if (ancien) ancien.parentNode.removeChild(ancien);
+              var link = document.createElement("link");
+              link.id = POLICE_LINK_ID;
+              link.rel = "stylesheet";
+              link.href =
+                "https://fonts.googleapis.com/css2?family=" +
+                encodeURIComponent(famille).replace(/%20/g, "+") +
+                ":wght@300;400;500;600;700&display=swap";
+              head.appendChild(link);
+            }
+          } catch (err) {
+            /* La police par défaut reste lisible : pas la peine de casser la page. */
+          }
+        }
+      }
+    } catch (err) {
+      /* Un thème ne vaut pas une page cassée. */
+    }
+  }
+
+  /* ──────────────────────────────────────────────────────────────────────
+     ÉCRAN DE CONNEXION — fond + textes d'accroche
+
+     S'applique seulement aux pages portant `.auth-container` (les deux
+     login.html, client-app et admin-panel) : partout ailleurs ces champs
+     n'ont pas de sens. Les deux textes sont injectés dans
+     `[data-ek="login-title"]` / `[data-ek="login-subtitle"]` quand ces
+     ancres existent — c'est ainsi que les autres textes sont câblés.
+  */
+  function applyLogin(cfg) {
+    try {
+      var login = cfg && cfg.login;
+      if (!login || typeof login !== "object") return;
+      var container = document.querySelector(".auth-container");
+      if (!container) return;
+
+      var titre = typeof login.title === "string" ? login.title.trim() : "";
+      var soustitre = typeof login.subtitle === "string" ? login.subtitle.trim() : "";
+      if (titre) {
+        var h = container.querySelector('[data-ek="login-title"]');
+        if (h) h.textContent = titre;
+      }
+      if (soustitre) {
+        var s = container.querySelector('[data-ek="login-subtitle"]');
+        if (s) s.textContent = soustitre;
+      }
+
+      /* Fond. Les trois modes sont posés en style INLINE sur l'élément, et
+         pas via une variable CSS : on ne veut pas que l'arrière-plan d'une
+         page d'app ailleurs soit touché par inadvertance. */
+      var mode = login.backgroundMode;
+      var url = safeUrl(login.backgroundUrl);
+      var racine = document.documentElement;
+      var primary = racine ? getComputedStyle(racine).getPropertyValue("--ek-green").trim() : "#213A38";
+
+      /* 'aucun' = le DÉFAUT : on ne touche PAS au fond. Le CSS d'origine
+         (theme.css + login.html) reste en place et garde sa lisibilité.
+         C'est le comportement historique du login, avant que ces champs
+         n'existent. */
+      if (!mode || mode === "aucun") return;
+
+      if (mode === "image" && url) {
+        container.style.backgroundImage =
+          "linear-gradient(rgba(0,0,0,0.35), rgba(0,0,0,0.35)), url(" + JSON.stringify(url).slice(1, -1) + ")";
+        container.style.backgroundSize = "cover";
+        container.style.backgroundPosition = "center";
+      } else if (mode === "uni") {
+        container.style.background = primary;
+      } else if (mode === "degrade") {
+        /* dégradé diagonal de la primaire vers son assombri — lisible sur
+           blanc comme sur crème, mais SOMBRE. Le texte dans .auth-container
+           doit être forcé en clair par le preset qui pique ce mode. */
+        container.style.background =
+          "linear-gradient(135deg, " + primary + " 0%, color-mix(in srgb, " + primary + " 65%, black) 100%)";
+      }
+    } catch (err) {
+      /* Un fond de login raté ne doit pas empêcher la saisie. */
+    }
+  }
+
   function applyLogoHeight(cfg) {
     try {
       var brut = pickNumber(cfg, "brand", "logoHeightPx");
@@ -624,7 +854,13 @@
       /* AVANT le DOMContentLoaded, volontairement : <html> est déjà là et une
          variable CSS n'a besoin d'aucun élément. Attendre le DOM ferait
          dessiner le logo à sa taille par défaut puis sauter à sa taille réglée
-         — exactement le saut de mise en page que l'on évite ailleurs. */
+         — exactement le saut de mise en page que l'on évite ailleurs.
+         Même raison pour le thème (couleurs + police) : poser les variables
+         CSS tôt évite un flash du thème par défaut.
+         Le preset se charge AVANT le thème : si sa feuille est présente, elle
+         prend la main sur les tokens customisables. */
+      applyThemePreset(cfg);
+      applyTheme(cfg);
       applyLogoHeight(cfg);
     } else {
       EKSite.failed = true;
@@ -636,6 +872,10 @@
           applied = true;
           applyDocument(EKSite.config);
           apply(document);
+          /* Après `apply` : l'écran de connexion a besoin que le DOM existe
+             pour trouver `.auth-container`, et que les textes data-ek soient
+             posés avant d'être relus. */
+          applyLogin(EKSite.config);
         }
         flushCallbacks(EKSite.config);
         resolve(EKSite.config);

@@ -1339,6 +1339,51 @@ model SiteSetting {
   /// antérieure à cette colonne se comporte exactement comme avant.
   logoHeightPx Int @default(28)
 
+  /// PRESET DE THÈME — feuille de style complète, livrée avec le site.
+  ///
+  ///   'defaut'     : le thème Saham historique, celui de shared/theme.css. Les
+  ///                  quatre champs themePrimary/Accent/Surface/FontFamily restent
+  ///                  appliqués par-dessus (customisation fine).
+  ///   'pro-banque' : /shared/themes/pro-banque.css chargée EN PLUS. Elle
+  ///                  redéfinit tout (couleurs, rayons, boutons, topbar, login).
+  ///                  Dans ce mode, les quatre champs couleur/police sont IGNORÉS
+  ///                  par le frontend — un preset est cohérent, le panacher avec
+  ///                  un hex choisi dans un autre contexte casserait la cohérence.
+  ///
+  /// La liste des presets admis est tenue dans lib/siteConfig.ts ET dans la
+  /// validation Zod de routes/adminSite.ts : une valeur écrite à la main en base
+  /// hors de cette liste retombe sur 'defaut' à la lecture.
+  themePreset String @default("defaut")
+
+  /// THÈME VISUEL — quatre tokens qui pilotent les variables CSS déjà utilisées
+  /// partout dans shared/theme.css. Le frontend (shared/site-config.js) les pose
+  /// sur :root à chaque chargement et calcule les variantes hover / press / soft
+  /// par mélange avec blanc ou noir — AUCUNE variante n'est stockée ici, pour
+  /// éviter que deux champs puissent contredire la couleur de référence.
+  ///
+  /// Les défauts reprennent EXACTEMENT les valeurs écrites en dur jusqu'ici
+  /// dans theme.css (section 1. Tokens) : une base antérieure à cette colonne
+  /// se comporte exactement comme avant.
+  themePrimary    String @default("#213A38")
+  themeAccent     String @default("#5CA785")
+  themeSurface    String @default("#F0EDDE")
+  /// Nom d'une famille Google Fonts. La liste autorisée est tenue dans
+  /// routes/adminSite.ts (schéma Zod) : pas de champ libre, une typo invalide
+  /// ferait tomber les trois frontends sur la police système.
+  themeFontFamily String @default("Montserrat")
+
+  /// ÉCRAN DE CONNEXION — fond et deux textes d'accroche affichés sur les deux
+  /// login.html (client-app + admin-panel). Les textes sont NULLABLES : vides,
+  /// les pages retombent sur heroTitle et tagline, déjà affichés aujourd'hui.
+  ///
+  /// Mode `image` sans fichier téléversé ⇒ repli automatique sur `degrade`
+  /// décidé dans siteConfig.ts (comme le repli déjà codé pour logoDisplayMode) :
+  /// une image manquante ne doit jamais faire disparaître le fond.
+  loginBackgroundMode String  @default("degrade")
+  loginBackgroundUrl  String?
+  loginTitle          String?
+  loginSubtitle       String?
+
   /// BIC / SWIFT de l'établissement, imprimé sur l'attestation d'IBAN.
   /// NULLABLE et sans défaut : tant qu'aucun code n'est saisi, l'attestation
   /// sort SANS ligne BIC. Un BIC inventé ferait rejeter le virement par la
