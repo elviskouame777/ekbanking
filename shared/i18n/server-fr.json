@@ -1,0 +1,24 @@
+{
+  "email": {
+    "virement_recu": {
+      "sujet": "Vous avez reçu un virement de {{montant}}",
+      "corps": "Bonjour {{prenom}},\n\nUn virement de {{montant}} vient d'être crédité sur votre compte {{compte}}.\nMotif : {{motif}}\n\nSolde disponible : {{solde}}\n\nCordialement,\nVotre banque"
+    },
+    "virement_envoye": {
+      "sujet": "Votre virement de {{montant}} a été exécuté",
+      "corps": "Bonjour {{prenom}},\n\nVotre virement de {{montant}} vers {{beneficiaire}} a été exécuté avec succès.\n\nNouveau solde : {{solde}}\n\nCordialement,\nVotre banque"
+    },
+    "carte_bloquee": {
+      "sujet": "Votre carte {{masque}} a été mise en opposition",
+      "corps": "Bonjour {{prenom}},\n\nVotre carte {{masque}} vient d'être bloquée à votre demande.\nMotif : {{motif}}\n\nUne nouvelle carte peut être demandée depuis votre espace client.\n\nCordialement,\nVotre banque"
+    },
+    "connexion_nouvelle": {
+      "sujet": "Nouvelle connexion à votre espace client",
+      "corps": "Bonjour {{prenom}},\n\nUne connexion à votre espace client a été détectée le {{date}} depuis {{appareil}}.\n\nSi ce n'est pas vous, changez immédiatement votre mot de passe.\n\nCordialement,\nVotre banque"
+    }
+  },
+  "sms": {
+    "code_2fa": "Votre code de vérification EKBANKING : {{code}}. Valable {{minutes}} minutes.",
+    "virement_recu": "{{banque}} : +{{montant}} reçu de {{expediteur}}. Solde : {{solde}}."
+  }
+}
