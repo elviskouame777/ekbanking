@@ -1,0 +1,23 @@
+{
+  "name": "EKBANKING — Espace client",
+  "short_name": "EKBANKING",
+  "description": "Mon espace bancaire EKBANKING : comptes, virements, cartes, budget.",
+  "start_url": "/app/dashboard.html",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#059669",
+  "lang": "fr",
+  "dir": "ltr",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    { "src": "/shared/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/shared/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Nouveau virement", "short_name": "Virement", "url": "/app/transfer.html" },
+    { "name": "Mes cartes", "short_name": "Cartes", "url": "/app/cards.html" },
+    { "name": "Mon budget", "short_name": "Budget", "url": "/app/budget.html" }
+  ]
+}

@@ -1,0 +1,132 @@
+/* ─────────────────────────────────────────────────────────────────────
+   EKBANKING — Accessibilité (Pack 6).
+
+   Charge APRÈS theme.css pour que ses règles puissent surcharger les
+   focus-visible du thème si besoin. Les règles ici visent le minimum
+   réellement nécessaire pour une banque grand public :
+
+   · Un anneau de focus VISIBLE sur chaque élément interactif.
+     Beaucoup de thèmes bancaires enlèvent outline au navigateur, ce qui
+     rend le site inutilisable au clavier. On force une alternative
+     contrastée et visible.
+   · Un lien « Aller au contenu » posé en tête de chaque page, visible
+     dès qu'il reçoit le focus. Un lecteur d'écran saute la nav en 1 Tab.
+   · Des surfaces tactiles ≥ 44×44 pt (WCAG 2.5.5), ce qui est le seuil
+     admis pour une utilisation au doigt sans erreur.
+   · prefers-reduced-motion : désactive les animations longues.
+   · prefers-contrast: more : renforce les contrastes.
+
+   Rien ici ne touche à la mise en page : ce sont des surcharges
+   « assistance » qui n'affectent pas la typographie ni l'identité
+   visuelle d'une banque donnée.
+   ─────────────────────────────────────────────────────────────────── */
+
+/* 1. Lien « skip » — invisible jusqu'au focus clavier */
+.ek-skip-link {
+  position: absolute;
+  left: 8px;
+  top: -40px;
+  padding: 10px 16px;
+  background: var(--ek-primary, #059669);
+  color: #fff;
+  border-radius: 8px;
+  font-weight: 600;
+  text-decoration: none;
+  z-index: 10000;
+  transition: top 0.2s;
+}
+.ek-skip-link:focus {
+  top: 8px;
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+/* 2. Focus ring universel.
+   On utilise :focus-visible (apparait UNIQUEMENT à la navigation clavier,
+   pas au clic souris) — supporté partout depuis Safari 15.4. */
+:focus-visible,
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--ek-primary, #059669);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* 3. Surfaces tactiles — 44×44 minimum, mais seulement pour les éléments
+   NAV et les petits boutons sans texte.
+   Sur desktop, un bouton avec un emoji + un texte tient déjà sur 44 px
+   naturellement. Ciblons les cas réellement problématiques. */
+@media (pointer: coarse) {
+  button, a.btn, .btn, [role="button"] {
+    min-height: 44px;
+  }
+  /* Les icônes-seules du nav / toolbar (textContent est juste un emoji
+     ou SVG) doivent être tapables avec le doigt confortablement. */
+  nav button, .topbar button,
+  button[aria-label]:not([aria-label=""]) {
+    min-width: 44px;
+  }
+}
+
+/* 4. prefers-reduced-motion — désactive les transitions longues et les
+   animations. Important pour les personnes sujettes au vestibulaire. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 5. prefers-contrast — renforce les contrastes et les bordures. */
+@media (prefers-contrast: more) {
+  :focus-visible {
+    outline-width: 4px;
+  }
+  button, .btn, input, select, textarea {
+    border-width: 2px;
+  }
+}
+
+/* 6. Lecteurs d'écran : classe utilitaire visually-hidden.
+   Pose du texte accessible aux lecteurs sans occuper d'espace visible. */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.sr-only-focusable:focus,
+.sr-only-focusable:active {
+  position: static !important;
+  width: auto !important;
+  height: auto !important;
+  padding: initial !important;
+  margin: initial !important;
+  overflow: visible !important;
+  clip: auto !important;
+  white-space: normal !important;
+}
+
+/* 7. Zones cliquables sur les tableaux financiers : agrandit la zone de
+   clic sans changer la typographie. Important au doigt sur mobile où
+   un lien sur « 12,50 € » est microscopique. */
+@media (pointer: coarse) {
+  td a, td button, th a, th button {
+    display: inline-block;
+    min-width: 44px;
+    min-height: 44px;
+    line-height: 44px;
+  }
+}
