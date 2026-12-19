@@ -1127,6 +1127,20 @@ model Account {
   status        AccountStatus @default(ACTIVE)
   createdAt     DateTime      @default(now())
 
+  /// Pack 5 — Livret rémunéré : taux d'intérêt annuel en points de base
+  /// (1 point de base = 0,01 %). Exemple : 250 = 2,50 %, 350 = 3,50 %.
+  /// Zéro = compte non rémunéré (comportement par défaut, rétrocompatible).
+  /// On stocke en bps pour rester en entier et éviter les flottants :
+  /// un taux ne peut pas avoir plus de 2 décimales en banque courante,
+  /// 10 000 bps = 100 % — borné côté route à 2 000 bps (20 %) max.
+  interestRateAnnualBps Int @default(0)
+
+  /// Dernière date à laquelle les intérêts ont été crédités sur ce compte.
+  /// Le ticker mensuel ne crédite qu'une fois par mois civil : un restart
+  /// du serveur à l'instant où la bascule du mois est déjà faite ne crédite
+  /// pas une deuxième fois (idempotence par comparaison du mois).
+  interestLastCreditedAt DateTime?
+
   // ── CLÔTURE DU COMPTE ────────────────────────────────────────────────────
   // Nullables et sans défaut : la table est peuplée. `null` = compte jamais clos.
   // La clôture n'écrit AUCUNE écriture comptable — elle exige au contraire un

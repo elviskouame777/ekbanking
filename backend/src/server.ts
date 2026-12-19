@@ -13,6 +13,7 @@ import { adminRoutes } from "./routes/admin.js";
 import { transferRoutes } from "./routes/transfers.js";
 import { demarrerSchedulerVirements } from "./lib/schedulerTransferts.js";
 import { budgetRoutes } from "./routes/budget.js";
+import { demarrerSchedulerInterets } from "./lib/schedulerInteret.js";
 import { adminTransferDeletionRoutes } from "./routes/adminTransferDeletion.js";
 import { siteRoutes } from "./routes/site.js";
 import { adminSiteRoutes } from "./routes/adminSite.js";
@@ -345,4 +346,8 @@ app.listen({ port: env.port, host: "0.0.0.0" }).then(() => {
      dite. Démarre APRÈS que l'API écoute pour que ses propres requêtes vers
      Prisma ne dérangent pas le warmup Fastify. Voir lib/schedulerTransferts.ts. */
   demarrerSchedulerVirements(app.log);
+  /* Pack 5 — Ticker qui crédite les intérêts du mois sur les livrets
+     rémunérés. Toutes les heures, idempotent par mois civil. Voir
+     lib/schedulerInteret.ts. */
+  demarrerSchedulerInterets(app.log);
 });

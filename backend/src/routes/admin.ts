@@ -1060,6 +1060,33 @@ export async function adminRoutes(app: FastifyInstance) {
     return reply.send({ status: nextStatus });
   });
 
+  /* Pack 5 — Livret rémunéré : règle le taux d'intérêt annuel d'un compte.
+     Ne fait rien côté grand livre : le crédit mensuel est posé par
+     schedulerInteret.ts. Admin seulement — un titulaire ne fixe pas son
+     propre taux. Un taux posé sur un compte CHECKING est accepté mais le
+     ticker ne le traitera pas (filtre type=SAVINGS), on ne refuse donc
+     pas pour ne pas forcer l'admin à convertir le type avant. */
+  const interetSchema = z.object({
+    rateAnnualBps: z.number().int().min(0).max(2000, "Taux limité à 20 %."),
+  });
+  app.patch("/api/admin/accounts/:id/interest-rate", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = interetSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const account = await prisma.account.findUnique({ where: { id } });
+    if (!account) return reply.code(404).send({ error: "Compte introuvable." });
+    const updated = await prisma.account.update({
+      where: { id },
+      data: { interestRateAnnualBps: parsed.data.rateAnnualBps },
+      select: { id: true, interestRateAnnualBps: true, type: true },
+    });
+    await logAdminAction(request.auth!.sub, "SET_INTEREST_RATE", "Account", id, {
+      ancien: account.interestRateAnnualBps,
+      nouveau: updated.interestRateAnnualBps,
+    });
+    return reply.send(updated);
+  });
+
   app.post("/api/admin/accounts/:id/adjustment", async (request, reply) => {
     const { id } = request.params as { id: string };
     const parsed = adjustmentSchema.safeParse(request.body);
