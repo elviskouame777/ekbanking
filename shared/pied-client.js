@@ -355,13 +355,47 @@
 
   window.EKPiedClient = { poser: poser, MENTION_LEGALE: MENTION_LEGALE };
 
+  /* Pack 7 — i18n : charge shared/i18n.js AVANT le poser(), pour que le
+     balayage initial du DOM puisse remplacer les éléments [data-i18n]
+     avant le premier rendu visible. Si le JSON manque ou que i18n.js
+     échoue, l'interface retombe sur le français (source).
+     On lit la préférence serveur via /api/client/me si disponible :
+     c'est elle qui fait autorité quand localStorage est vide. */
+  function initI18n(apres) {
+    if (window.EKI18n) {
+      /* Recharge sa préférence la plus à jour puis exécute apres. */
+      var pref = null;
+      try {
+        var token = localStorage.getItem('ekbanking:token');
+        if (token) {
+          fetch('/api/client/me/language', { headers: { Authorization: 'Bearer ' + token } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) { if (d && d.preferredLanguage) pref = d.preferredLanguage; })
+            .finally(function () { window.EKI18n.init({ preferenceServeur: pref }).finally(apres); });
+          return;
+        }
+      } catch (_) {}
+      window.EKI18n.init().finally(apres);
+      return;
+    }
+    var s = document.createElement('script');
+    s.src = '/shared/i18n.js';
+    s.onload = function () { initI18n(apres); };
+    s.onerror = function () { apres(); }; // i18n cassé : on affiche quand même
+    document.head.appendChild(s);
+  }
+
+  function booter() {
+    initI18n(function () { poser(); });
+  }
+
   /* Chargé avec `defer` : le document est entièrement analysé, on pose
      immédiatement — donc AVANT que shared/aide.js ne passe, et avant le
      DOMContentLoaded auquel site-config.js accroche son premier balayage.
      La branche `loading` n'est là que pour un chargement sans `defer`. */
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { poser(); });
+    document.addEventListener("DOMContentLoaded", booter);
   } else {
-    poser();
+    booter();
   }
 })(window, document);

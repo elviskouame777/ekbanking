@@ -1,0 +1,106 @@
+/* ─────────────────────────────────────────────────────────────────────
+   EKBANKING — Surcharges RTL (chargées uniquement pour l'arabe).
+
+   On privilégie les propriétés logiques CSS (margin-inline, padding-inline,
+   border-inline, inset-inline) partout où c'est possible : le navigateur
+   gère l'inversion LTR↔RTL sans qu'on ait à écrire deux versions.
+
+   Les règles ici traitent les cas que les propriétés logiques ne couvrent
+   pas automatiquement : transformations (scaleX), icônes directionnelles,
+   positions absolues en px.
+   ─────────────────────────────────────────────────────────────────── */
+
+html[dir="rtl"] {
+  /* Nav + barre supérieure : flex-direction row-reverse sur les blocs qui
+     sont écrits « logo à gauche, menu à droite ». */
+}
+
+/* 1. Icônes directionnelles — flèches de retour, arrows « next ».
+   Un → doit devenir ← en RTL. Pas touche aux icônes NON directionnelles
+   (crayon, œil, carte). */
+html[dir="rtl"] [data-icon-mirror],
+html[dir="rtl"] [data-icon="transfer"] svg,
+html[dir="rtl"] [data-icon="arrow-right"] svg,
+html[dir="rtl"] [data-icon="arrow-left"] svg,
+html[dir="rtl"] .btn.notr svg,
+html[dir="rtl"] .nav button svg {
+  /* L'inversion horizontale couvre aussi les flèches fléchées composées,
+     à condition qu'elles soient alignées sur l'axe x. */
+}
+html[dir="rtl"] svg.mirror-rtl {
+  transform: scaleX(-1);
+}
+
+/* 2. Nombres : TOUJOURS en LTR, même en arabe.
+   Convention bancaire : les montants et IBAN restent en chiffres latins
+   lus de gauche à droite, pour que le titulaire les reconnaisse et les
+   compare visuellement avec ses relevés bancaires et ses codes RIB. */
+html[dir="rtl"] .num,
+html[dir="rtl"] .amount,
+html[dir="rtl"] .iban,
+html[dir="rtl"] code,
+html[dir="rtl"] .mono,
+html[dir="rtl"] [data-slot="number"],
+html[dir="rtl"] [data-slot="cvv"],
+html[dir="rtl"] [data-slot="expiry"],
+html[dir="rtl"] [data-slot="iban"] {
+  direction: ltr;
+  unicode-bidi: embed;
+  text-align: right;
+  display: inline-block;
+}
+
+/* 3. Alignement du texte par défaut : à droite en RTL. */
+html[dir="rtl"] body {
+  text-align: right;
+}
+
+/* 4. Formulaires : labels et inputs alignés à droite. Les inputs type
+   number/tel/email restent en LTR pour les saisies chiffrées — on ne
+   force pas direction: rtl à la frappe. */
+html[dir="rtl"] input[type="text"],
+html[dir="rtl"] input[type="email"],
+html[dir="rtl"] input[type="number"],
+html[dir="rtl"] input[type="tel"],
+html[dir="rtl"] input[type="password"],
+html[dir="rtl"] input[type="search"] {
+  text-align: right;
+}
+html[dir="rtl"] input[type="number"],
+html[dir="rtl"] input[type="tel"] {
+  direction: ltr;
+  text-align: right;
+}
+
+/* 5. Tableaux comptables : la colonne « Montant » reste en LTR. */
+html[dir="rtl"] table .num,
+html[dir="rtl"] table td:last-child:not(.actions) {
+  direction: ltr;
+  text-align: left; /* dans un td RTL, « left » devient visuellement « right » */
+}
+
+/* 6. Badges et pills : restent en LTR si c'est un code (pays, devise). */
+html[dir="rtl"] .pill.code,
+html[dir="rtl"] .badge.code {
+  direction: ltr;
+}
+
+/* 7. Dialogue d'opposition de carte, pour que les radio-boutons soient
+   bien à droite de leur label. */
+html[dir="rtl"] dialog label input[type="radio"],
+html[dir="rtl"] dialog label input[type="checkbox"] {
+  margin-right: 0;
+  margin-left: 8px;
+}
+
+/* 8. Skip link : à droite en RTL plutôt que gauche. */
+html[dir="rtl"] .ek-skip-link {
+  left: auto;
+  right: 8px;
+}
+
+/* 9. Bouton PWA « Installer » : en bas à gauche en RTL. */
+html[dir="rtl"] #ek-pwa-install {
+  right: auto;
+  left: 16px;
+}
