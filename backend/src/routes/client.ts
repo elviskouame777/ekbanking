@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import QRCode from "qrcode";
 import { prisma } from "../lib/prisma.js";
 import { requireClient } from "../lib/auth.js";
 import { decryptSecret, groupPan } from "../lib/crypto.js";
@@ -8,6 +9,7 @@ import { getSiteSetting } from "../lib/siteConfig.js";
 import { contreValeur, lireTaux } from "../lib/fx.js";
 import { notifierTelegram, nomClient } from "../lib/telegram.js";
 import { clientTransferView, incomingTransferView } from "./transfers.js";
+import { formaterEpcQr, genererCodeParrainage } from "../lib/epcQr.js";
 
 const cardRequestSchema = z.object({
   accountId: z.string().uuid(),
@@ -76,6 +78,63 @@ async function accessibleAccountIds(sub: string): Promise<string[]> {
 
 export async function clientRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireClient);
+
+  /* Pack 11 — RIB QR */
+  app.get("/api/client/accounts/:id/rib-qr", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const { montant, motif } = request.query as { montant?: string; motif?: string };
+    const compte = await prisma.account.findFirst({
+      where: { id, userId: request.auth!.sub },
+      include: { user: { select: { firstName: true, lastName: true } } },
+    });
+    if (!compte) return reply.code(404).send({ error: "Compte introuvable." });
+    if (!compte.iban) return reply.code(409).send({ error: "Aucun IBAN attribué à ce compte." });
+    const payload = formaterEpcQr({
+      nomBeneficiaire: `${compte.user.firstName} ${compte.user.lastName}`.trim(),
+      iban: compte.iban,
+      montantEuros: montant ? Number(montant) : null,
+      motif: motif ?? null,
+    }, compte.currency);
+    const svg = await QRCode.toString(payload, {
+      type: "svg", errorCorrectionLevel: "M", margin: 1, width: 320,
+    });
+    reply.header("Content-Type", "image/svg+xml; charset=utf-8");
+    reply.header("Cache-Control", "no-store");
+    return svg;
+  });
+
+  /* Pack 11 — Parrainage */
+  app.get("/api/client/me/referral", async (request) => {
+    const sub = request.auth!.sub;
+    let u = await prisma.user.findUnique({
+      where: { id: sub },
+      select: { referralCode: true, referredByUserId: true },
+    });
+    if (!u) return { code: null, filleuls: [] };
+    if (!u.referralCode) {
+      for (let i = 0; i < 5; i++) {
+        const code = genererCodeParrainage();
+        try {
+          await prisma.user.update({ where: { id: sub }, data: { referralCode: code } });
+          u = { referralCode: code, referredByUserId: u.referredByUserId };
+          break;
+        } catch { /* collision */ }
+      }
+    }
+    const filleuls = await prisma.user.findMany({
+      where: { referredByUserId: sub },
+      select: { id: true, firstName: true, lastName: true, createdAt: true, referralBonusAt: true },
+      orderBy: { createdAt: "desc" },
+    });
+    return {
+      code: u?.referralCode ?? null,
+      filleuls: filleuls.map((f) => ({
+        prenom: f.firstName,
+        inscritLe: f.createdAt,
+        primeVerseeLe: f.referralBonusAt,
+      })),
+    };
+  });
 
   /* Pack 7 — i18n : langue préférée du titulaire. */
   app.get("/api/client/me/language", async (request) => {

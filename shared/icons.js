@@ -47,12 +47,15 @@
       '<path d="M4 8h13"/><path d="m14 5 3 3-3 3"/><path d="M20 16H7"/><path d="m10 13-3 3 3 3"/>',
     card:
       '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19"/><path d="M6 15h3"/>',
-    /* Pack 4 — Icône « budget » : trois barres d'histogramme. */
+    /* Pack 4 — Icône « budget ». */
     chart:
       '<path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-7"/><path d="M3.5 20.5h17"/>',
-    /* Pack 5 — Icône « calculator » pour le simulateur de prêt. */
+    /* Pack 5 — Icône « calculator » pour le simulateur. */
     calculator:
       '<rect x="5" y="3" width="14" height="18" rx="2"/><rect x="7.5" y="5.5" width="9" height="3.5" rx="0.5"/><circle cx="9" cy="12.5" r="0.75"/><circle cx="12" cy="12.5" r="0.75"/><circle cx="15" cy="12.5" r="0.75"/><circle cx="9" cy="15.5" r="0.75"/><circle cx="12" cy="15.5" r="0.75"/><circle cx="15" cy="15.5" r="0.75"/><circle cx="9" cy="18.5" r="0.75"/><circle cx="12" cy="18.5" r="0.75"/><circle cx="15" cy="18.5" r="0.75"/>',
+    /* Pack 11 — Icône « qr » : trois carrés de repérage + motif. */
+    qr:
+      '<rect x="3" y="3" width="6" height="6" rx="0.5"/><rect x="15" y="3" width="6" height="6" rx="0.5"/><rect x="3" y="15" width="6" height="6" rx="0.5"/><rect x="5" y="5" width="2" height="2" fill="currentColor"/><rect x="17" y="5" width="2" height="2" fill="currentColor"/><rect x="5" y="17" width="2" height="2" fill="currentColor"/><path d="M11 3v4M15 11h4M11 15v6M15 15v2M19 15v2M11 11h2M13 13h2M17 13h2"/>',
     user:
       '<circle cx="12" cy="8" r="3.5"/><path d="M5 19.5v-1A4.5 4.5 0 0 1 9.5 14h5a4.5 4.5 0 0 1 4.5 4.5v1"/>',
     bell:

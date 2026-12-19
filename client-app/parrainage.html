@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Parrainage — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  .hero {
+    padding: var(--ek-sp-6);
+    background: linear-gradient(135deg, var(--ek-primary, #059669), #10b981);
+    color: #fff; border-radius: 16px;
+    margin-bottom: var(--ek-sp-5);
+    text-align: center;
+  }
+  .hero h1 { color: #fff; margin-bottom: 8px; }
+  .hero p { opacity: 0.9; max-width: 50ch; margin: 0 auto; }
+
+  .code-bloc {
+    display: flex; flex-direction: column; align-items: center;
+    padding: var(--ek-sp-5);
+    background: var(--ek-paper, #fff);
+    border: 1px solid var(--ek-cream-line, #e4e8ec);
+    border-radius: 12px; margin: var(--ek-sp-5) auto; max-width: 480px;
+    text-align: center;
+  }
+  .code-bloc .code {
+    font-size: 2.4em; font-weight: 700; letter-spacing: 6px;
+    font-family: ui-monospace, Menlo, monospace;
+    padding: 20px 30px;
+    background: var(--ek-cream, #f6f3ee);
+    border-radius: 12px;
+    margin: 12px 0;
+    user-select: all;
+  }
+
+  .filleuls {
+    margin-top: var(--ek-sp-5);
+  }
+  .filleul {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 16px;
+    background: var(--ek-paper, #fff);
+    border: 1px solid var(--ek-cream-line, #e4e8ec);
+    border-radius: 10px; margin-bottom: 8px;
+  }
+  .filleul .statut { font-size: 13px; }
+  .filleul .statut.done { color: #047857; font-weight: 600; }
+  .filleul .statut.wait { color: #92400e; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <main class="container">
+    <div class="hero">
+      <h1>Parrainez vos proches</h1>
+      <p>Partagez votre code personnel. Dès que votre filleul ouvre un compte et fait son premier virement, vous recevez tous les deux une prime de bienvenue.</p>
+    </div>
+
+    <div class="code-bloc">
+      <small style="color:var(--ek-gray)">Votre code de parrainage personnel</small>
+      <div class="code" id="code">········</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+        <button type="button" class="btn primary" id="copier">📋 Copier</button>
+        <button type="button" class="btn secondary" id="partager">📤 Partager</button>
+      </div>
+    </div>
+
+    <div class="filleuls">
+      <h2 style="margin-bottom: 12px">Mes filleuls</h2>
+      <div id="liste-filleuls">
+        <p class="empty">Chargement…</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script src="/shared/mobile-nav.js" defer></script>
+  <script src="/shared/pied-client.js" defer></script>
+
+  <script>
+    if (window.EKSite && typeof EKSite.apply === "function") EKSite.apply();
+    if (typeof renderNav === "function") renderNav("parrainage.html");
+
+    const $ = (id) => document.getElementById(id);
+
+    async function charger() {
+      const r = await api("/api/client/me/referral");
+      $("code").textContent = r.code || "ERREUR";
+      const hote = $("liste-filleuls");
+      hote.replaceChildren();
+      if (!r.filleuls.length) {
+        const p = document.createElement("p");
+        p.className = "empty";
+        p.textContent = "Aucun filleul pour le moment. Partagez votre code !";
+        hote.appendChild(p);
+        return;
+      }
+      r.filleuls.forEach((f) => {
+        const d = document.createElement("div");
+        d.className = "filleul";
+        const dateFmt = window.EKFmt ? window.EKFmt.date(f.inscritLe) :
+                        new Date(f.inscritLe).toLocaleDateString();
+        d.innerHTML = '<div><strong>' + escapeHtml(f.prenom) + '</strong>' +
+                      '<br><small style="color:var(--ek-gray)">Inscrit le ' + dateFmt + '</small></div>' +
+                      (f.primeVerseeLe
+                        ? '<span class="statut done">✓ Prime versée</span>'
+                        : '<span class="statut wait">En attente du 1er virement</span>');
+        hote.appendChild(d);
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    $("copier").addEventListener("click", async () => {
+      const code = $("code").textContent;
+      try {
+        await navigator.clipboard.writeText(code);
+        if (window.EKToast) EKToast.ok("Code copié dans le presse-papiers.");
+        else alert("Copié : " + code);
+      } catch { alert("Copie refusée par le navigateur."); }
+    });
+
+    $("partager").addEventListener("click", async () => {
+      const code = $("code").textContent;
+      const url = location.origin + "/signup?parrain=" + encodeURIComponent(code);
+      if (navigator.share) {
+        try { await navigator.share({ title: "Rejoignez-moi sur EKBANKING", text: "Mon code parrain : " + code, url }); }
+        catch (_) {}
+      } else {
+        try { await navigator.clipboard.writeText(url); alert("Lien copié : " + url); }
+        catch { alert("Lien : " + url); }
+      }
+    });
+
+    charger();
+  </script>
+  <script src="/shared/aide.js" defer></script>
+</body>
+</html>
