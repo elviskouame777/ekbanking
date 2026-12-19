@@ -1587,6 +1587,21 @@ model SiteSetting {
   /// hors de cette liste retombe sur 'defaut' à la lecture.
   themePreset String @default("defaut")
 
+  /// MODÈLE DE PAGE DE CONNEXION — chaque valeur pointe vers une feuille
+  /// complète dans /shared/login-layouts/<nom>.css qui réorganise la
+  /// structure visuelle de la page (split-screen, carte glass centrée,
+  /// plein écran étapes, QR-first, biométrie-first, etc.).
+  ///
+  /// Indépendant de themePreset : on peut combiner un thème « pro-banque »
+  /// avec un layout « biometric-first » ou un thème « neo-sombre » avec un
+  /// layout « fullscreen-steps ». Le preset pose la palette, le layout pose
+  /// la disposition.
+  ///
+  /// 'defaut' = aucune feuille chargée (style auth-split historique de
+  /// client-app/style.css). La liste des valeurs admises est tenue dans
+  /// lib/siteConfig.ts ET dans la validation Zod de routes/adminSite.ts.
+  loginLayout String @default("defaut")
+
   /// THÈME VISUEL — quatre tokens qui pilotent les variables CSS déjà utilisées
   /// partout dans shared/theme.css. Le frontend (shared/site-config.js) les pose
   /// sur :root à chaque chargement et calcule les variantes hover / press / soft

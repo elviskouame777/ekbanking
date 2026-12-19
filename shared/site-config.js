@@ -561,6 +561,47 @@
   };
   var PRESET_LINK_ID = "ek-preset-dyn";
 
+  /* Pack 13.2 — modèles de page de connexion. Même mécanisme que les
+     presets de thème : chaque valeur pointe vers une feuille complète
+     dans /shared/login-layouts/<nom>.css qui réorganise la structure
+     visuelle de la page. 'defaut' = pas de feuille chargée. */
+  var LOGIN_LAYOUTS_CONNUS = {
+    "split":              true,
+    "centered":           true,
+    "glass-card":         true,
+    "sidebar-narrow":     true,
+    "fullscreen-steps":   true,
+    "qr-first":           true,
+    "biometric-first":    true,
+  };
+  var LOGIN_LAYOUT_LINK_ID = "ek-login-layout-dyn";
+
+  function applyLoginLayout(cfg) {
+    try {
+      var layout = cfg && cfg.login && cfg.login.layout;
+      /* Lien éventuel du tour précédent retiré : si l'admin vient de
+         repasser en 'defaut', la feuille du layout précédent doit
+         disparaître. */
+      var ancien = document.getElementById(LOGIN_LAYOUT_LINK_ID);
+      if (ancien) ancien.parentNode.removeChild(ancien);
+      if (!layout || layout === "defaut") return false;
+      if (!LOGIN_LAYOUTS_CONNUS[layout]) return false;
+      /* Ne charger que sur une page de connexion, pour ne pas polluer
+         les autres pages de l'app avec le CSS du login. */
+      if (!document.body || !document.body.classList.contains("auth-page")) return false;
+      var head = document.head || document.getElementsByTagName("head")[0];
+      if (!head) return false;
+      var link = document.createElement("link");
+      link.id = LOGIN_LAYOUT_LINK_ID;
+      link.rel = "stylesheet";
+      link.href = "/shared/login-layouts/" + layout + ".css";
+      head.appendChild(link);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
   function applyThemePreset(cfg) {
     try {
       var preset = cfg && cfg.theme && cfg.theme.preset;
@@ -928,6 +969,7 @@
          Le preset se charge AVANT le thème : si sa feuille est présente, elle
          prend la main sur les tokens customisables. */
       applyThemePreset(cfg);
+      applyLoginLayout(cfg);
       applyTheme(cfg);
       applyLogoHeight(cfg);
     } else {

@@ -119,6 +119,31 @@ export function bornerPreset(valeur: unknown): (typeof THEME_PRESETS_AUTORISES)[
     : THEME_PRESET_DEFAUT;
 }
 
+/**
+ * Modèles de page de connexion livrés. Chacun est une feuille complète
+ * dans /shared/login-layouts/<nom>.css qui réorganise la disposition de
+ * la page (split-screen, carte flottante, plein écran, etc.).
+ * 'defaut' = pas de feuille chargée, le style auth-split historique de
+ * client-app/style.css s'applique seul. Indépendant du thème.
+ */
+export const LOGIN_LAYOUTS_AUTORISES = [
+  "defaut",
+  "split",              // aside vert + formulaire blanc, 50/50
+  "centered",           // carte flottante blanche au centre
+  "glass-card",         // skyline SVG + carte glassmorphism blur
+  "sidebar-narrow",     // image 70% à gauche + formulaire 30% à droite
+  "fullscreen-steps",   // plein écran dark, champ mono XL, barre d'étape
+  "qr-first",           // QR mis en avant, numéro en fallback
+  "biometric-first",    // pastille biométrique pulse + fallback
+] as const;
+export const LOGIN_LAYOUT_DEFAUT: (typeof LOGIN_LAYOUTS_AUTORISES)[number] = "defaut";
+
+export function bornerLoginLayout(valeur: unknown): (typeof LOGIN_LAYOUTS_AUTORISES)[number] {
+  return (LOGIN_LAYOUTS_AUTORISES as readonly string[]).includes(valeur as string)
+    ? (valeur as (typeof LOGIN_LAYOUTS_AUTORISES)[number])
+    : LOGIN_LAYOUT_DEFAUT;
+}
+
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 /**
@@ -300,6 +325,12 @@ export async function getPublicSiteConfig() {
      * un textContent que si la valeur reçue est une chaîne non vide.
      */
     login: {
+      /* Pack 13.2 — Modèle de page de connexion choisi dans l'admin.
+         shared/site-config.js lit cette valeur et charge, si elle n'est
+         pas 'defaut', la feuille /shared/login-layouts/<layout>.css qui
+         réorganise la disposition (split, carte glass, plein écran, QR,
+         biométrie, etc.). Indépendant du preset de thème. */
+      layout: bornerLoginLayout(setting.loginLayout),
       backgroundMode:
         setting.loginBackgroundMode === "image" && !setting.loginBackgroundUrl
           ? "degrade"
