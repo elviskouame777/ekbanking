@@ -1,0 +1,24 @@
+{
+  "email": {
+    "virement_recu": {
+      "sujet": "لقد استلمت تحويلاً بقيمة {{montant}}",
+      "corps": "مرحباً {{prenom}}،\n\nتم للتو إيداع تحويل بقيمة {{montant}} في حسابك {{compte}}.\nالسبب: {{motif}}\n\nالرصيد المتاح: {{solde}}\n\nمع أطيب التحيات،\nبنككم"
+    },
+    "virement_envoye": {
+      "sujet": "تم تنفيذ تحويلك بقيمة {{montant}}",
+      "corps": "مرحباً {{prenom}}،\n\nتم تنفيذ تحويلك بقيمة {{montant}} إلى {{beneficiaire}} بنجاح.\n\nالرصيد الجديد: {{solde}}\n\nمع أطيب التحيات،\nبنككم"
+    },
+    "carte_bloquee": {
+      "sujet": "تم تعطيل بطاقتك {{masque}}",
+      "corps": "مرحباً {{prenom}}،\n\nتم للتو تعطيل بطاقتك {{masque}} بناءً على طلبك.\nالسبب: {{motif}}\n\nيمكنك طلب بطاقة جديدة من منطقة العميل.\n\nمع أطيب التحيات،\nبنككم"
+    },
+    "connexion_nouvelle": {
+      "sujet": "تسجيل دخول جديد إلى منطقة العميل",
+      "corps": "مرحباً {{prenom}}،\n\nتم اكتشاف تسجيل دخول إلى منطقة العميل بتاريخ {{date}} من {{appareil}}.\n\nإذا لم تكن أنت، فقم بتغيير كلمة المرور فوراً.\n\nمع أطيب التحيات،\nبنككم"
+    }
+  },
+  "sms": {
+    "code_2fa": "رمز التحقق EKBANKING الخاص بك: {{code}}. صالح لمدة {{minutes}} دقيقة.",
+    "virement_recu": "{{banque}}: +{{montant}} مستلم من {{expediteur}}. الرصيد: {{solde}}."
+  }
+}

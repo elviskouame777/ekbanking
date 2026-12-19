@@ -18,7 +18,10 @@
  * (strategiquement : le site vitrine ne nécessite pas de PWA).
  */
 
-const VERSION = 'ekbanking-v1';
+/* VERSION bumpée pour forcer une purge des caches v1 : la coquille est
+   étendue aux pages des Packs 10-11 (membres, RIB QR, parrainage), qui
+   restaient inaccessibles hors-ligne dans la v1. */
+const VERSION = 'ekbanking-v2';
 const COQUILLE = [
   '/app/dashboard.html',
   '/app/transfer.html',
@@ -30,6 +33,12 @@ const COQUILLE = [
   '/app/messages.html',
   '/app/notifications.html',
   '/app/profile.html',
+  /* Pack 10-11 : membres (co-titulaires / mandataires), RIB QR partageable,
+     parrainage. Sans ces 3 entrées, ouvrir ces pages hors-ligne tombait
+     sur le fallback dashboard. */
+  '/app/membres.html',
+  '/app/rib-qr.html',
+  '/app/parrainage.html',
   '/app/style.css',
   '/app/app.js',
   '/app/manifest.webmanifest',

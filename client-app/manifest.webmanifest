@@ -7,7 +7,7 @@
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#ffffff",
-  "theme_color": "#059669",
+  "theme_color": "#213A38",
   "lang": "fr",
   "dir": "ltr",
   "categories": ["finance", "productivity"],
@@ -18,6 +18,8 @@
   "shortcuts": [
     { "name": "Nouveau virement", "short_name": "Virement", "url": "/app/transfer.html" },
     { "name": "Mes cartes", "short_name": "Cartes", "url": "/app/cards.html" },
-    { "name": "Mon budget", "short_name": "Budget", "url": "/app/budget.html" }
+    { "name": "Mon budget", "short_name": "Budget", "url": "/app/budget.html" },
+    { "name": "Mon RIB (QR)", "short_name": "RIB", "url": "/app/rib-qr.html" },
+    { "name": "Parrainage", "short_name": "Parrainer", "url": "/app/parrainage.html" }
   ]
 }

@@ -37,24 +37,47 @@ type Dictionnaire = Record<string, unknown>;
 
 const cacheDicos = new Map<Langue, Dictionnaire>();
 
-/** Charge et met en cache un dictionnaire. */
+/** Charge et met en cache un dictionnaire.
+ *
+ *  Priorité de lecture :
+ *   1. shared/i18n/server-<code>.json — clés spécifiques serveur (e-mails,
+ *      notifications, messages d'erreur rédigés par le serveur) ; livré
+ *      par Pack 9 pour fr/en et Pack 13.3 pour de/ar/es/el.
+ *   2. shared/i18n/<code>.json — catalogue client partagé, lu en overlay
+ *      si des clés serveur y existent (compat historique).
+ *
+ *  Le merge est superficiel (profondeur 2 suffit pour notre structure
+ *  "section.clé.sujet"). Un fichier manquant n'empêche pas l'autre
+ *  d'être chargé.
+ */
 async function charger(code: Langue): Promise<Dictionnaire> {
   const existant = cacheDicos.get(code);
   if (existant) return existant;
-  /* Les fichiers sont partagés avec le front : /shared/i18n/<code>.json.
-     Le chemin est relatif au projet, pas au binaire compilé. */
-  const chemin = path.resolve(__dirname, "..", "..", "..", "shared", "i18n", `${code}.json`);
-  try {
-    const brut = await readFile(chemin, "utf8");
-    const parsed = JSON.parse(brut) as Dictionnaire;
-    cacheDicos.set(code, parsed);
-    return parsed;
-  } catch {
-    /* Fichier manquant → dictionnaire vide. La résolution retombera sur
-       FR. On n'écrit pas dans le cache pour permettre un rechargement
-       après ajout du fichier (hot-reload dev). */
-    return {};
+  const base = path.resolve(__dirname, "..", "..", "..", "shared", "i18n");
+  const lire = async (fichier: string): Promise<Dictionnaire> => {
+    try {
+      return JSON.parse(await readFile(path.join(base, fichier), "utf8"));
+    } catch { return {}; }
+  };
+  const [serveur, client] = await Promise.all([
+    lire(`server-${code}.json`),
+    lire(`${code}.json`),
+  ]);
+  /* Fusion : les clés du catalogue serveur gagnent sur celles du client
+     quand les deux existent — c'est justement le point du split. */
+  const fusion: Dictionnaire = { ...client };
+  for (const [k, v] of Object.entries(serveur)) {
+    if (v && typeof v === "object" && !Array.isArray(v)
+        && fusion[k] && typeof fusion[k] === "object" && !Array.isArray(fusion[k])) {
+      fusion[k] = { ...(fusion[k] as Dictionnaire), ...(v as Dictionnaire) };
+    } else {
+      fusion[k] = v;
+    }
   }
+  /* Pas de cache si les deux étaient vides : permet un rechargement
+     après ajout du fichier (hot-reload dev). */
+  if (Object.keys(fusion).length > 0) cacheDicos.set(code, fusion);
+  return fusion;
 }
 
 /** Résout « a.b.c » dans un dictionnaire arborescent. */

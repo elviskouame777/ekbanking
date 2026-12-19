@@ -608,6 +608,16 @@ export async function clientRoutes(app: FastifyInstance) {
       }),
     ]);
     if (!parentAcc) return reply.code(404).send({ error: "Compte parent introuvable." });
+    /* Audit : un livret rémunéré (SAVINGS) ne peut pas servir de compte
+       parent d'une carte enfant — son principe est le dépôt stable, pas
+       le paiement courant. Sans ce garde-fou, un parent pouvait créer une
+       carte enfant adossée à son livret à 2,50 % et voir le solde ponctionné
+       chaque fois que l'enfant payait, invalidant le calcul d'intérêts. */
+    if (parentAcc.type !== "CHECKING") {
+      return reply.code(400).send({
+        error: "Le compte parent d'une carte enfant doit être un compte courant (CHECKING).",
+      });
+    }
     if (!enfantMembership) {
       return reply.code(403).send({
         error: "Vous n'êtes pas co-titulaire du compte enfant indiqué.",

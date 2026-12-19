@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- EKBANKING — icône PWA + favicon. 512×512, safe zone 10 % pour
+     purpose:maskable. Le logo (lettre « E » stylisée sur disque vert
+     forêt #213A38, couleur primaire de la charte) tient dans un cercle
+     central de rayon 205 (409 / 512 = 80 %), ce qui laisse 51 pixels de
+     bordure de chaque côté : conforme à la safe zone minimum d'Android. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Fond pleine surface (pour purpose:maskable) -->
+  <rect width="512" height="512" fill="#213A38"/>
+  <!-- Disque secondaire pour l'icône any (donne un rendu détouré sur
+       surfaces claires sans que le E flotte dans le vide) -->
+  <circle cx="256" cy="256" r="200" fill="#5CA785"/>
+  <!-- Lettre « E » épaisse et large, centrée -->
+  <g fill="#F0EDDE" font-family="Montserrat, Inter, sans-serif" font-weight="800">
+    <rect x="166" y="138" width="180" height="40" rx="6"/>
+    <rect x="166" y="236" width="140" height="40" rx="6"/>
+    <rect x="166" y="334" width="180" height="40" rx="6"/>
+    <rect x="166" y="138" width="40" height="236" rx="6"/>
+  </g>
+</svg>
