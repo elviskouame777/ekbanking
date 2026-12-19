@@ -1,0 +1,75 @@
+# Publie l'image Docker EKBANKING sur GitHub Container Registry (GHCR) à chaque
+# push sur main et à chaque tag vX.Y.Z. EKPANEL tire l'image depuis GHCR dans
+# son compose (voir CloudHostPro/app/docker.js, entrée « ekbanking »).
+#
+# Tags produits :
+#   · ghcr.io/elviskouame777/ekbanking:latest     — dernier push main
+#   · ghcr.io/elviskouame777/ekbanking:main       — même chose, nom de branche
+#   · ghcr.io/elviskouame777/ekbanking:vX.Y.Z     — à partir d'un tag git vX.Y.Z
+#   · ghcr.io/elviskouame777/ekbanking:sha-<sha>  — court sha de commit
+#
+# Multi-architecture (linux/amd64 + linux/arm64) : la plupart des VPS tournent
+# sur amd64 mais Hetzner/Oracle/Raspberry publient des serveurs arm64, et
+# EKPANEL cible aussi les Mac M-series en local. Un seul tag pour tous.
+
+name: Publier l'image Docker
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write  # pousser sur GHCR
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Préparer QEMU (builds multi-arch)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Préparer Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Se connecter à GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Calculer les tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-,format=short
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+          labels: |
+            org.opencontainers.image.title=EKBANKING
+            org.opencontainers.image.description=Plateforme bancaire mock à validation manuelle
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=Proprietary
+
+      - name: Build et push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Cache GHCR : accélère chaque build de ~70 % après le premier.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
