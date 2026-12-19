@@ -1,0 +1,24 @@
+{
+  "email": {
+    "virement_recu": {
+      "sujet": "Ha recibido una transferencia de {{montant}}",
+      "corps": "Hola {{prenom}},\n\nSe ha abonado en su cuenta {{compte}} una transferencia de {{montant}}.\nMotivo: {{motif}}\n\nSaldo disponible: {{solde}}\n\nAtentamente,\nSu banco"
+    },
+    "virement_envoye": {
+      "sujet": "Su transferencia de {{montant}} se ha ejecutado",
+      "corps": "Hola {{prenom}},\n\nSu transferencia de {{montant}} a {{beneficiaire}} se ha ejecutado correctamente.\n\nNuevo saldo: {{solde}}\n\nAtentamente,\nSu banco"
+    },
+    "carte_bloquee": {
+      "sujet": "Su tarjeta {{masque}} ha sido bloqueada",
+      "corps": "Hola {{prenom}},\n\nSu tarjeta {{masque}} acaba de ser bloqueada a petición suya.\nMotivo: {{motif}}\n\nPuede solicitar una nueva tarjeta desde su área de cliente.\n\nAtentamente,\nSu banco"
+    },
+    "connexion_nouvelle": {
+      "sujet": "Nuevo inicio de sesión en su área de cliente",
+      "corps": "Hola {{prenom}},\n\nSe detectó un inicio de sesión en su área de cliente el {{date}} desde {{appareil}}.\n\nSi no fue usted, cambie inmediatamente su contraseña.\n\nAtentamente,\nSu banco"
+    }
+  },
+  "sms": {
+    "code_2fa": "Su código de verificación EKBANKING: {{code}}. Válido {{minutes}} minutos.",
+    "virement_recu": "{{banque}}: +{{montant}} recibido de {{expediteur}}. Saldo: {{solde}}."
+  }
+}

@@ -1,0 +1,48 @@
+/* Login layout : CARTE FLOTTANTE GLASS.
+   Fond image bancaire plein écran, carte glassmorphism centrée. */
+
+body.auth-page {
+  background-image:
+    linear-gradient(135deg, rgba(10, 25, 35, 0.78) 0%, rgba(14, 35, 52, 0.85) 100%),
+    url('/shared/login-layouts/assets/skyline-dark.svg');
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+  min-height: 100vh;
+}
+
+main.auth-split {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+.auth-aside { display: none !important; }
+
+.auth-panel {
+  background: rgba(255, 255, 255, 0.08) !important;
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  width: 100%;
+  max-width: 440px;
+  padding: 44px 40px !important;
+  border-radius: 24px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  color: #fff;
+}
+.auth-container { width: 100%; }
+.auth-container h1, .auth-container h2, .auth-container label, .auth-container .auth-sub { color: #fff !important; }
+.auth-container p, .auth-container .hint { color: rgba(255, 255, 255, 0.7) !important; }
+.auth-container input, .auth-container select {
+  background: rgba(0, 0, 0, 0.25) !important;
+  color: #fff !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  backdrop-filter: blur(10px);
+}
+.auth-container input::placeholder { color: rgba(255, 255, 255, 0.4); }
+.auth-container input:focus {
+  border-color: rgba(255, 255, 255, 0.5) !important;
+  background: rgba(0, 0, 0, 0.4) !important;
+}

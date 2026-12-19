@@ -1,0 +1,218 @@
+/* ==========================================================================
+   EKBANKING — PRESET DE THÈME « banque-fr-classique »
+
+   Inspiration : BNP Paribas, Société Générale, LCL, Caisse d'Épargne.
+   Codes visuels de la banque française traditionnelle.
+
+   DISPOSITION — change réellement la structure visuelle sans toucher au HTML :
+     · double bandeau dans la topbar (un filet noir fin + la nav blanche)
+       obtenu par un ::before qui matérialise le bandeau d'enseigne ;
+     · barre verticale verte à gauche de chaque titre de section (filet
+       d'identité institutionnelle) ;
+     · cartes STRICTEMENT rectangulaires (border-radius 0), filet fin
+       gris, séparateur en haut vert — pas de coins arrondis, pas d'ombre ;
+     · boutons rectangulaires UPPERCASE avec filet coloré sous le label ;
+     · densité TABULAIRE : moins d'espacement, plus d'information
+       visible, comme un extrait de compte BNP.
+
+   CHARGÉE EN PLUS de shared/theme.css.
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@300;400;600;700&family=Source+Serif+4:wght@500;600;700&display=swap');
+
+:root {
+  --ek-green:        #009639;   /* vert BNP Paribas */
+  --ek-green-hover:  #007A2E;
+  --ek-green-press:  #005F24;
+  --ek-green-soft:   #E8F5EC;
+  --ek-green-050:    #F3FAF5;
+  --ek-mint:         #003D7A;   /* bleu institutionnel SG */
+  --ek-mint-hover:   #00305F;
+  --ek-mint-ink:     #002449;
+  --ek-cream:        #F4F4F2;   /* gris clair tabulaire */
+  --ek-cream-soft:   #FAFAF9;
+  --ek-cream-line:   #DADAD3;
+  --ek-font:         'Source Sans 3', 'Arial', system-ui, sans-serif;
+  --ek-font-serif:   'Source Serif 4', 'Georgia', serif;
+}
+
+/* ─── Base : densité tabulaire ────────────────────────────────────────── */
+body {
+  background: #FAFAF9;
+  color: #111111;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.container, main > .container { max-width: 1240px; padding-left: 24px; padding-right: 24px; }
+
+/* ─── Topbar : DOUBLE BANDEAU (noir fin + nav blanche) ────────────────── */
+.topbar, header.topbar {
+  background: #ffffff;
+  color: #111111;
+  border-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  position: relative;
+  box-shadow: inset 0 -3px 0 #009639, 0 1px 0 #DADAD3;
+}
+.topbar::before {
+  content: "BANQUE EN LIGNE  ·  ESPACE SÉCURISÉ";
+  display: block;
+  background: #0A0A0A;
+  color: #BFBFBF;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-align: right;
+  padding: 6px 24px;
+  font-family: var(--ek-font);
+  font-weight: 400;
+}
+.topbar > .container, header.topbar > .container {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+.topbar .brand, header.topbar .brand, .topbar a.brand {
+  font-family: var(--ek-font-serif);
+  color: #111111;
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+.topbar .brand small, .topbar .brand span {
+  color: #009639;
+  font-family: var(--ek-font);
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.topbar nav a, .topbar .nav a {
+  color: #333333;
+  font-weight: 600;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 10px 14px;
+  border-radius: 0;
+  position: relative;
+}
+.topbar nav a:hover, .topbar .nav a:hover { color: #009639; background: transparent; }
+.topbar nav a.active, .topbar .nav a.active {
+  color: #009639;
+  background: transparent;
+}
+.topbar nav a.active::after, .topbar .nav a.active::after {
+  content: "";
+  position: absolute;
+  left: 14px; right: 14px; bottom: -14px;
+  height: 3px; background: #009639;
+}
+
+/* ─── Titres de section : BARRE VERTICALE VERTE À GAUCHE ───────────────── */
+h1, h2, .section-title, .page-head h1 {
+  font-family: var(--ek-font-serif);
+  color: #111111;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  padding-left: 14px;
+  border-left: 4px solid #009639;
+  border-radius: 0;
+}
+h2 { font-size: 22px; }
+h1 { font-size: 28px; }
+
+/* ─── Cartes : RECTANGULAIRES STRICTES avec barre verte en haut ───────── */
+.card, .msg, .ledger, .tile {
+  background: #ffffff;
+  border: 1px solid #DADAD3;
+  border-top: 3px solid #009639;
+  border-radius: 0 !important;
+  box-shadow: none;
+  padding: 20px 22px;
+}
+
+/* ─── Boutons : RECTANGULAIRES uppercase, filet coloré sous label ─────── */
+.btn, button.btn, a.btn {
+  background: #009639;
+  color: #ffffff;
+  border: 1px solid #009639;
+  border-radius: 0;
+  padding: 11px 24px;
+  font-family: var(--ek-font);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  box-shadow: inset 0 -3px 0 rgba(0,0,0,0.12);
+  transition: background 0.12s;
+}
+.btn:hover, button.btn:hover { background: #007A2E; }
+.btn.secondary, .btn-secondary {
+  background: #ffffff;
+  color: #003D7A;
+  border: 1px solid #003D7A;
+  box-shadow: inset 0 -3px 0 #003D7A;
+}
+.btn.secondary:hover { background: #003D7A; color: #ffffff; }
+
+/* ─── Tableaux : EXTRAIT DE COMPTE BANCAIRE ────────────────────────────── */
+table { border-collapse: collapse; font-size: 13px; }
+table th {
+  background: #F4F4F2;
+  color: #666666;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+  border-bottom: 2px solid #009639;
+  padding: 10px 12px;
+  text-align: left;
+}
+table td { border-bottom: 1px solid #ECECE6; padding: 12px; }
+table tr:hover td { background: #FAFAF9; }
+
+/* ─── Formulaires : filet fin, label uppercase ─────────────────────────── */
+label {
+  color: #666666;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-bottom: 4px;
+}
+input, select, textarea {
+  border: 1px solid #C8C8BF !important;
+  border-radius: 0 !important;
+  background: #ffffff;
+  padding: 10px 12px;
+  font-family: var(--ek-font);
+}
+input:focus, select:focus, textarea:focus {
+  border-color: #009639 !important;
+  box-shadow: 0 0 0 1px #009639;
+  outline: none;
+}
+
+/* ─── Badges : rectangulaires fins ─────────────────────────────────────── */
+.badge, .pill, .tag {
+  border-radius: 0 !important;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding: 3px 8px;
+  font-weight: 700;
+}
+
+/* ─── Footer ───────────────────────────────────────────────────────────── */
+footer, .footer {
+  background: #0A0A0A;
+  color: #999999;
+  border-top: 3px solid #009639;
+  font-size: 12px;
+  padding: 28px 0;
+}
+footer a { color: #ffffff; }

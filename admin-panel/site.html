@@ -622,9 +622,104 @@
             <span class="preset-name">Afrique premium</span>
             <span class="preset-desc">Terracotta, vert baobab, motifs géométriques. Adapté à la devise XOF.</span>
           </button>
+          <button type="button" class="preset-tile" data-preset="banque-fr-classique" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#009639;"></span><span style="background:#003D7A;"></span><span style="background:#F4F4F2;"></span>
+            </span>
+            <span class="preset-name">Banque FR classique</span>
+            <span class="preset-desc">Double bandeau noir + nav blanche, cartes rectangulaires strictes, titres à barre verte. Inspiration BNP, SG, LCL.</span>
+          </button>
+          <button type="button" class="preset-tile" data-preset="banque-ca-royale" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#005DAA;"></span><span style="background:#FFBE00;"></span><span style="background:#F6F7F9;"></span>
+            </span>
+            <span class="preset-name">Banque CA royale</span>
+            <span class="preset-desc">Bleu royal + pastille jaune or, cartes très arrondies à ombre portée, chiffres financiers géants. Inspiration RBC, Scotiabank.</span>
+          </button>
+          <button type="button" class="preset-tile" data-preset="cooperative-mutualiste" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#006A4E;"></span><span style="background:#D97706;"></span><span style="background:#FAF6EC;"></span>
+            </span>
+            <span class="preset-name">Coopérative mutualiste</span>
+            <span class="preset-desc">Vert bouteille + crème, serif Lora, cartes à filet latéral coloré. Inspiration Desjardins, Crédit Mutuel.</span>
+          </button>
         </div>
         <div class="actions form-actions">
           <button type="button" id="save-preset">Appliquer ce thème</button>
+        </div>
+      </section>
+
+      <!-- ─── Pack 13.2 — Modèle de page de connexion ─────────────────
+           Indépendant du thème ci-dessus : chaque layout réorganise la
+           DISPOSITION de la page de connexion (split, carte glass,
+           plein écran, QR-first, biométrie-first). On peut combiner
+           n'importe quel thème avec n'importe quel layout. -->
+      <section class="card" id="login-layout-card" aria-labelledby="login-layout-title">
+        <div class="section-title"><h2 id="login-layout-title">Modèle de page de connexion</h2></div>
+        <p class="hint" style="margin-top:0;">
+          Chaque modèle réorganise la DISPOSITION de la page de connexion client (pas juste la couleur).
+          Indépendant du thème : combinez-les librement. S'applique à /app/login.html.
+        </p>
+        <div class="preset-grid" role="radiogroup" aria-label="Modèle de page de connexion">
+          <button type="button" class="preset-tile" data-login-layout="defaut" role="radio" aria-checked="true">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#213A38;"></span><span style="background:#F0EDDE;"></span><span style="background:#FFFFFF;"></span>
+            </span>
+            <span class="preset-name">Par défaut</span>
+            <span class="preset-desc">Disposition historique split-screen EKBANKING : aside à gauche + formulaire à droite.</span>
+          </button>
+          <button type="button" class="preset-tile" data-login-layout="split" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#213A38;"></span><span style="background:#5CA785;"></span><span style="background:#FFFFFF;"></span>
+            </span>
+            <span class="preset-name">Split-screen 50/50</span>
+            <span class="preset-desc">Aside coloré à gauche (accroche, points clés) + formulaire blanc à droite, moitié-moitié.</span>
+          </button>
+          <button type="button" class="preset-tile" data-login-layout="centered" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#FAFAF9;"></span><span style="background:#FFFFFF;"></span><span style="background:#5CA785;"></span>
+            </span>
+            <span class="preset-name">Centré minimaliste</span>
+            <span class="preset-desc">Carte blanche flottante au centre, fond en motif subtil. Aucun aside.</span>
+          </button>
+          <button type="button" class="preset-tile" data-login-layout="glass-card" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#0A1623;"></span><span style="background:#1A2F45;"></span><span style="background:rgba(255,255,255,0.15);border:1px solid #666;"></span>
+            </span>
+            <span class="preset-name">Carte flottante glass</span>
+            <span class="preset-desc">Skyline urbain en fond + carte glassmorphism blur. Fintech premium.</span>
+          </button>
+          <button type="button" class="preset-tile" data-login-layout="sidebar-narrow" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#1F3F3D;"></span><span style="background:#FFFFFF;"></span><span style="background:#5CA785;"></span>
+            </span>
+            <span class="preset-name">Bandeau latéral mince</span>
+            <span class="preset-desc">Image grand format à gauche (70%) + formulaire étroit à droite (30%).</span>
+          </button>
+          <button type="button" class="preset-tile" data-login-layout="fullscreen-steps" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#0E1117;"></span><span style="background:#22D3A4;"></span><span style="background:#FFFFFF;"></span>
+            </span>
+            <span class="preset-name">Full-screen étapes</span>
+            <span class="preset-desc">Plein écran dark, titre géant dégradé, champ mono XL. Style Linear / Vercel.</span>
+          </button>
+          <button type="button" class="preset-tile" data-login-layout="qr-first" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#213A38;"></span><span style="background:#FFFFFF;"></span><span style="background:#000000;"></span>
+            </span>
+            <span class="preset-name">QR code first</span>
+            <span class="preset-desc">QR code mis en avant façon WhatsApp Web, saisie numéro reléguée en secondaire.</span>
+          </button>
+          <button type="button" class="preset-tile" data-login-layout="biometric-first" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#F8FAFC;"></span><span style="background:#2E7D57;"></span><span style="background:#213A38;"></span>
+            </span>
+            <span class="preset-name">Biométrie first</span>
+            <span class="preset-desc">Grande pastille biométrique animée (Face ID / empreinte) + fallback numéro discret.</span>
+          </button>
+        </div>
+        <div class="actions form-actions">
+          <button type="button" id="save-login-layout">Appliquer ce modèle</button>
         </div>
       </section>
 
@@ -2146,6 +2241,39 @@
       putSettings({ themePreset: preset }, txt, byId("save-preset"));
     });
 
+    /* ─── Pack 13.2 — Modèle de page de connexion ─── */
+    var tileLoginLayout = document.querySelectorAll('#login-layout-card .preset-tile');
+    var LOGIN_LAYOUT_DEFAUT = "defaut";
+    function majTuilesLayout(layoutActif) {
+      for (var i = 0; i < tileLoginLayout.length; i++) {
+        var actif = tileLoginLayout[i].getAttribute("data-login-layout") === layoutActif;
+        tileLoginLayout[i].setAttribute("aria-checked", actif ? "true" : "false");
+      }
+    }
+    function layoutSelectionne() {
+      for (var i = 0; i < tileLoginLayout.length; i++) {
+        if (tileLoginLayout[i].getAttribute("aria-checked") === "true") {
+          return tileLoginLayout[i].getAttribute("data-login-layout");
+        }
+      }
+      return LOGIN_LAYOUT_DEFAUT;
+    }
+    for (var li = 0; li < tileLoginLayout.length; li++) {
+      (function (tile) {
+        tile.addEventListener("click", function () {
+          majTuilesLayout(tile.getAttribute("data-login-layout"));
+        });
+      })(tileLoginLayout[li]);
+    }
+    byId("save-login-layout").addEventListener("click", function () {
+      clearFlash();
+      var layout = layoutSelectionne();
+      var txt = layout === "defaut"
+        ? "Modèle de connexion par défaut rétabli. Rechargez /app/login.html pour voir le rendu."
+        : "Modèle « " + layout + " » enregistré. Rechargez /app/login.html pour voir le rendu.";
+      putSettings({ loginLayout: layout }, txt, byId("save-login-layout"));
+    });
+
     var themePrimaryInput = byId("theme-primary");
     var themeAccentInput  = byId("theme-accent");
     var themeSurfaceInput = byId("theme-surface");
@@ -2321,6 +2449,7 @@
          Réglages absents (base antérieure à la migration) ⇒ on retombe sur
          les valeurs par défaut — exactement le rendu d'aujourd'hui. */
       majTuilesPreset(s.themePreset || PRESET_DEFAUT);
+      majTuilesLayout(s.loginLayout || LOGIN_LAYOUT_DEFAUT);
       themePrimaryInput.value  = HEX_RE.test(s.themePrimary || "") ? s.themePrimary : THEME_DEFAUTS.primary;
       themeAccentInput.value   = HEX_RE.test(s.themeAccent  || "") ? s.themeAccent  : THEME_DEFAUTS.accent;
       themeSurfaceInput.value  = HEX_RE.test(s.themeSurface || "") ? s.themeSurface : THEME_DEFAUTS.surface;

@@ -1,0 +1,231 @@
+/* ==========================================================================
+   EKBANKING — PRESET DE THÈME « cooperative-mutualiste »
+
+   Inspiration : Desjardins (Québec), Crédit Mutuel, Crédit Agricole
+   Mutuel, Banque Populaire. Codes visuels de la coopérative/mutuelle :
+   chaleureux, humain, vert bouteille et pastel.
+
+   DISPOSITION — change réellement la structure visuelle sans toucher au HTML :
+     · topbar HAUTE (nav éclatée en deux lignes) avec signature en
+       filigrane à droite ;
+     · cartes ARRONDIES à 20px avec filet coloré sur le côté gauche
+       (code chapitre) selon le type ;
+     · effet « page papier » : fond légèrement texturé en très pâle,
+       ombres ultra-douces, bordure crème ;
+     · titres LARGE serif humaniste (Lora) ;
+     · boutons GROS (padding 14px), coins arrondis 12px, pas de
+       uppercase — ton accueillant plutôt qu'institutionnel ;
+     · tableaux à zébrage vert pastel, pas de bordures dures.
+
+   CHARGÉE EN PLUS de shared/theme.css.
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Lora:wght@500;600;700&family=Open+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --ek-green:        #006A4E;   /* vert bouteille Desjardins/CM */
+  --ek-green-hover:  #00563F;
+  --ek-green-press:  #004030;
+  --ek-green-soft:   #E4F2EC;
+  --ek-green-050:    #F2F8F5;
+  --ek-mint:         #D97706;   /* orange chaleureux accent */
+  --ek-mint-hover:   #B35F05;
+  --ek-mint-ink:     #8A4A04;
+  --ek-cream:        #FAF6EC;   /* papier crème */
+  --ek-cream-soft:   #FDFBF4;
+  --ek-cream-line:   #EDE5D0;
+  --ek-font:         'Open Sans', 'Segoe UI', system-ui, sans-serif;
+  --ek-font-serif:   'Lora', 'Georgia', serif;
+}
+
+body {
+  background: #FDFBF4;
+  color: #1F2937;
+  font-size: 15px;
+  background-image:
+    radial-gradient(ellipse at top, rgba(0, 106, 78, 0.025) 0%, transparent 60%),
+    radial-gradient(ellipse at bottom right, rgba(217, 119, 6, 0.02) 0%, transparent 50%);
+}
+
+/* ─── Topbar HAUTE à deux niveaux apparents ───────────────────────────── */
+.topbar, header.topbar {
+  background: #ffffff;
+  color: #1F2937;
+  border-bottom: 0;
+  padding-top: 20px;
+  padding-bottom: 18px;
+  box-shadow: 0 2px 20px rgba(0, 106, 78, 0.08);
+  position: relative;
+}
+.topbar::before {
+  content: "Votre coopérative financière";
+  position: absolute;
+  top: 8px;
+  right: 24px;
+  font-family: var(--ek-font-serif);
+  font-style: italic;
+  color: #006A4E;
+  font-size: 12px;
+  opacity: 0.6;
+}
+.topbar .brand, header.topbar .brand, .topbar a.brand {
+  font-family: var(--ek-font-serif);
+  color: #006A4E;
+  font-weight: 700;
+  font-size: 24px;
+  letter-spacing: -0.01em;
+}
+.topbar .brand span, .topbar .brand small {
+  font-family: var(--ek-font);
+  color: #D97706;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.topbar nav a, .topbar .nav a {
+  color: #1F2937;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+.topbar nav a:hover, .topbar .nav a:hover {
+  color: #006A4E;
+  background: #E4F2EC;
+}
+.topbar nav a.active, .topbar .nav a.active {
+  background: #006A4E;
+  color: #ffffff;
+}
+
+/* ─── Titres large serif humaniste ────────────────────────────────────── */
+h1, .page-head h1 {
+  font-family: var(--ek-font-serif);
+  font-weight: 700;
+  font-size: 32px;
+  letter-spacing: -0.015em;
+  color: #004030;
+  line-height: 1.2;
+}
+h2, .section-title {
+  font-family: var(--ek-font-serif);
+  font-weight: 600;
+  font-size: 22px;
+  color: #006A4E;
+}
+.salutation {
+  font-family: var(--ek-font-serif);
+  font-style: italic;
+  color: #006A4E;
+  font-size: 18px;
+}
+
+/* ─── Cartes « papier » avec filet coloré à gauche ────────────────────── */
+.card, .msg, .ledger, .tile {
+  background: #ffffff;
+  border: 1px solid #EDE5D0;
+  border-left: 4px solid #006A4E;
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(0, 64, 48, 0.04), 0 8px 24px rgba(0, 64, 48, 0.04);
+  padding: 22px 26px;
+}
+.card.accent, .msg.accent { border-left-color: #D97706; }
+
+/* ─── Boutons : GROS, arrondis, accueillants ──────────────────────────── */
+.btn, button.btn, a.btn {
+  background: #006A4E;
+  color: #ffffff;
+  border: 0;
+  border-radius: 12px;
+  padding: 13px 26px;
+  font-family: var(--ek-font);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0;
+  text-transform: none;
+  transition: all 0.15s;
+}
+.btn:hover, button.btn:hover {
+  background: #00563F;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(0, 106, 78, 0.25);
+}
+.btn.secondary, .btn-secondary {
+  background: transparent;
+  color: #006A4E;
+  border: 2px solid #006A4E;
+  padding: 11px 24px;
+}
+.btn.secondary:hover { background: #E4F2EC; }
+.btn.accent {
+  background: #D97706;
+}
+.btn.accent:hover { background: #B35F05; }
+
+/* ─── Formulaires : arrondis doux, étiquettes serif ───────────────────── */
+label {
+  color: #006A4E;
+  font-family: var(--ek-font-serif);
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+input, select, textarea {
+  border: 1.5px solid #EDE5D0 !important;
+  border-radius: 10px !important;
+  background: #FDFBF4;
+  padding: 12px 14px;
+  font-family: var(--ek-font);
+  font-size: 15px;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: #006A4E !important;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(0, 106, 78, 0.12);
+  outline: none;
+}
+
+/* ─── Badges arrondis chauds ──────────────────────────────────────────── */
+.badge, .pill, .tag {
+  border-radius: 999px !important;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 4px 12px;
+  background: #E4F2EC;
+  color: #004030;
+}
+.badge.accent, .pill.accent { background: #FEF3C7; color: #8A4A04; }
+
+/* ─── Tableaux : zébrage vert pastel, pas de bordures dures ───────────── */
+table { border-collapse: collapse; }
+table th {
+  background: transparent;
+  color: #006A4E;
+  font-family: var(--ek-font-serif);
+  font-weight: 600;
+  font-size: 14px;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 2px solid #006A4E;
+}
+table td { padding: 14px; border: 0; }
+table tr:nth-child(even) td { background: #F2F8F5; }
+table tr:hover td { background: #E4F2EC; }
+
+/* ─── Footer : vert bouteille profond ─────────────────────────────────── */
+footer, .footer {
+  background: #004030;
+  color: #C9E0D5;
+  padding: 40px 0 28px;
+  font-size: 14px;
+}
+footer a { color: #F4C27F; }
+footer a:hover { color: #ffffff; }

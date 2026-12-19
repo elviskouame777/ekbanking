@@ -110,25 +110,32 @@ export async function crediterInteretsDuMois(
          un verrou — ici on ne passe PAS par un Transfer, on fait un
          crédit interne). */
       await prisma.$transaction(async (tx) => {
+        /* Vérification du statut dans la transaction : pas de verrou
+           nécessaire ici parce que l'update suivant utilise `increment`,
+           qui compile en `SET balance = balance + x` côté Postgres —
+           atomique au niveau de la ligne, immunisé contre les lost-updates
+           que produirait un `findUnique → calcul → update` concurrent
+           avec un virement sortant dans sa propre transaction. */
         const compte = await tx.account.findUnique({
           where: { id: livret.id },
-          select: { balance: true, status: true },
+          select: { status: true },
         });
         if (!compte || compte.status !== "ACTIVE") return;
-        const nouveau = compte.balance.plus(montant);
-        await tx.account.update({
+
+        const majoree = await tx.account.update({
           where: { id: livret.id },
           data: {
-            balance: nouveau,
+            balance: { increment: montant },
             interestLastCreditedAt: now,
           },
+          select: { balance: true },
         });
         await tx.ledgerEntry.create({
           data: {
             accountId: livret.id,
             type: "CREDIT",
             amount: montant,
-            balanceAfter: nouveau,
+            balanceAfter: majoree.balance,
             note: `Intérêts du mois ${moisCourant}`,
           },
         });

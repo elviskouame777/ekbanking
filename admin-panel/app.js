@@ -879,6 +879,113 @@ function promptSuppressionVirement(impact) {
   });
 }
 
+/**
+ * Modale « Carte activée » qui remplace le alert() historique où PAN
+ * et CVV s'affichaient en clair dans une boîte screenshotable / loggeable.
+ *
+ * Défenses posées :
+ *  · PAN et CVV masqués par défaut (••••), 4 derniers du PAN seuls visibles.
+ *  · Bouton « Révéler 15 s » par champ, puis remasquage automatique.
+ *  · Bouton « Copier » qui pousse la valeur dans le presse-papier sans
+ *    jamais l'afficher — utile pour un conseiller qui colle dans un SMS
+ *    client sans que la valeur apparaisse à l'écran.
+ *  · Fermeture explicite (le conseiller choisit son moment).
+ *
+ * C'est un compromis : le PAN et le CVV restent récupérables via les
+ * devtools (c'est inévitable dès que l'UI les manipule), mais plus par
+ * un simple screenshot / un passant derrière l'épaule.
+ */
+function revealCardSensitive(data) {
+  return new Promise((resolve) => {
+    const pan = String(data.cardNumber || "");
+    const cvv = String(data.cvv || "");
+    const exp = `${String(data.expiryMonth || "").padStart(2, "0")}/${data.expiryYear || ""}`;
+    const dernier4 = pan.slice(-4);
+    const panMasque = pan.length > 4 ? ("•".repeat(pan.length - 4) + dernier4) : "••••";
+    const cvvMasque = "•".repeat(Math.max(3, cvv.length));
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="card-sensitive-title" style="min-width:min(420px, 92vw);">
+        <h3 id="card-sensitive-title">Carte activée</h3>
+        <p class="hint" style="margin-top:0;">
+          Communiquez ces informations au client en personne, par courrier ou par SMS sécurisé.
+          Les champs sensibles sont masqués par défaut.
+        </p>
+        <div style="display:grid; grid-template-columns:auto 1fr auto auto; gap:var(--ek-sp-2) var(--ek-sp-3); align-items:center; margin-top:var(--ek-sp-4);">
+          <strong>Numéro</strong>
+          <code id="pan-field" style="font-size:1.05em; letter-spacing:0.05em;">${esc(panMasque)}</code>
+          <button type="button" class="secondary" data-reveal="pan">Révéler 15 s</button>
+          <button type="button" class="secondary" data-copy="pan">Copier</button>
+
+          <strong>CVV</strong>
+          <code id="cvv-field" style="font-size:1.05em; letter-spacing:0.15em;">${esc(cvvMasque)}</code>
+          <button type="button" class="secondary" data-reveal="cvv">Révéler 15 s</button>
+          <button type="button" class="secondary" data-copy="cvv">Copier</button>
+
+          <strong>Expiration</strong>
+          <code style="font-size:1.05em;">${esc(exp)}</code>
+          <span></span><span></span>
+        </div>
+        <p class="hint" id="card-sensitive-msg" role="status" aria-live="polite" style="min-height:1.4em;"></p>
+        <div class="actions" style="margin-top:var(--ek-sp-5); justify-content:flex-end;">
+          <button type="button" id="card-sensitive-close">Fermer</button>
+        </div>
+      </div>`;
+    document.body.appendChild(backdrop);
+
+    const panEl = backdrop.querySelector("#pan-field");
+    const cvvEl = backdrop.querySelector("#cvv-field");
+    const msgEl = backdrop.querySelector("#card-sensitive-msg");
+    let panTimer = null;
+    let cvvTimer = null;
+
+    const remasquer = (quoi) => {
+      if (quoi === "pan") panEl.textContent = panMasque;
+      if (quoi === "cvv") cvvEl.textContent = cvvMasque;
+    };
+    const flash = (txt) => {
+      msgEl.textContent = txt;
+      setTimeout(() => { if (msgEl.textContent === txt) msgEl.textContent = ""; }, 3000);
+    };
+
+    backdrop.querySelectorAll("[data-reveal]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const quoi = b.getAttribute("data-reveal");
+        if (quoi === "pan") {
+          panEl.textContent = pan;
+          if (panTimer) clearTimeout(panTimer);
+          panTimer = setTimeout(() => remasquer("pan"), 15_000);
+        } else {
+          cvvEl.textContent = cvv;
+          if (cvvTimer) clearTimeout(cvvTimer);
+          cvvTimer = setTimeout(() => remasquer("cvv"), 15_000);
+        }
+      });
+    });
+    backdrop.querySelectorAll("[data-copy]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const quoi = b.getAttribute("data-copy");
+        const valeur = quoi === "pan" ? pan : cvv;
+        try {
+          await navigator.clipboard.writeText(valeur);
+          flash(quoi === "pan" ? "Numéro copié." : "CVV copié.");
+        } catch (e) {
+          flash("Copie refusée par le navigateur.");
+        }
+      });
+    });
+    const cleanup = () => {
+      if (panTimer) clearTimeout(panTimer);
+      if (cvvTimer) clearTimeout(cvvTimer);
+      document.body.removeChild(backdrop);
+      resolve();
+    };
+    backdrop.querySelector("#card-sensitive-close").addEventListener("click", cleanup);
+  });
+}
+
 function promptReason(title, fieldLabel = "Raison") {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div");

@@ -1,0 +1,24 @@
+{
+  "email": {
+    "virement_recu": {
+      "sujet": "Sie haben eine Überweisung von {{montant}} erhalten",
+      "corps": "Hallo {{prenom}},\n\nEine Überweisung von {{montant}} wurde soeben Ihrem Konto {{compte}} gutgeschrieben.\nVerwendungszweck: {{motif}}\n\nVerfügbares Guthaben: {{solde}}\n\nMit freundlichen Grüßen,\nIhre Bank"
+    },
+    "virement_envoye": {
+      "sujet": "Ihre Überweisung über {{montant}} wurde ausgeführt",
+      "corps": "Hallo {{prenom}},\n\nIhre Überweisung über {{montant}} an {{beneficiaire}} wurde erfolgreich ausgeführt.\n\nNeues Guthaben: {{solde}}\n\nMit freundlichen Grüßen,\nIhre Bank"
+    },
+    "carte_bloquee": {
+      "sujet": "Ihre Karte {{masque}} wurde gesperrt",
+      "corps": "Hallo {{prenom}},\n\nIhre Karte {{masque}} wurde auf Ihren Wunsch gesperrt.\nGrund: {{motif}}\n\nEine neue Karte können Sie in Ihrem Kundenbereich beantragen.\n\nMit freundlichen Grüßen,\nIhre Bank"
+    },
+    "connexion_nouvelle": {
+      "sujet": "Neue Anmeldung in Ihrem Kundenbereich",
+      "corps": "Hallo {{prenom}},\n\nEine Anmeldung in Ihrem Kundenbereich wurde am {{date}} von {{appareil}} festgestellt.\n\nFalls Sie das nicht waren, ändern Sie sofort Ihr Passwort.\n\nMit freundlichen Grüßen,\nIhre Bank"
+    }
+  },
+  "sms": {
+    "code_2fa": "Ihr EKBANKING-Verifizierungscode: {{code}}. Gültig für {{minutes}} Minuten.",
+    "virement_recu": "{{banque}}: +{{montant}} erhalten von {{expediteur}}. Saldo: {{solde}}."
+  }
+}

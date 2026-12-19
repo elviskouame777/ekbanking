@@ -910,6 +910,18 @@
       main.appendChild(el("div", "amount", money(a.balance, a.currency)));
       main.appendChild(el("div", "balance-meta", "Solde disponible"));
 
+      /* Pack 5 (audit 13.3) — Taux d'intérêt des livrets.
+         interestRateAnnualBps est en points de base (ex. 250 = 2,50 % / an).
+         Le crédit mensuel est posé par schedulerInteret.ts. Si le taux est
+         nul, on n'affiche rien pour ne pas encombrer un simple CHECKING. */
+      if (a.type === "SAVINGS" && typeof a.interestRateAnnualBps === "number" && a.interestRateAnnualBps > 0) {
+        const taux = (a.interestRateAnnualBps / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const rate = el("div", "balance-meta");
+        rate.style.marginTop = "2px";
+        rate.textContent = `Intérêts : ${taux} % / an, crédités mensuellement`;
+        main.appendChild(rate);
+      }
+
       /* CONTRE-VALEUR dans la devise de la banque, quand le compte est tenu
          dans une autre. Le serveur l'a déjà calculée (lib/fx.ts) : on n'ajoute
          pas une seconde arithmétique ici, qui pourrait diverger de la sienne.

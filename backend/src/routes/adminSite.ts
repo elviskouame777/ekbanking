@@ -12,6 +12,7 @@ import {
   POLICES_AUTORISEES,
   LOGIN_MODES_FOND,
   THEME_PRESETS_AUTORISES,
+  LOGIN_LAYOUTS_AUTORISES,
 } from "../lib/siteConfig.js";
 import { storeUpload, deleteUploadFile, UploadError, MAX_UPLOAD_BYTES } from "../lib/uploads.js";
 import { SUPPORTED_IBAN_COUNTRIES } from "../lib/iban.js";
@@ -172,6 +173,21 @@ const settingsSchema = z.object({
     .enum(THEME_PRESETS_AUTORISES, {
       errorMap: () => ({
         message: `Preset de thème inconnu. Choix admis : ${THEME_PRESETS_AUTORISES.join(", ")}.`,
+      }),
+    })
+    .optional(),
+
+  /**
+   * Modèle de page de connexion. Choix fermé, indépendant du thème : un
+   * admin peut combiner un preset « pro-banque » avec un layout
+   * « biometric-first », ou un preset « neo-sombre » avec un layout
+   * « fullscreen-steps ». Une valeur hors liste retombe sur 'defaut' côté
+   * lecture (bornerLoginLayout).
+   */
+  loginLayout: z
+    .enum(LOGIN_LAYOUTS_AUTORISES, {
+      errorMap: () => ({
+        message: `Modèle de page de connexion inconnu. Choix admis : ${LOGIN_LAYOUTS_AUTORISES.join(", ")}.`,
       }),
     })
     .optional(),

@@ -514,7 +514,11 @@
       el.querySelectorAll("[data-approve]").forEach(btn => btn.addEventListener("click", async () => {
         try {
           const data = await api(`/api/admin/cards/${btn.dataset.approve}/approve`, { method: "POST" });
-          alert(`Carte activée !\n\nNuméro: ${data.cardNumber}\nCVV: ${data.cvv}\nExpiration: ${String(data.expiryMonth).padStart(2,"0")}/${data.expiryYear}\n\n${data.message}`);
+          /* Modale copiable avec masquage par défaut et remasquage auto 15 s.
+             Remplace le alert() qui lâchait PAN + CVV en clair et était
+             screenshotable / copiable en un coup d'œil. Voir app.js
+             revealCardSensitive. */
+          await revealCardSensitive(data);
           refresh();
         } catch (e) { alert(e.message); }
       }));

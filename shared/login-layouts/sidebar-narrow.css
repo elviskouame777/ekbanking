@@ -1,0 +1,50 @@
+/* Login layout : BANDEAU LATÉRAL MINCE.
+   Image/visuel à gauche (70%), formulaire à droite dans une bande mince (30%). */
+
+body.auth-page { background: #fff; }
+
+main.auth-split {
+  display: grid !important;
+  grid-template-columns: 7fr 3fr !important;
+  min-height: 100vh;
+  gap: 0 !important;
+}
+
+.auth-aside {
+  background:
+    linear-gradient(120deg, rgba(33, 58, 56, 0.55) 0%, rgba(33, 58, 56, 0.15) 100%),
+    url('/shared/login-layouts/assets/banque-moderne.svg');
+  background-size: cover;
+  background-position: center;
+  color: #fff !important;
+  padding: 60px 72px !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 16px;
+  position: relative;
+}
+.auth-aside .brand { color: #fff !important; position: absolute; top: 36px; left: 72px; }
+.auth-aside h2 { color: #fff !important; font-size: 38px; line-height: 1.1; max-width: 520px; margin: 0; }
+.auth-aside p, .auth-aside li { color: rgba(255, 255, 255, 0.88) !important; max-width: 520px; }
+.auth-points { list-style: none; padding: 0; margin: 8px 0; max-width: 520px; }
+.auth-points li { padding: 4px 0 4px 24px; position: relative; font-size: 14px; }
+.auth-points li::before { content: "·"; position: absolute; left: 0; color: var(--ek-mint, #5CA785); font-size: 22px; line-height: 0.8; }
+.auth-legal { font-size: 11px; opacity: 0.55; margin-top: 16px; }
+
+.auth-panel {
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 48px 44px !important;
+  border-left: 1px solid rgba(0,0,0,0.05);
+}
+.auth-container { width: 100%; }
+
+@media (max-width: 900px) {
+  main.auth-split { grid-template-columns: 1fr !important; }
+  .auth-aside { padding: 44px 32px !important; min-height: 240px; }
+  .auth-aside h2 { font-size: 24px; }
+  .auth-aside .brand { position: static; }
+}

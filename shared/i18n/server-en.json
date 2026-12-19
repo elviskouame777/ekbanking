@@ -2,19 +2,19 @@
   "email": {
     "virement_recu": {
       "sujet": "You received a transfer of {{montant}}",
-      "corps": "Hello {{prenom}},\n\nA transfer of {{montant}} has just been credited to your account {{compte}}.\nMemo: {{motif}}\n\nAvailable balance: {{solde}}\n\nKind regards,\nYour bank"
+      "corps": "Hello {{prenom}},\n\nA transfer of {{montant}} was just credited to your account {{compte}}.\nReason: {{motif}}\n\nAvailable balance: {{solde}}\n\nSincerely,\nYour bank"
     },
     "virement_envoye": {
-      "sujet": "Your transfer of {{montant}} has been completed",
-      "corps": "Hello {{prenom}},\n\nYour transfer of {{montant}} to {{beneficiaire}} has been completed successfully.\n\nNew balance: {{solde}}\n\nKind regards,\nYour bank"
+      "sujet": "Your transfer of {{montant}} has been executed",
+      "corps": "Hello {{prenom}},\n\nYour transfer of {{montant}} to {{beneficiaire}} has been executed successfully.\n\nNew balance: {{solde}}\n\nSincerely,\nYour bank"
     },
     "carte_bloquee": {
       "sujet": "Your card {{masque}} has been blocked",
-      "corps": "Hello {{prenom}},\n\nYour card {{masque}} has been blocked at your request.\nReason: {{motif}}\n\nA new card can be requested from your customer area.\n\nKind regards,\nYour bank"
+      "corps": "Hello {{prenom}},\n\nYour card {{masque}} has just been blocked at your request.\nReason: {{motif}}\n\nA new card can be requested from your client area.\n\nSincerely,\nYour bank"
     },
     "connexion_nouvelle": {
-      "sujet": "New sign-in to your customer area",
-      "corps": "Hello {{prenom}},\n\nA sign-in to your customer area was detected on {{date}} from {{appareil}}.\n\nIf this wasn't you, change your password immediately.\n\nKind regards,\nYour bank"
+      "sujet": "New login to your client area",
+      "corps": "Hello {{prenom}},\n\nA login to your client area was detected on {{date}} from {{appareil}}.\n\nIf this wasn't you, change your password immediately.\n\nSincerely,\nYour bank"
     }
   },
   "sms": {
