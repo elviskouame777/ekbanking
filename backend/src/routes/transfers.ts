@@ -233,6 +233,15 @@ export function clientTransferView(transfer: Transfer) {
     documentVerifiedAt: transfer.documentVerifiedAt,
     cancelledAt: transfer.cancelledAt,
     completedAt: transfer.completedAt,
+    /* Pack 3 — Programmation / récurrence / instantané : exposés pour que
+       l'espace client puisse afficher « Programmé le 15/01 », « Mensuel
+       jusqu'au 31/12 » et un badge URGENT, et pour que l'admin voie la même
+       information dans sa propre vue (admin.ts réutilise ce view). */
+    scheduledFor: transfer.scheduledFor,
+    recurringFreq: transfer.recurringFreq,
+    recurringUntil: transfer.recurringUntil,
+    parentTransferId: transfer.parentTransferId,
+    isInstantRequested: transfer.isInstantRequested,
   };
 }
 
@@ -419,13 +428,61 @@ const beneficiaryCreateSchema = z
     foreignAccountNumber: v.foreignAccountNumber || undefined,
   }));
 
-const transferCreateSchema = z.object({
-  beneficiaryId: z.string().uuid("Bénéficiaire invalide"),
-  amount: z.number().positive("Le montant doit être strictement positif").finite(),
-  note: z.string().trim().max(280).optional(),
-  /// Optionnel : si le client n'a qu'un seul compte, on le déduit.
-  fromAccountId: z.string().uuid().optional(),
-});
+/* Pack 3 — Fréquences de récurrence admises. La casse de l'enum Prisma n'est
+   pas imposée côté API : on reçoit en MAJUSCULES ou en kebab-case et on
+   normalise à l'enregistrement. */
+const FREQUENCES_RECURRENCE = ["WEEKLY", "MONTHLY", "QUARTERLY", "YEARLY"] as const;
+type FrequenceRecurrence = (typeof FREQUENCES_RECURRENCE)[number];
+
+const transferCreateSchema = z
+  .object({
+    beneficiaryId: z.string().uuid("Bénéficiaire invalide"),
+    amount: z.number().positive("Le montant doit être strictement positif").finite(),
+    note: z.string().trim().max(280).optional(),
+    /// Optionnel : si le client n'a qu'un seul compte, on le déduit.
+    fromAccountId: z.string().uuid().optional(),
+    /* Pack 3 — Programmation. ISO 8601 (datetime-local du navigateur donne ça).
+       Si posée ET > maintenant, le virement est créé en SCHEDULED, un ticker le
+       promeut en PENDING à l'heure dite. Omise ou dans le passé = exécution
+       immédiate (comportement historique). */
+    scheduledFor: z.string().datetime({ offset: true }).optional(),
+    /* Récurrence : fréquence + date de fin optionnelle. Sans scheduledFor on
+       refuse (récurrence sans point de départ = non-sens — le client doit
+       choisir la première exécution, même si c'est aujourd'hui). */
+    recurringFreq: z.enum(FREQUENCES_RECURRENCE).optional(),
+    recurringUntil: z.string().datetime({ offset: true }).optional(),
+    /* Instantané : simple drapeau UI, affiche « URGENT » dans la file admin. */
+    isInstantRequested: z.boolean().optional(),
+  })
+  .refine((v) => !v.recurringFreq || v.scheduledFor, {
+    message: "Un virement récurrent doit avoir une première date d'exécution (scheduledFor).",
+    path: ["recurringFreq"],
+  })
+  .refine((v) => !v.recurringUntil || v.recurringFreq, {
+    message: "recurringUntil n'a de sens qu'avec recurringFreq.",
+    path: ["recurringUntil"],
+  });
+
+/* Pack 3 — Décalage temporel en avant selon la fréquence. Ne touche pas au
+   fuseau horaire : setMonth/setDate/setFullYear restent en heure locale de la
+   base, ce qui est le comportement Postgres attendu pour « dans 1 mois ». */
+export function prochaineDateRecurrence(from: Date, freq: FrequenceRecurrence): Date {
+  const d = new Date(from.getTime());
+  switch (freq) {
+    case "WEEKLY":
+      d.setDate(d.getDate() + 7);
+      return d;
+    case "MONTHLY":
+      d.setMonth(d.getMonth() + 1);
+      return d;
+    case "QUARTERLY":
+      d.setMonth(d.getMonth() + 3);
+      return d;
+    case "YEARLY":
+      d.setFullYear(d.getFullYear() + 1);
+      return d;
+  }
+}
 
 const codeSubmitSchema = z.object({
   code: z
@@ -767,6 +824,28 @@ async function clientTransferRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: "Solde insuffisant" });
     }
 
+    /* Pack 3 — Champs de programmation / récurrence / instantané.
+       Validés dans le schéma ; ici on décide juste si le virement démarre en
+       SCHEDULED (futur) ou PENDING (maintenant). La valeur finale de
+       `status` est posée dans chaque branche INTERNAL/EXTERNAL plus bas, à
+       partir de ce calcul. */
+    const nowMs = Date.now();
+    const scheduledFor = data.scheduledFor ? new Date(data.scheduledFor) : null;
+    const recurringUntil = data.recurringUntil ? new Date(data.recurringUntil) : null;
+    if (scheduledFor && recurringUntil && recurringUntil < scheduledFor) {
+      return reply.code(400).send({
+        error: "La date de fin de récurrence doit être après la première exécution.",
+      });
+    }
+    const estProgramme = !!(scheduledFor && scheduledFor.getTime() > nowMs);
+    const statutInitial = estProgramme ? "SCHEDULED" : "PENDING";
+    const champsProgrammation = {
+      scheduledFor,
+      recurringFreq: data.recurringFreq ?? null,
+      recurringUntil,
+      isInstantRequested: !!data.isInstantRequested,
+    };
+
     if (beneficiary.kind === "INTERNAL") {
       if (!beneficiary.accountNumber) {
         return reply.code(400).send({ error: "Bénéficiaire interne sans numéro de compte." });
@@ -813,11 +892,15 @@ async function clientTransferRoutes(app: FastifyInstance) {
           amount,
           currency: fromAccount.currency,
           note: data.note,
-          status: "PENDING",
+          status: statutInitial,
           progress: 10,
+          ...champsProgrammation,
         },
       });
-      alerterVirementCree(userId, transfer, fromAccount.accountNumber);
+      /* Une création SCHEDULED ne doit pas alerter immédiatement comme si on
+         venait d'ordonner un virement : l'admin n'a rien à faire aujourd'hui.
+         Le ticker enverra l'alerte au moment de la promotion PENDING. */
+      if (!estProgramme) alerterVirementCree(userId, transfer, fromAccount.accountNumber);
       return reply.code(201).send(clientTransferView(transfer));
     }
 
@@ -847,11 +930,12 @@ async function clientTransferRoutes(app: FastifyInstance) {
         amount,
         currency: fromAccount.currency,
         note: data.note,
-        status: "PENDING",
+        status: statutInitial,
         progress: 10,
+        ...champsProgrammation,
       },
     });
-    alerterVirementCree(userId, transfer, fromAccount.accountNumber);
+    if (!estProgramme) alerterVirementCree(userId, transfer, fromAccount.accountNumber);
     return reply.code(201).send(clientTransferView(transfer));
   });
 
@@ -1209,6 +1293,57 @@ async function adminTransferRoutes(app: FastifyInstance) {
     // intermédiaires (25 / 50 / 75 %) ne déclenchent aucun courrier : un e-mail
     // à chaque étape noierait le client et étalerait son activité bancaire.
     alerterClientVirement("virement_execute", completed);
+
+    /* Pack 3 — RÉCURRENCE : à l'exécution d'un virement récurrent, on crée
+       automatiquement la prochaine occurrence SCHEDULED. Le lien de parenté
+       (parentTransferId) remonte toute la chaîne au premier virement de la
+       série, pour que « 12 passés, 3 à venir » reste lisible. Si la prochaine
+       date dépasse recurringUntil, on arrête la série. */
+    if (completed.recurringFreq) {
+      try {
+        const freq = completed.recurringFreq as FrequenceRecurrence;
+        const base = completed.scheduledFor ?? completed.completedAt ?? new Date();
+        const prochaineDate = prochaineDateRecurrence(base, freq);
+        const limite = completed.recurringUntil;
+        if (!limite || prochaineDate <= limite) {
+          const parentId = completed.parentTransferId ?? completed.id;
+          await prisma.transfer.create({
+            data: {
+              kind: completed.kind,
+              fromAccountId: completed.fromAccountId,
+              toAccountId: completed.toAccountId,
+              beneficiaryId: completed.beneficiaryId,
+              beneficiaryName: completed.beneficiaryName,
+              beneficiaryIban: completed.beneficiaryIban,
+              beneficiaryCountry: completed.beneficiaryCountry,
+              beneficiaryChannel: completed.beneficiaryChannel,
+              beneficiaryBic: completed.beneficiaryBic,
+              beneficiaryBankName: completed.beneficiaryBankName,
+              beneficiaryTransitNumber: completed.beneficiaryTransitNumber,
+              beneficiaryInstitutionNumber: completed.beneficiaryInstitutionNumber,
+              beneficiaryRoutingNumber: completed.beneficiaryRoutingNumber,
+              beneficiaryForeignAccountNumber: completed.beneficiaryForeignAccountNumber,
+              amount: completed.amount,
+              currency: completed.currency,
+              note: completed.note,
+              status: "SCHEDULED",
+              progress: 10,
+              scheduledFor: prochaineDate,
+              recurringFreq: completed.recurringFreq,
+              recurringUntil: completed.recurringUntil,
+              parentTransferId: parentId,
+              isInstantRequested: false,
+            },
+          });
+        }
+      } catch (err) {
+        /* On ne casse pas l'exécution déjà réussie du virement actuel pour un
+           problème de création de la suite : on loggue et on continue. L'admin
+           pourra recréer manuellement la prochaine occurrence si besoin. */
+        app.log.error({ err, id }, "Échec création prochaine occurrence récurrente");
+      }
+    }
+
     return reply.send({ message: "Virement exécuté (100 %).", transfer: completed });
   });
 

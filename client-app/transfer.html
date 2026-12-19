@@ -41,6 +41,39 @@
     font-size: 0.9375rem;
   }
 
+  /* Pack 3 — Bloc programmation : replié par défaut, ne doit pas peser
+     visuellement sur le parcours ordinaire du virement. */
+  .transfer-schedule {
+    margin-top: var(--ek-sp-4);
+    border: 1px solid var(--ek-line, #e4e8ec);
+    border-radius: 10px;
+    padding: 0;
+  }
+  .transfer-schedule summary {
+    cursor: pointer;
+    padding: 12px 16px;
+    font-weight: 500;
+    list-style: none;
+    user-select: none;
+  }
+  .transfer-schedule summary::-webkit-details-marker { display: none; }
+  .transfer-schedule summary::before { content: "▸"; display: inline-block; margin-right: 8px; transition: transform .15s; }
+  .transfer-schedule[open] summary::before { transform: rotate(90deg); }
+  .transfer-schedule[open] { padding: 0 16px 16px; }
+  .transfer-schedule .row { margin-top: 10px; }
+  .transfer-instant {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: var(--ek-sp-4);
+    padding: 10px 14px;
+    background: rgba(220,38,38,.04);
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .transfer-instant input { margin: 0; }
+
   /* Solde du compte sélectionné, sous le sélecteur. */
   .balance-hint { margin-top: 6px; font-variant-numeric: tabular-nums; }
   .balance-hint strong { color: var(--ek-green); font-weight: 600; }
@@ -310,6 +343,43 @@
           </div>
         </div>
 
+        <!-- Pack 3 — Programmation. Replié par défaut : un virement ordinaire
+             reste un clic. On ouvre la section si l'utilisateur veut
+             programmer ou activer la récurrence. -->
+        <details class="transfer-schedule" id="schedule-block">
+          <summary>Programmer ce virement <span class="hint">(optionnel)</span></summary>
+          <div class="row">
+            <div>
+              <label for="scheduledFor">Exécuter le</label>
+              <input type="datetime-local" id="scheduledFor" />
+              <p class="hint">Vide = dès validation. Une date future place le virement en attente jusqu'à l'échéance.</p>
+            </div>
+            <div>
+              <label for="recurringFreq">Répéter</label>
+              <select id="recurringFreq">
+                <option value="">Ne pas répéter</option>
+                <option value="WEEKLY">Chaque semaine</option>
+                <option value="MONTHLY">Chaque mois</option>
+                <option value="QUARTERLY">Chaque trimestre</option>
+                <option value="YEARLY">Chaque année</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label for="recurringUntil">Jusqu'au (optionnel)</label>
+              <input type="date" id="recurringUntil" />
+              <p class="hint">Sans date de fin, la série continue indéfiniment jusqu'à annulation.</p>
+            </div>
+          </div>
+        </details>
+
+        <!-- Virement instantané : simple drapeau visuel pour l'admin. -->
+        <label class="transfer-instant">
+          <input type="checkbox" id="isInstantRequested" />
+          <span>Virement urgent : afficher un badge « URGENT » à mon conseiller</span>
+        </label>
+
         <p class="form-note">
           <strong>Validation manuelle.</strong>
           Le virement sera exécuté après validation par un administrateur. L'argent
@@ -459,12 +529,14 @@
         COMPLETED: "Exécuté",
         REJECTED: "Rejeté",
         BLOCKED: "Mis en attente",
-        CANCELLED: "Annulé"
+        CANCELLED: "Annulé",
+        SCHEDULED: "Programmé"
       }[s] || s;
     }
 
     /* Le thème ne connaît que .pending / .completed / .active / .blocked /
-       .rejected / .suspended : on y ramène les statuts métier. */
+       .rejected / .suspended : on y ramène les statuts métier.
+       SCHEDULED partage la famille visuelle « pending » : pas encore exécuté. */
     function statusBadgeClass(s) {
       if (s === "COMPLETED") return "badge completed";
       if (s === "BLOCKED") return "badge blocked";
@@ -1530,13 +1602,60 @@
       };
       if (noteValue) body.note = noteValue;
 
+      /* Pack 3 — Programmation + récurrence + instantané. On envoie des
+         champs ISO 8601 que Zod côté serveur accepte en z.string().datetime(). */
+      var sf = document.getElementById("scheduledFor");
+      var rf = document.getElementById("recurringFreq");
+      var ru = document.getElementById("recurringUntil");
+      var ir = document.getElementById("isInstantRequested");
+      if (sf && sf.value) {
+        /* <input type="datetime-local"> donne "YYYY-MM-DDTHH:MM" sans fuseau.
+           On convertit en ISO avec offset local pour éviter que le serveur ne
+           l'interprète en UTC (un virement programmé 15h local ne doit pas
+           s'exécuter 15h UTC). */
+        var d = new Date(sf.value);
+        if (!isNaN(d.getTime())) {
+          if (d.getTime() <= Date.now()) {
+            showMsg(msgEl, "La date d'exécution doit être dans le futur.", "error");
+            sf.focus();
+            return;
+          }
+          body.scheduledFor = d.toISOString();
+        }
+      }
+      if (rf && rf.value) {
+        if (!body.scheduledFor) {
+          showMsg(msgEl, "Pour un virement récurrent, choisissez d'abord une première date d'exécution.", "error");
+          sf && sf.focus();
+          return;
+        }
+        body.recurringFreq = rf.value;
+        if (ru && ru.value) {
+          /* <input type="date"> donne "YYYY-MM-DD" → on fixe à 23:59 pour que
+             la dernière occurrence soit bien incluse dans la fenêtre. */
+          var dUntil = new Date(ru.value + "T23:59:59");
+          if (!isNaN(dUntil.getTime())) body.recurringUntil = dUntil.toISOString();
+        }
+      }
+      if (ir && ir.checked) body.isInstantRequested = true;
+
       submitBtn.disabled = true;
       state.busy = true;
       try {
         await api("/api/client/transfers", { method: "POST", body: body });
-        showMsg(msgEl, "Demande de virement envoyée. Suivez son avancement ci-dessous.", "success");
+        var programme = !!body.scheduledFor;
+        showMsg(msgEl, programme
+          ? "Virement programmé : il sera soumis à validation à la date demandée."
+          : "Demande de virement envoyée. Suivez son avancement ci-dessous.",
+          "success");
         amountInput.value = "";
         document.getElementById("note").value = "";
+        if (sf) sf.value = "";
+        if (rf) rf.value = "";
+        if (ru) ru.value = "";
+        if (ir) ir.checked = false;
+        var block = document.getElementById("schedule-block");
+        if (block) block.open = false;
         state.busy = false;
         state.signature = null; // force le repeint : une carte apparaît
         await Promise.all([loadAccounts(), loadTransfers()]);

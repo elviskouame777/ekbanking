@@ -72,6 +72,7 @@
         <select id="status-filter" style="width:auto;min-width:210px;">
           <option value="">Tous les statuts</option>
           <option value="PENDING" selected>En attente</option>
+          <option value="SCHEDULED">Programmés (futurs)</option>
           <option value="BLOCKED">Mis en attente</option>
           <option value="COMPLETED">Exécutés</option>
           <option value="REJECTED">Rejetés</option>
@@ -104,7 +105,17 @@
       REJECTED: "Rejeté",
       BLOCKED: "Mis en attente",
       CANCELLED: "Annulé",
+      SCHEDULED: "Programmé",
     };
+
+    /* Pack 3 — Libellé lisible d'une fréquence de récurrence Prisma. */
+    const FREQ_LABEL = {
+      WEEKLY: "chaque semaine",
+      MONTHLY: "chaque mois",
+      QUARTERLY: "chaque trimestre",
+      YEARLY: "chaque année",
+    };
+    function freqLabel(f) { return f ? (FREQ_LABEL[f] || f) : ""; }
 
     function statusLabel(s) { return STATUS_LABEL[s] || s; }
 
@@ -231,6 +242,28 @@
         class: "badge " + String(t.status).toLowerCase(),
         text: statusLabel(t.status),
       }));
+      /* Pack 3 — URGENT : badge rouge quand le client a demandé un
+         traitement instantané. Visible au premier regard sur la file. */
+      if (t.isInstantRequested) {
+        statusTd.appendChild(make("span", {
+          class: "badge rejected",
+          style: "margin-left:4px;",
+          text: "URGENT",
+        }));
+      }
+      /* Pack 3 — Programmation / récurrence : on dit la date d'exécution et
+         la fréquence sous le badge, pour que l'admin ne cherche pas. */
+      if (t.scheduledFor) {
+        statusTd.appendChild(make("div", {
+          class: "hint",
+          text: "Exécution prévue : " + formatDate(t.scheduledFor),
+        }));
+      }
+      if (t.recurringFreq) {
+        var txt = "Récurrent · " + freqLabel(t.recurringFreq);
+        if (t.recurringUntil) txt += " jusqu'au " + formatDate(t.recurringUntil);
+        statusTd.appendChild(make("div", { class: "hint", text: txt }));
+      }
       if (t.decisionNote) statusTd.appendChild(make("div", { class: "hint", text: t.decisionNote }));
       tr.appendChild(statusTd);
 
