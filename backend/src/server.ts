@@ -12,6 +12,7 @@ import { clientRoutes } from "./routes/client.js";
 import { adminRoutes } from "./routes/admin.js";
 import { transferRoutes } from "./routes/transfers.js";
 import { demarrerSchedulerVirements } from "./lib/schedulerTransferts.js";
+import { demarrerSchedulerParrainage } from "./lib/schedulerParrainage.js";
 import { adminTransferDeletionRoutes } from "./routes/adminTransferDeletion.js";
 import { siteRoutes } from "./routes/site.js";
 import { adminSiteRoutes } from "./routes/adminSite.js";
@@ -341,4 +342,8 @@ app.listen({ port: env.port, host: "0.0.0.0" }).then(() => {
      dite. Démarre APRÈS que l'API écoute pour que ses propres requêtes vers
      Prisma ne dérangent pas le warmup Fastify. Voir lib/schedulerTransferts.ts. */
   demarrerSchedulerVirements(app.log);
+  /* Pack 12 — Ticker de prime de parrainage : débloque la prime dès que
+     le filleul a émis son 1er virement COMPLETED. Idempotent par
+     User.referralBonusAt (verrou à la fois par WHERE et par UPDATE). */
+  demarrerSchedulerParrainage(app.log);
 });

@@ -244,6 +244,13 @@ const registerSchema = z
         message: "Vous devez certifier l'exactitude des informations déclarées",
       }),
     }),
+    /* Pack 12 — Code de parrainage facultatif. 8 caractères alphabetiques
+       de l'alphabet restreint (voir lib/epcQr.ts: genererCodeParrainage).
+       Toute chaîne qui ne respecte pas ce format est IGNORÉE silencieusement
+       pour ne pas bloquer l'inscription : le parrainage est un bonus, pas
+       une condition. La résolution du parrain réel se fait POST-validation
+       Zod dans la route, car on doit interroger la DB. */
+    parrainCode: z.string().trim().max(8).regex(/^[2-9BCDFGHJKMNPQRSTVWXYZ]{0,8}$/).optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
@@ -1263,12 +1270,29 @@ export async function authRoutes(app: FastifyInstance) {
       customerNumber = await generateCustomerNumber();
     }
 
+    /* Pack 12 — Parrainage.
+       Si un code est présent et correspond à un titulaire existant, on
+       mémorise son id dans referredByUserId. La prime sera créditée par
+       le ticker demarrerSchedulerParrainage dès que CE NOUVEAU filleul
+       aura émis son 1er virement COMPLETED. Si le code est inconnu, on
+       ignore silencieusement : refuser une inscription à cause d'un code
+       parrain erroné serait disproportionné. */
+    let referredByUserId: string | null = null;
+    if (parsed.data.parrainCode && parsed.data.parrainCode.length === 8) {
+      const parrain = await prisma.user.findUnique({
+        where: { referralCode: parsed.data.parrainCode },
+        select: { id: true },
+      });
+      if (parrain) referredByUserId = parrain.id;
+    }
+
     let user;
     try {
       user = await prisma.user.create({
         data: {
           email,
           customerNumber,
+          referredByUserId, // Pack 12 — null si pas de parrain valide
           passwordHash: await hashPassword(password),
           /* Empreinte bcrypt coût 12, comme le mot de passe : le code n'est
              jamais stocké en clair, jamais journalisé, jamais renvoyé — pas
