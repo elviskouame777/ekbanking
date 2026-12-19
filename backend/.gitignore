@@ -2,6 +2,7 @@ node_modules/
 dist/
 .env
 .localdb/
+.localdb.*/
 *.log
 private-uploads/
 uploads/

@@ -288,6 +288,57 @@ await app.register(fastifyStatic, {
   },
 });
 
+/* ── Pack 13.3 (audit) — Entêtes de sécurité GLOBAUX ─────────────────
+   Jusqu'ici une CSP n'était posée que sur /uploads/. Les pages HTML
+   (admin, client, vitrine) partaient sans CSP ni X-Frame-Options : une
+   XSS pouvait exfiltrer vers un domaine tiers, et l'admin était iframeable
+   (clickjacking « Approuver virement » superposé sur une page piégée).
+
+   Posé en onSend pour TOUTES les réponses : les en-têtes spécifiques des
+   uploads (plus restrictifs) restent prioritaires (setHeaders de
+   fastifyStatic tourne avant). CSP reste tolérante — 'unsafe-inline' sur
+   script et style — parce que les pages HTML du projet utilisent du style
+   et du script inline ; durcir demandera une passe pour sortir ces blocs
+   dans des fichiers séparés, chantier à part. Ce qu'on gagne dès
+   maintenant : default-src 'self' interdit l'exfil XSS vers un tiers,
+   frame-ancestors 'none' + X-Frame-Options: DENY cassent le clickjacking,
+   Referrer-Policy et Permissions-Policy posent des défauts sains. */
+app.addHook("onSend", async (_req, reply, payload) => {
+  const ctype = String(reply.getHeader("content-type") ?? "");
+  reply.header("X-Content-Type-Options", "nosniff");
+  reply.header("Referrer-Policy", "strict-origin-when-cross-origin");
+  reply.header("X-Frame-Options", "DENY");
+  reply.header(
+    "Permissions-Policy",
+    "geolocation=(), microphone=(), camera=(), payment=()"
+  );
+  /* CSP seulement sur HTML : poser sur du JSON/CSS/JS/images ne sert à
+     rien et complique le debug. On ne touche pas aux CSP déjà posées
+     (uploads). */
+  if (ctype.startsWith("text/html") && !reply.getHeader("content-security-policy")) {
+    /* Google Fonts est explicitement autorisé (les pages chargent
+       fonts.googleapis.com pour le CSS et fonts.gstatic.com pour les .woff).
+       C'est la SEULE origine tierce du projet aujourd'hui — toute nouvelle
+       intégration externe devra s'ajouter ici. */
+    reply.header(
+      "Content-Security-Policy",
+      [
+        "default-src 'self'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "script-src 'self' 'unsafe-inline'",
+        "connect-src 'self'",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "form-action 'self'",
+      ].join("; ")
+    );
+  }
+  return payload;
+});
+
 // Sert les 3 frontends statiques depuis le même serveur (pas de CORS à gérer en dev).
 await app.register(fastifyStatic, {
   root: path.join(projectRoot, "public-site"),

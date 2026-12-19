@@ -291,7 +291,7 @@
       items.forEach((it) => {
         const li = document.createElement("li");
         li.innerHTML = `
-          <span class="swatch" style="background:${it.color}"></span>
+          <span class="swatch" style="background:${safeColor(it.color)}"></span>
           <span class="lbl">${escapeHtml(it.name)}${it.utilisationPct != null && it.utilisationPct > 100 ? '<span class="over-badge">Dépassé</span>' : ''}</span>
           <span class="amt">${money(it.depenseTotal * 100)}</span>
           ${it.capCents ? `<span class="cap">/ ${money(it.capCents)}</span>` : ""}
@@ -339,7 +339,7 @@
         const cap = budgetSpec?.capCents ?? budgetPerm?.capCents ?? null;
         card.innerHTML = `
           <div class="title">
-            <span class="swatch" style="background:${c.color}"></span>
+            <span class="swatch" style="background:${safeColor(c.color)}"></span>
             <span>${escapeHtml(c.name)}</span>
             <span style="color:var(--ek-gray);font-size:12px;">${c.kind === "INCOME" ? "Revenu" : "Dépense"}</span>
           </div>
@@ -374,7 +374,7 @@
         const li = document.createElement("li");
         li.style.cssText = "display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--ek-cream-line,#eef1f3);";
         li.innerHTML = `
-          <span class="swatch" style="background:${r.category.color};width:12px;height:12px;border-radius:3px;"></span>
+          <span class="swatch" style="background:${safeColor(r.category.color)};width:12px;height:12px;border-radius:3px;"></span>
           <span><strong>${escapeHtml(r.keyword)}</strong> → ${escapeHtml(r.category.name)}</span>
           <span style="flex:1"></span>
           <button type="button" class="btn secondary btn-sm" data-del-rule="${r.id}">Supprimer</button>
@@ -385,6 +385,15 @@
 
     function escapeHtml(s) {
       return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    /* Défense en profondeur contre une CSS-injection via la couleur d'une
+       catégorie. Aujourd'hui le backend (budget.ts) force déjà #RRGGBB,
+       mais le CSS est interpolé dans un attribut style="" — si la regex
+       serveur se relâche un jour, une valeur comme `red">...` ferait sauter
+       l'attribut. On re-valide ici côté client au plus près du rendu :
+       seule une forme #RRGGBB ou #RRGGBBAA passe, sinon gris neutre. */
+    function safeColor(c) {
+      return /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(String(c ?? "")) ? c : "#808080";
     }
 
     /* ======================================================
