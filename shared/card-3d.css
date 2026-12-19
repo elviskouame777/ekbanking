@@ -1,0 +1,280 @@
+/* ==========================================================================
+   EKBANKING — CARTE BANCAIRE 3D FLIPPABLE
+   Fichier : /shared/card-3d.css
+   Usage : wrapper <div class="ek-card3d"> contenant .ek-card-front et
+           .ek-card-back. Clic ou focus → rotation 3D de 180°.
+
+   HTML attendu :
+     <div class="ek-card3d" tabindex="0" role="button" aria-label="Voir le dos de la carte">
+       <div class="ek-card3d-inner">
+         <div class="ek-card-front">
+           <div class="ek-card-brand">EKBANKING</div>
+           <div class="ek-card-chip"></div>
+           <div class="ek-card-number">**** **** **** 1234</div>
+           <div class="ek-card-holder">MARIE DUPONT</div>
+           <div class="ek-card-expiry">12/28</div>
+           <div class="ek-card-network">VISA</div>
+         </div>
+         <div class="ek-card-back">
+           <div class="ek-card-magstripe"></div>
+           <div class="ek-card-cvv-label">CVV</div>
+           <div class="ek-card-cvv">***</div>
+         </div>
+       </div>
+     </div>
+
+   Thème : récupère les variables --ek-green et --ek-mint du thème courant,
+   donc chaque préset produit une carte visuellement cohérente avec le site.
+
+   Accessibilité : focusable, Enter/Espace flip, aria-pressed MIS À JOUR par
+   /shared/card-3d.js (fichier compagnon), lecteur d'écran lit « Carte
+   affichant le CVV » ou « Carte verrouillée ».
+
+   Mobile : hover remplacé par :active, et une légère tilt 3D sur
+   touchstart donne le même frisson.
+   ========================================================================== */
+
+.ek-card3d {
+  --card-w: min(380px, 100%);
+  --card-h: 240px;
+  width: var(--card-w);
+  height: var(--card-h);
+  perspective: 1200px;
+  cursor: pointer;
+  position: relative;
+  outline: 0;
+}
+.ek-card3d:focus-visible { outline: 3px solid var(--ek-green, #213A38); outline-offset: 4px; border-radius: 16px; }
+
+.ek-card3d-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.7s cubic-bezier(0.4, 0.0, 0.2, 1);
+}
+.ek-card3d.flipped .ek-card3d-inner { transform: rotateY(180deg); }
+
+.ek-card3d .ek-card-front,
+.ek-card3d .ek-card-back {
+  position: absolute;
+  inset: 0;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  border-radius: 16px;
+  padding: 24px;
+  color: #fff;
+  overflow: hidden;
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.18),
+    0 4px 10px rgba(0, 0, 0, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  display: grid;
+}
+
+/* ─── Recto : gradient diagonal avec effet métallique holographique ──────── */
+.ek-card3d .ek-card-front {
+  background:
+    linear-gradient(135deg,
+      var(--ek-green, #213A38) 0%,
+      var(--ek-green-hover, #1a2f2d) 50%,
+      var(--ek-mint, #5CA785) 100%);
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto 1fr auto auto;
+  gap: 8px;
+}
+.ek-card3d .ek-card-front::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 10% 20%, rgba(255, 255, 255, 0.15) 0%, transparent 40%),
+    radial-gradient(circle at 90% 80%, rgba(255, 255, 255, 0.08) 0%, transparent 40%);
+  pointer-events: none;
+}
+.ek-card3d .ek-card-brand {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.95;
+  z-index: 1;
+}
+.ek-card3d .ek-card-chip {
+  grid-column: 1;
+  grid-row: 2;
+  width: 48px;
+  height: 36px;
+  background:
+    linear-gradient(135deg, #D4AF37 0%, #FFD700 50%, #B8860B 100%);
+  border-radius: 6px;
+  position: relative;
+  align-self: start;
+  margin-top: 16px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+.ek-card3d .ek-card-chip::before,
+.ek-card3d .ek-card-chip::after {
+  content: '';
+  position: absolute;
+  background: rgba(0, 0, 0, 0.1);
+}
+.ek-card3d .ek-card-chip::before {
+  top: 8px; left: 8px; right: 8px; height: 1px;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.1), 0 12px 0 rgba(0, 0, 0, 0.1);
+}
+.ek-card3d .ek-card-chip::after {
+  left: 50%; top: 4px; bottom: 4px; width: 1px;
+  background: rgba(0, 0, 0, 0.1);
+}
+.ek-card3d .ek-card-number {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+  font-family: 'Courier New', monospace;
+  margin-top: 8px;
+  z-index: 1;
+}
+.ek-card3d .ek-card-holder {
+  grid-column: 1;
+  grid-row: 4;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.9;
+  z-index: 1;
+}
+.ek-card3d .ek-card-expiry {
+  grid-column: 1;
+  grid-row: 4;
+  justify-self: end;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+  z-index: 1;
+}
+.ek-card3d .ek-card-expiry::before {
+  content: 'EXP ';
+  opacity: 0.6;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+.ek-card3d .ek-card-network {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  font-size: 18px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.02em;
+  opacity: 0.9;
+  z-index: 1;
+}
+
+/* ─── Verso : bande magnétique + CVV encadré ─────────────────────────────── */
+.ek-card3d .ek-card-back {
+  background:
+    linear-gradient(135deg,
+      var(--ek-green-hover, #1a2f2d) 0%,
+      var(--ek-green, #213A38) 100%);
+  transform: rotateY(180deg);
+  grid-template-columns: 1fr;
+  grid-template-rows: auto auto 1fr;
+}
+.ek-card3d .ek-card-magstripe {
+  width: calc(100% + 48px);
+  height: 44px;
+  background: #1a1a1a;
+  margin: -24px -24px 16px -24px;
+  margin-top: 20px;
+}
+.ek-card3d .ek-card-cvv-label {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.7;
+  text-align: right;
+  margin-top: 8px;
+}
+.ek-card3d .ek-card-cvv {
+  align-self: end;
+  justify-self: end;
+  background: #fff;
+  color: #1a1a1a;
+  padding: 10px 18px;
+  font-family: 'Courier New', monospace;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.1em;
+  border-radius: 4px;
+  min-width: 80px;
+  text-align: center;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+/* ─── Tilt au hover (desktop) — micro-interaction Revolut-like ──────────── */
+@media (hover: hover) and (pointer: fine) {
+  .ek-card3d:not(.flipped):hover .ek-card3d-inner {
+    transform: rotateY(-4deg) rotateX(2deg);
+    transition: transform 0.3s ease;
+  }
+}
+
+/* ─── Mobile : actif pour signifier le flip imminent ─────────────────────── */
+.ek-card3d:active .ek-card3d-inner {
+  transform: scale(0.98);
+}
+.ek-card3d.flipped:active .ek-card3d-inner {
+  transform: rotateY(180deg) scale(0.98);
+}
+
+/* ─── Variante STATUS : carte bloquée, carte en attente ──────────────────── */
+.ek-card3d[data-status="blocked"] .ek-card-front {
+  filter: grayscale(0.7);
+}
+.ek-card3d[data-status="blocked"]::after {
+  content: 'BLOQUÉE';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-12deg);
+  background: rgba(220, 38, 38, 0.9);
+  color: #fff;
+  padding: 8px 24px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  border-radius: 6px;
+  z-index: 2;
+  pointer-events: none;
+}
+.ek-card3d[data-status="pending"]::after {
+  content: 'EN ATTENTE DE VALIDATION';
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: #d97706;
+  color: #fff;
+  padding: 4px 10px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  border-radius: 4px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* ─── Mode réduit (prefers-reduced-motion) ──────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .ek-card3d-inner { transition: transform 0.15s ease; }
+  .ek-card3d:hover .ek-card3d-inner { transform: none; }
+}

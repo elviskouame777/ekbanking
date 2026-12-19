@@ -101,7 +101,13 @@ export const LOGIN_MODE_FOND_DEFAUT: (typeof LOGIN_MODES_FOND)[number] = "aucun"
  * 'defaut' n'a pas de feuille associée : c'est shared/theme.css seul,
  * éventuellement nuancé par les quatre champs couleur/police customisables.
  */
-export const THEME_PRESETS_AUTORISES = ["defaut", "pro-banque"] as const;
+export const THEME_PRESETS_AUTORISES = [
+  "defaut",
+  "pro-banque",      // vert émeraude + rouge, Crédit Agricole / Santander
+  "neo-sombre",      // sombre gradient violet/magenta, Revolut / N26
+  "banque-privee",   // ivoire + or + serif Playfair, Rothschild / Pictet
+  "afrique-premium", // terracotta + bronze + motif wax, Wave / Orange Money
+] as const;
 export const THEME_PRESET_DEFAUT: (typeof THEME_PRESETS_AUTORISES)[number] = "defaut";
 
 export function bornerPreset(valeur: unknown): (typeof THEME_PRESETS_AUTORISES)[number] {

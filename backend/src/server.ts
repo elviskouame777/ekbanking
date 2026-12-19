@@ -304,6 +304,36 @@ await app.register(fastifyStatic, {
 
 app.get("/health", async () => ({ ok: true }));
 
+/* Handler 404 personnalisé : sert public-site/404.html (page aux couleurs de
+   la banque, avec bouton retour) pour toute requête HTML non matchée. Les
+   requêtes API et les assets reçoivent un JSON compact.
+
+   Ordre important : enregistré APRÈS les fastifyStatic sinon ces derniers
+   répondraient en premier et ce handler ne serait jamais atteint pour un
+   fichier manquant. Fastify délègue aux static plugins AVANT de tomber dans
+   le notFound handler quand la route n'existe pas du tout — mais pour les
+   chemins préfixés par un static, il faut faire dire au static de NE PAS
+   répondre 404 (allowedPath). Plus simple ici : on vit avec le 404 Fastify
+   pour les sous-chemins statiques (rares), et on couvre les URLs top-level
+   qui comptent (lien partagé cassé, scan de bots). */
+app.setNotFoundHandler(async (request, reply) => {
+  const accept = String(request.headers.accept || "");
+  const url = request.url;
+  // Les routes API renvoient toujours du JSON cohérent, pas une page HTML.
+  if (url.startsWith("/api/") || !accept.includes("text/html")) {
+    reply.code(404).send({ error: "not_found", path: url });
+    return reply;
+  }
+  try {
+    const htmlPath = path.join(projectRoot, "public-site", "404.html");
+    const html = await (await import("node:fs/promises")).readFile(htmlPath, "utf8");
+    reply.code(404).type("text/html").send(html);
+  } catch {
+    reply.code(404).type("text/html").send("<h1>404 — Page introuvable</h1>");
+  }
+  return reply;
+});
+
 app.listen({ port: env.port, host: "0.0.0.0" }).then(() => {
   app.log.info(`EKBANKING API sur http://localhost:${env.port}`);
 });

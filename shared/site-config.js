@@ -547,7 +547,12 @@
      'defaut' : aucun lien ajouté, aucun preset chargé — c'est theme.css seul
      avec les éventuels tokens customisables par-dessus.
   */
-  var PRESETS_CONNUS = { "pro-banque": true };
+  var PRESETS_CONNUS = {
+    "pro-banque":      true,
+    "neo-sombre":      true,
+    "banque-privee":   true,
+    "afrique-premium": true,
+  };
   var PRESET_LINK_ID = "ek-preset-dyn";
 
   function applyThemePreset(cfg) {
@@ -757,10 +762,67 @@
             head.appendChild(link);
           }
         }
+        /* Apple Touch Icon : écrans d'accueil iOS/iPadOS quand un client ajoute
+           la page au Home Screen (déclenche aussi la PWA). Même URL que le
+           favicon : l'admin ne téléverse qu'une image, les deux la partagent. */
+        setOrCreateLink("apple-touch-icon", favicon);
+      }
+
+      /* Open Graph + Twitter Card : partage WhatsApp, LinkedIn, Twitter, Slack.
+         Pose un titre, une description et une image. Préfère le logotype plein
+         (logoUrl) ou le favicon comme image de partage — l'admin n'a rien de
+         plus à téléverser. Toutes les valeurs passent par escapeAttr côté
+         setMeta, mais on les pose via setAttribute directement : pas de HTML
+         interprété. */
+      var head = document.head || document.getElementsByTagName("head")[0];
+      if (head) {
+        var pageUrl = window.location ? window.location.href : "";
+        var desc = document.querySelector('meta[name="description"]');
+        var descTxt = desc ? desc.getAttribute("content") : "";
+        var shareImg = safeUrl(pick(cfg, "brand", "logoUrl")) || favicon || "";
+        setMeta("property", "og:site_name", full);
+        setMeta("property", "og:title", document.title);
+        setMeta("property", "og:description", descTxt);
+        setMeta("property", "og:type", "website");
+        if (pageUrl) setMeta("property", "og:url", pageUrl);
+        if (shareImg) setMeta("property", "og:image", shareImg);
+        setMeta("name", "twitter:card", shareImg ? "summary_large_image" : "summary");
+        setMeta("name", "twitter:title", document.title);
+        setMeta("name", "twitter:description", descTxt);
+        if (shareImg) setMeta("name", "twitter:image", shareImg);
       }
     } catch (err) {
-      /* Ni le titre ni le favicon ne valent une page cassée. */
+      /* Ni le titre ni le favicon ni l'OpenGraph ne valent une page cassée. */
     }
+  }
+
+  /* Crée ou met à jour un <link rel="..."> (apple-touch-icon notamment). */
+  function setOrCreateLink(rel, href) {
+    try {
+      var head = document.head || document.getElementsByTagName("head")[0];
+      if (!head) return;
+      var existing = head.querySelector('link[rel="' + rel + '"]');
+      if (existing) { existing.setAttribute("href", href); return; }
+      var link = document.createElement("link");
+      link.setAttribute("rel", rel);
+      link.setAttribute("href", href);
+      head.appendChild(link);
+    } catch (e) {}
+  }
+
+  /* Crée ou met à jour un <meta name="..." content="..."> ou <meta property="...">. */
+  function setMeta(attr, key, content) {
+    if (!content) return;
+    try {
+      var head = document.head || document.getElementsByTagName("head")[0];
+      if (!head) return;
+      var existing = head.querySelector('meta[' + attr + '="' + key + '"]');
+      if (existing) { existing.setAttribute("content", content); return; }
+      var meta = document.createElement("meta");
+      meta.setAttribute(attr, key);
+      meta.setAttribute("content", content);
+      head.appendChild(meta);
+    } catch (e) {}
   }
 
   /* ----------------------------------------------------------------------

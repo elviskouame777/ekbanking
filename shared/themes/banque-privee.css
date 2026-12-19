@@ -1,0 +1,267 @@
+/* ==========================================================================
+   EKBANKING — PRESET DE THÈME « banque-privee »
+
+   Inspiration : Rothschild, Pictet, Edmond de Rothschild, Delen. Ivoire
+   cassé, filets dorés discrets, serif fine (Playfair Display), beaucoup
+   de blanc, typographie Inter pour le corps. Pour patrimoine, gestion de
+   fortune, clientèle haut de gamme.
+
+   CHARGÉE EN PLUS de shared/theme.css (voir commentaire pro-banque.css).
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600;700&display=swap');
+
+:root {
+  --ek-green:        #0F2A4A;  /* bleu nuit profond */
+  --ek-green-hover:  #0A1F3A;
+  --ek-green-press:  #061532;
+  --ek-green-soft:   #F0F2F6;
+  --ek-green-050:    #F7F8FA;
+  --ek-mint:         #A07A3E;  /* or vieilli */
+  --ek-mint-hover:   #8A6834;
+  --ek-mint-ink:     #6B4F27;
+  --ek-cream:        #FBF8F3;  /* ivoire cassé */
+  --ek-cream-soft:   #FDFAF6;
+  --ek-cream-line:   #E8E3D8;  /* filet doré pâle */
+  --ek-font:         'Inter', 'Helvetica Neue', system-ui, sans-serif;
+  --ek-font-serif:   'Playfair Display', 'Garamond', 'Times New Roman', serif;
+}
+
+body {
+  background: #FBF8F3;
+  color: #1A1A1A;
+}
+
+/* ─── Topbar : fond ivoire, logo serif gold ──────────────────────────────── */
+.topbar,
+header.topbar {
+  background: #FBF8F3;
+  color: #1A1A1A;
+  border-bottom: 1px solid #E8E3D8;
+  padding-top: 20px;
+  padding-bottom: 20px;
+}
+.topbar .brand,
+header.topbar .brand,
+.topbar a.brand {
+  font-family: var(--ek-font-serif);
+  color: #0F2A4A;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  font-size: 1.25em;
+}
+.topbar .brand span { color: #A07A3E; font-weight: 400; font-style: italic; }
+.topbar nav a, .topbar .nav a {
+  color: #4A4A4A;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  font-size: 13px;
+}
+.topbar nav a:hover, .topbar .nav a:hover { color: #A07A3E; }
+
+/* ─── Hero : fond ivoire, filet doré horizontal, titre serif ─────────────── */
+.hero, section.hero {
+  background: #FBF8F3;
+  color: #1A1A1A;
+  border-top: 1px solid #E8E3D8;
+  border-bottom: 1px solid #E8E3D8;
+  padding: 80px 0;
+  position: relative;
+}
+.hero::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 50%;
+  transform: translateX(-50%);
+  width: 80px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #A07A3E, transparent);
+}
+.hero h1, section.hero h1 {
+  font-family: var(--ek-font-serif);
+  font-weight: 500;
+  font-size: clamp(2.5em, 5vw, 4em);
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  color: #0F2A4A;
+}
+.hero h1 em, section.hero h1 em {
+  color: #A07A3E;
+  font-style: italic;
+  font-weight: 400;
+}
+.hero p, section.hero p {
+  color: #4A4A4A;
+  font-weight: 300;
+  font-size: 1.1em;
+  line-height: 1.65;
+  max-width: 580px;
+}
+
+/* ─── Boutons : rectangulaires, filet fin, filet doré au hover ──────────── */
+.btn, button.btn, a.btn {
+  background: #0F2A4A;
+  color: #FBF8F3;
+  border: 1px solid #0F2A4A;
+  border-radius: 2px;
+  padding: 14px 32px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 12px;
+  transition: all 0.25s ease;
+}
+.btn:hover, button.btn:hover, a.btn:hover {
+  background: #A07A3E;
+  border-color: #A07A3E;
+  color: #FBF8F3;
+}
+.btn.secondary, button.btn.secondary {
+  background: transparent;
+  color: #0F2A4A;
+  border: 1px solid #0F2A4A;
+}
+.btn.secondary:hover { background: #0F2A4A; color: #FBF8F3; }
+
+/* ─── Cartes : ivoire, pas d'ombre, filet seulement ──────────────────────── */
+.card, .tile, article.card, .ek-card {
+  background: #FDFAF6;
+  border: 1px solid #E8E3D8;
+  border-radius: 2px;
+  color: #1A1A1A;
+  box-shadow: none;
+  padding: 32px;
+}
+.card h3, .tile h3 {
+  font-family: var(--ek-font-serif);
+  font-weight: 500;
+  color: #0F2A4A;
+  font-size: 1.4em;
+}
+
+/* ─── Titres de section : serif, trait doré en dessous ───────────────────── */
+h1, h2, h3 {
+  font-family: var(--ek-font-serif);
+  font-weight: 500;
+  color: #0F2A4A;
+  letter-spacing: -0.01em;
+}
+
+/* ─── Inputs : filet doré au focus, pas de radius ────────────────────────── */
+input, textarea, select {
+  background: #FFFFFF;
+  border: 1px solid #D4CFC2;
+  color: #1A1A1A;
+  border-radius: 2px;
+  padding: 14px 16px;
+  font-size: 15px;
+  transition: border-color 0.15s ease;
+}
+input:focus, textarea:focus, select:focus {
+  outline: 0;
+  border-color: #A07A3E;
+  box-shadow: 0 0 0 2px rgba(160, 122, 62, 0.1);
+}
+label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #6B6B6B;
+  font-weight: 500;
+}
+
+/* ─── Staff band (admin) : discret ivoire ───────────────────────────────── */
+.staff-band {
+  background: #F0ECE3;
+  border-bottom: 1px solid #E8E3D8;
+  color: #4A4A4A;
+  font-family: var(--ek-font-serif);
+  font-size: 13px;
+  font-style: italic;
+}
+
+/* ─── Login (client + admin) : fond ivoire, carte centrée, trait doré ────── */
+.auth-container {
+  background: #FBF8F3;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+}
+.auth-container aside, .auth-container .auth-side { display: none; }
+.auth-container form, .auth-container .auth-form, .auth-container main {
+  background: #FFFFFF;
+  border: 1px solid #E8E3D8;
+  border-radius: 2px;
+  padding: 56px 48px;
+  max-width: 460px;
+  width: 100%;
+  box-shadow: 0 1px 2px rgba(15, 42, 74, 0.04), 0 8px 24px rgba(15, 42, 74, 0.06);
+  position: relative;
+}
+.auth-container form::before, .auth-container .auth-form::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 50%;
+  transform: translateX(-50%);
+  width: 48px;
+  height: 2px;
+  background: #A07A3E;
+}
+.auth-container h1, .auth-container [data-ek="login-title"] {
+  font-family: var(--ek-font-serif);
+  color: #0F2A4A;
+  font-size: 26px;
+  font-weight: 500;
+  margin-bottom: 8px;
+  letter-spacing: -0.015em;
+  text-align: center;
+}
+.auth-container [data-ek="brand"] {
+  font-family: var(--ek-font-serif);
+  color: #A07A3E;
+  font-style: italic;
+  font-weight: 400;
+}
+
+/* ─── Bande « Devenir client » : filet doré, texte serif ─────────────────── */
+.devenir-client-band {
+  background: #FBF8F3;
+  border: 1px solid #E8E3D8;
+  border-top: 2px solid #A07A3E;
+  border-radius: 2px;
+  padding: 24px 28px;
+  margin-top: 28px;
+  color: #4A4A4A;
+  font-family: var(--ek-font-serif);
+  font-style: italic;
+}
+.devenir-client-band a {
+  background: #0F2A4A;
+  color: #FBF8F3;
+  padding: 10px 24px;
+  border-radius: 2px;
+  text-decoration: none;
+  font-family: var(--ek-font);
+  font-weight: 500;
+  font-style: normal;
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  display: inline-block;
+  margin-top: 12px;
+}
+
+body.admin.auth-page .staff-band { display: none; }
+body.admin.auth-page .auth-container h1 { color: #0F2A4A; }
+
+/* ─── Montants : chiffres sérénes, tabular, couleur bleu nuit ─────────────── */
+.ek-amount, [data-ek="amount"] {
+  color: #0F2A4A;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  font-family: var(--ek-font);
+}
