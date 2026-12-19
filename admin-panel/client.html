@@ -2440,7 +2440,7 @@
       clearFlash();
       return withBusy(bouton, "Ouverture…", function () {
         return fetch("/api/admin/client-documents/" + encodeURIComponent(piece.id) + "/file", {
-          headers: getToken() ? { Authorization: "Bearer " + getToken() } : {},
+          headers: {},
           cache: "no-store"
         }).then(function (res) {
           if (!res.ok) {
@@ -2490,7 +2490,7 @@
       clearFlash();
       return withBusy(bouton, "Édition…", function () {
         return fetch(url, {
-          headers: getToken() ? { Authorization: "Bearer " + getToken() } : {},
+          headers: {},
           cache: "no-store"
         }).then(function (res) {
           if (!res.ok) {

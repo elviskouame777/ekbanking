@@ -537,7 +537,9 @@
       let res;
       try {
         res = await fetch(url, {
-          headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
+          /* Audit : session en cookie HttpOnly — fetch envoie cookies
+             automatiquement en same-origin, pas de header Authorization. */
+          headers: {},
           cache: "no-store",
         });
       } catch (err) {

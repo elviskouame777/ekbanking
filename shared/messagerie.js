@@ -1575,7 +1575,15 @@
   function poster(url, options) {
     var opt = options || {};
     var entetes = {};
+    /* Audit sécurité : session en cookie HttpOnly. `opt.jeton` est gardé
+       pour la rétro-compat des appelants, mais vaut toujours null depuis
+       la bascule (getToken() shim). Le cookie part auto en same-origin.
+       En revanche la mutation POST a besoin du CSRF double-submit : on
+       lit le cookie ek_csrf posé par le serveur et on le renvoie dans
+       l'en-tête X-CSRF-Token. */
     if (opt.jeton) entetes.Authorization = "Bearer " + opt.jeton;
+    var csrf = (document.cookie || "").match(/(?:^|;\s*)ek_csrf=([^;]+)/);
+    if (csrf) entetes["X-CSRF-Token"] = decodeURIComponent(csrf[1]);
 
     var corpsRequete;
     if (opt.fichier) {

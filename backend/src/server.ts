@@ -1,6 +1,7 @@
 import path from "node:path";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import multipart from "@fastify/multipart";
@@ -141,8 +142,18 @@ if (env.isProduction && originesAutorisees.length === 0) {
 }
 await app.register(cors, {
   origin: env.isProduction ? originesAutorisees : true,
-  credentials: false,
+  /* Depuis l'audit sécurité : la session passe par un cookie HttpOnly,
+     non plus par Authorization: Bearer. En CORS, Access-Control-Allow-
+     Credentials doit valoir true pour que le navigateur daigne joindre
+     ce cookie à une requête cross-origin. Rien n'est écrit depuis une
+     autre origine en prod — mais les frontends sont servis par ce même
+     serveur et parlent same-origin, donc cette bascule est transparente. */
+  credentials: true,
 });
+
+/* Parseur de cookies posé AVANT toutes les routes : les hooks
+   requireClient/requireAdmin lisent `request.cookies.ek_session`. */
+await app.register(cookie);
 
 /**
  * Le quota ne doit peser QUE sur l'API.

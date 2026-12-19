@@ -718,9 +718,9 @@
       btn.textContent = "Édition…";
       showMsg(docMsg, "", "info");
       try {
-        const res = await fetch(url, {
-          headers: { Authorization: `Bearer ${getToken()}` },
-        });
+        /* GET authentifié — cookie HttpOnly envoyé automatiquement en
+           same-origin, pas de header Authorization à poser. */
+        const res = await fetch(url);
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           throw new Error(
@@ -1451,9 +1451,8 @@
       btn.textContent = "Préparation…";
       showMsg(exportMsg, "Préparation de votre fichier…", "info");
       try {
-        const res = await fetch("/api/client/export", {
-          headers: { Authorization: `Bearer ${getToken()}` },
-        });
+        /* GET authentifié — cookie HttpOnly envoyé automatiquement. */
+        const res = await fetch("/api/client/export");
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           throw new Error(

@@ -1008,8 +1008,11 @@
 
         var xhr = new XMLHttpRequest();
         xhr.open("POST", "/api/admin/site/media");
-        var token = typeof getToken === "function" ? getToken() : null;
-        if (token) xhr.setRequestHeader("Authorization", "Bearer " + token);
+        /* Cookie HttpOnly envoyé auto (withCredentials en XHR). CSRF
+           double-submit : header X-CSRF-Token lu depuis le cookie ek_csrf. */
+        xhr.withCredentials = true;
+        var csrf = typeof getCsrfToken === "function" ? getCsrfToken() : null;
+        if (csrf) xhr.setRequestHeader("X-CSRF-Token", csrf);
 
         if (xhr.upload && typeof onProgress === "function") {
           xhr.upload.addEventListener("progress", function (e) {

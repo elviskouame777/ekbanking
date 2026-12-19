@@ -412,9 +412,8 @@
     async function downloadDocument(btn) {
       btn.disabled = true;
       try {
-        const res = await fetch("/api/admin/transfers/" + encodeURIComponent(transferId) + "/document", {
-          headers: { Authorization: "Bearer " + getToken() },
-        });
+        /* Audit : session en cookie HttpOnly, envoyé auto en same-origin. */
+        const res = await fetch("/api/admin/transfers/" + encodeURIComponent(transferId) + "/document");
         if (!res.ok) {
           let detail = "Erreur " + res.status;
           try {

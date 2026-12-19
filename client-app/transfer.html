@@ -950,11 +950,11 @@
     async function uploadDocument(transferId, file) {
       var body = new FormData();
       body.append("file", file, file.name);
-      var headers = {};
-      var token = getToken();
-      if (token) headers.Authorization = "Bearer " + token;
-      /* Pas de Content-Type posé à la main : le navigateur doit écrire la
-         frontière multipart lui-même. */
+      /* Audit : session en cookie HttpOnly (envoyé auto en same-origin) +
+         CSRF double-submit. Pas de Content-Type posé à la main : le
+         navigateur doit écrire la frontière multipart lui-même. */
+      var csrf = getCsrfToken();
+      var headers = csrf ? { "X-CSRF-Token": csrf } : {};
       var res = await fetch("/api/client/transfers/" + encodeURIComponent(transferId) + "/document", {
         method: "POST",
         headers: headers,

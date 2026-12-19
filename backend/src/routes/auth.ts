@@ -6,7 +6,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
-import { hashPassword, requireClient, signToken, verifyPassword } from "../lib/auth.js";
+import { clearAuthCookies, hashPassword, requireClient, setAuthCookies, signToken, verifyPassword } from "../lib/auth.js";
 import {
   codeEstDansLeNumeroClient,
   codeEstUneDateDeNaissance,
@@ -1483,7 +1483,8 @@ export async function authRoutes(app: FastifyInstance) {
   async function sessionDeTitulaireDispense(
     user: { id: string; email: string; firstName: string; lastName: string; customerNumber: string | null; tokenVersion: number },
     request: { ip: string },
-    porte: "mot de passe" | "code à 6 chiffres"
+    porte: "mot de passe" | "code à 6 chiffres",
+    reply: import("fastify").FastifyReply,
   ) {
     // Tracé comme l'est l'enrôlement forcé qu'il remplace : une connexion sans
     // second facteur doit être RELISIBLE dans le journal, jamais silencieuse.
@@ -1499,8 +1500,13 @@ export async function authRoutes(app: FastifyInstance) {
         "n'a demandé qu'un seul secret.",
     ]);
 
+    /* Audit : session posée dans un cookie HttpOnly + cookie CSRF
+       double-submit (voir lib/auth.ts). On garde `token` dans le body
+       pour les clients non encore migrés — à retirer au prochain cycle. */
+    const monoFacteurToken = signToken({ sub: user.id, role: "CLIENT", tv: user.tokenVersion });
+    setAuthCookies(reply, monoFacteurToken);
     return {
-      token: signToken({ sub: user.id, role: "CLIENT", tv: user.tokenVersion }),
+      token: monoFacteurToken,
       user: {
         id: user.id,
         email: user.email,
@@ -1707,7 +1713,7 @@ export async function authRoutes(app: FastifyInstance) {
        pour ce que cet allègement coûte, et pourquoi il tient debout ici.
        ───────────────────────────────────────────────────────────────────────── */
     if (user.totpExemptedAt !== null) {
-      return reply.send(await sessionDeTitulaireDispense(user, request, "mot de passe"));
+      return reply.send(await sessionDeTitulaireDispense(user, request, "mot de passe", reply));
     }
 
     /* ═════════════════════════════════════════════════════════════════════════
@@ -1837,6 +1843,7 @@ export async function authRoutes(app: FastifyInstance) {
     effacerEssais2fa(user.id);
 
     const token = signToken({ sub: user.id, role: "CLIENT", tv: user.tokenVersion });
+    setAuthCookies(reply, token);
 
     if (parCodeDeSecours) {
       // Un code de secours consommé mérite d'être signalé : c'est soit un client
@@ -2053,7 +2060,7 @@ export async function authRoutes(app: FastifyInstance) {
        enfermerait le titulaire dans une boucle d'enrôlement que l'autre lui
        épargne — et il ne saurait jamais laquelle utiliser. */
     if (user.totpExemptedAt !== null) {
-      return reply.send(await sessionDeTitulaireDispense(user, request, "code à 6 chiffres"));
+      return reply.send(await sessionDeTitulaireDispense(user, request, "code à 6 chiffres", reply));
     }
 
     // Second facteur absent → enrôlement forcé, pas de session. Même contrat que
@@ -2316,6 +2323,7 @@ export async function authRoutes(app: FastifyInstance) {
 
       // La session neuve, porteuse du tokenVersion à jour.
       const token = signToken({ sub: user.id, role: "CLIENT", tv: maj.tokenVersion });
+      setAuthCookies(reply, token);
       return reply.send({
         ok: true,
         token,
@@ -2372,6 +2380,7 @@ export async function authRoutes(app: FastifyInstance) {
     effacerEchecsAdmin(email);
 
     const token = signToken({ sub: admin.id, role: "ADMIN", adminRole: admin.role });
+    setAuthCookies(reply, token);
     notifierTelegram("connexion_admin", "Connexion au back-office", [
       { label: "Administrateur", valeur: admin.name || admin.email },
       { label: "Rôle", valeur: admin.role },
@@ -2382,5 +2391,18 @@ export async function authRoutes(app: FastifyInstance) {
       token,
       admin: { id: admin.id, email: admin.email, name: admin.name, role: admin.role },
     });
+  });
+
+  /* Audit sécurité : route de déconnexion EXPLICITE côté serveur.
+     Jusqu'ici le front se contentait de vider son localStorage, mais avec
+     la session en cookie HttpOnly le navigateur ne peut PAS l'effacer
+     tout seul — il faut que le serveur le fasse via Set-Cookie
+     (Max-Age=0). On n'exige pas d'auth réelle : un POST sur cette route
+     doit toujours réussir à nettoyer, même si le cookie est périmé ou
+     absent. Pas de vérif CSRF non plus — demander un token CSRF pour se
+     déconnecter n'apporte rien et empêcherait un logout de secours. */
+  app.post("/api/auth/logout", async (_request, reply) => {
+    clearAuthCookies(reply);
+    return reply.send({ ok: true });
   });
 }
