@@ -773,11 +773,30 @@ async function clientTransferRoutes(app: FastifyInstance) {
       });
     }
 
-    // Compte source : explicite, ou déduit si le client n'a qu'un seul compte.
-    const accounts = await prisma.account.findMany({
-      where: { userId },
-      orderBy: { createdAt: "asc" },
-    });
+    /* Compte source : explicite, ou déduit si le client n'a qu'un seul
+       compte. Pack 12 — inclut aussi les comptes PARTAGÉS où le titulaire
+       est CO_OWNER, ou MANDATAIRE avec canInitiateTransfers=true.
+       Deux requêtes parallèles (owned + memberships) plutôt qu'un OR
+       Prisma qui forcerait un JOIN plus coûteux. */
+    const [owned, memberships] = await Promise.all([
+      prisma.account.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
+      prisma.accountMembership.findMany({
+        where: {
+          userId,
+          revokedAt: null,
+          OR: [
+            { role: "CO_OWNER" },
+            { role: "MANDATAIRE", canInitiateTransfers: true },
+          ],
+        },
+        include: { account: true },
+      }),
+    ]);
+    const vus = new Set(owned.map((a) => a.id));
+    const partages = memberships
+      .filter((m) => !vus.has(m.account.id))
+      .map((m) => m.account);
+    const accounts = [...owned, ...partages];
     if (accounts.length === 0) return reply.code(404).send({ error: "Aucun compte disponible" });
 
     const fromAccount = data.fromAccountId
