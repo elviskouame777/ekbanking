@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import QRCode from "qrcode";
 import { prisma } from "../lib/prisma.js";
 import { requireClient } from "../lib/auth.js";
 import { decryptSecret, groupPan } from "../lib/crypto.js";
@@ -8,6 +9,7 @@ import { getSiteSetting } from "../lib/siteConfig.js";
 import { contreValeur, lireTaux } from "../lib/fx.js";
 import { notifierTelegram, nomClient } from "../lib/telegram.js";
 import { clientTransferView, incomingTransferView } from "./transfers.js";
+import { formaterEpcQr, genererCodeParrainage } from "../lib/epcQr.js";
 
 const cardRequestSchema = z.object({
   accountId: z.string().uuid(),
@@ -51,6 +53,95 @@ const ledgerQuerySchema = z.object({
 
 export async function clientRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireClient);
+
+  /* Pack 11 — RIB QR ─────────────────────────────────────────────────── */
+
+  /** Retourne un QR code SVG qui pré-remplit un virement SEPA chez
+      n'importe quelle banque européenne compatible EPC QR. Pour les
+      comptes en devise non-EUR, utilise un format interne EKBANK-RIB.
+      L'image est servie en image/svg+xml, pour pouvoir être affichée
+      directement dans un <img src="..." /> ou téléchargée. */
+  app.get("/api/client/accounts/:id/rib-qr", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const { montant, motif } = request.query as { montant?: string; motif?: string };
+    const compte = await prisma.account.findFirst({
+      where: { id, userId: request.auth!.sub },
+      include: { user: { select: { firstName: true, lastName: true } } },
+    });
+    if (!compte) return reply.code(404).send({ error: "Compte introuvable." });
+    if (!compte.iban) return reply.code(409).send({ error: "Aucun IBAN attribué à ce compte." });
+
+    const payload = formaterEpcQr({
+      nomBeneficiaire: `${compte.user.firstName} ${compte.user.lastName}`.trim(),
+      iban: compte.iban,
+      montantEuros: montant ? Number(montant) : null,
+      motif: motif ?? null,
+    }, compte.currency);
+
+    /* SVG : léger, scalable, imprimable. errorCorrectionLevel M : bon
+       compromis entre taille et tolérance aux salissures (recommandé
+       EPC). Marge 1 (minimum ISO/IEC 18004 pour scan fiable). */
+    const svg = await QRCode.toString(payload, {
+      type: "svg",
+      errorCorrectionLevel: "M",
+      margin: 1,
+      width: 320,
+    });
+    reply.header("Content-Type", "image/svg+xml; charset=utf-8");
+    reply.header("Cache-Control", "no-store"); // ne pas mettre en cache un RIB
+    return svg;
+  });
+
+  /* Pack 11 — Parrainage ─────────────────────────────────────────────── */
+
+  /** Lit le code de parrainage du titulaire + liste de ses filleuls.
+      Le code est généré À LA DEMANDE (première consultation) pour
+      éviter de polluer la base avec un code pour chaque titulaire qui
+      ne s'en sert jamais. */
+  app.get("/api/client/me/referral", async (request) => {
+    const sub = request.auth!.sub;
+    let u = await prisma.user.findUnique({
+      where: { id: sub },
+      select: { referralCode: true, referredByUserId: true },
+    });
+    if (!u) return { code: null, filleuls: [] };
+
+    if (!u.referralCode) {
+      /* Génération idempotente : en cas de collision sur l'index unique
+         (extrêmement improbable mais déterministe à court terme), on
+         réessaie jusqu'à 5 fois avant d'abandonner. */
+      for (let i = 0; i < 5; i++) {
+        const code = genererCodeParrainage();
+        try {
+          await prisma.user.update({
+            where: { id: sub },
+            data: { referralCode: code },
+          });
+          u = { referralCode: code, referredByUserId: u.referredByUserId };
+          break;
+        } catch {
+          /* collision : on réessaie avec un autre code */
+        }
+      }
+    }
+
+    const filleuls = await prisma.user.findMany({
+      where: { referredByUserId: sub },
+      select: {
+        id: true, firstName: true, lastName: true, createdAt: true,
+        referralBonusAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    return {
+      code: u?.referralCode ?? null,
+      filleuls: filleuls.map((f) => ({
+        prenom: f.firstName,
+        inscritLe: f.createdAt,
+        primeVerseeLe: f.referralBonusAt, // null = pas encore versée
+      })),
+    };
+  });
 
   app.get("/api/client/accounts", async (request) => {
     const accounts = await prisma.account.findMany({

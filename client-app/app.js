@@ -232,6 +232,10 @@ const NAV_ITEMS = [
   { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users" },
   { href: "transfer.html", label: "Virements", icon: "transfer" },
   { href: "cards.html", label: "Cartes", icon: "card" },
+  /* Pack 11 — RIB en QR code pour partager un virement en un scan,
+     et Parrainage pour inviter des proches avec prime croisée. */
+  { href: "rib-qr.html", label: "Mon RIB", icon: "qr" },
+  { href: "parrainage.html", label: "Parrainage", icon: "users" },
   // Dossier client : les pièces justificatives du titulaire. Une entrée de
   // navigation à part entière, et non un onglet du profil : c'est un endroit
   // où le client revient (pièce refusée à redéposer, carte d'identité qui

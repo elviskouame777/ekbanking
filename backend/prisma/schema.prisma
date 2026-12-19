@@ -460,6 +460,23 @@ model User {
   /// cette colonne n'est qu'un raccourci d'affichage.
   closedByAdminId String?
 
+  /// Pack 11 — Parrainage.
+  /// Code unique que le titulaire partage à ses filleuls. Null tant qu'il
+  /// n'a pas activé son parrainage (le code est généré à la demande, pas
+  /// à l'inscription — évite de polluer la table avec un code pour chaque
+  /// client qui ne s'en sert jamais). Format : 8 caractères alphanumériques
+  /// majuscules, sans voyelles (évite les mots obscènes auto-générés)
+  /// ni chiffres ambigus (0/O, 1/I/L).
+  referralCode     String? @unique @db.VarChar(8)
+  /// Id du parrain si l'inscription s'est faite via un code. Immuable
+  /// après la création du compte (pas de "changement de parrain"). Pas de
+  /// relation Prisma vers User pour éviter un cycle d'auto-référence
+  /// obligeant à toucher la colonne inverse sur User.
+  referredByUserId String?
+  /// Timestamp de la prime versée. null tant qu'aucune prime n'a été
+  /// débloquée pour ce filleul (attente du premier virement émis).
+  referralBonusAt  DateTime?
+
   accounts        Account[]
   beneficiaries   Beneficiary[]
   notifications   Notification[]
