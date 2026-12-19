@@ -355,13 +355,72 @@
 
   window.EKPiedClient = { poser: poser, MENTION_LEGALE: MENTION_LEGALE };
 
+  /* Pack 6 — Bootstrap PWA + accessibilité. Injecté depuis pied-client.js
+     parce que ce dernier est chargé sur toutes les pages de l'espace
+     client — le plus simple pour ne pas modifier 10 <head> différents.
+     Idempotent : si la page a déjà posé ces liens (dashboard.html pour
+     le SEO), les appends sont no-op. */
+  function poserPwaEtA11y() {
+    var head = document.head;
+    /* Manifest d'app installable. */
+    if (!document.querySelector('link[rel="manifest"]')) {
+      var m = document.createElement('link');
+      m.rel = 'manifest';
+      m.href = '/app/manifest.webmanifest';
+      head.appendChild(m);
+    }
+    /* Feuille de style a11y (focus-visible, skip link, 44pt, motion). */
+    if (!document.querySelector('link[href="/shared/a11y.css"]')) {
+      var a = document.createElement('link');
+      a.rel = 'stylesheet';
+      a.href = '/shared/a11y.css';
+      head.appendChild(a);
+    }
+    /* Couleur de la barre d'adresse mobile, synchronisée avec le thème.
+       Ne peut être lue depuis theme.css — doit être une META déclarée. */
+    if (!document.querySelector('meta[name="theme-color"]')) {
+      var tc = document.createElement('meta');
+      tc.name = 'theme-color';
+      tc.content = getComputedStyle(document.documentElement).getPropertyValue('--ek-primary').trim() || '#059669';
+      head.appendChild(tc);
+    }
+    /* Lien « Aller au contenu » en premier de body, visible au focus. */
+    if (!document.querySelector('.ek-skip-link')) {
+      var skip = document.createElement('a');
+      skip.className = 'ek-skip-link';
+      skip.href = '#main-content';
+      skip.textContent = 'Aller au contenu';
+      document.body.insertBefore(skip, document.body.firstChild);
+      /* Pose un id sur le premier <main> ou <section> si pas déjà fait,
+         pour que la cible du skip link existe. */
+      var cible = document.getElementById('main-content');
+      if (!cible) {
+        cible = document.querySelector('main') || document.querySelector('.container') || document.querySelector('section');
+        if (cible && !cible.id) {
+          cible.id = 'main-content';
+          cible.setAttribute('tabindex', '-1');
+        }
+      }
+    }
+    /* Enregistre le service worker (et pose le bouton install). Script
+       autonome qui se protège lui-même du HTTP et des navigateurs qui ne
+       supportent pas beforeinstallprompt. */
+    if (!document.querySelector('script[src="/shared/pwa.js"]')) {
+      var s = document.createElement('script');
+      s.src = '/shared/pwa.js';
+      s.defer = true;
+      head.appendChild(s);
+    }
+  }
+
   /* Chargé avec `defer` : le document est entièrement analysé, on pose
      immédiatement — donc AVANT que shared/aide.js ne passe, et avant le
      DOMContentLoaded auquel site-config.js accroche son premier balayage.
      La branche `loading` n'est là que pour un chargement sans `defer`. */
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { poser(); });
+    document.addEventListener("DOMContentLoaded", function () { poserPwaEtA11y(); poser(); });
   } else {
+    poserPwaEtA11y();
     poser();
   }
 })(window, document);
