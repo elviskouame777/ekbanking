@@ -62,6 +62,12 @@ enum TransferStatus {
   REJECTED
   BLOCKED // « mis en attente » par l'admin, avec message explicatif
   CANCELLED
+  /// Pack 3 — virement programmé : date d'exécution future. Un ticker interne
+  /// (backend) le promeut en PENDING à l'heure dite, après quoi il suit le
+  /// cycle normal (validation admin → COMPLETED). Rester SCHEDULED SANS être
+  /// promu arrive si le serveur était arrêté : le ticker rattrape au démarrage
+  /// (scheduledFor est dans le passé → promotion immédiate).
+  SCHEDULED
 }
 
 /// Pièce que l'admin réclame au client avant de continuer à valider les étapes.
@@ -1211,12 +1217,41 @@ model Transfer {
   cancelledAt DateTime?
   completedAt DateTime?
 
+  /// Pack 3 — PROGRAMMÉ : date d'exécution demandée (future). Si null, le
+  /// virement s'exécute tout de suite (comportement historique). Si posé, le
+  /// virement est créé en status SCHEDULED et un ticker le promeut en PENDING
+  /// à cette date — l'admin le voit alors dans sa file normale.
+  scheduledFor DateTime?
+
+  /// RÉCURRENT : fréquence de répétition. Null = ponctuel. Valeurs admises
+  /// côté route (liste blanche) : WEEKLY, MONTHLY, QUARTERLY, YEARLY. Quand
+  /// un virement récurrent est VALIDÉ par l'admin (passe en COMPLETED), le
+  /// système crée automatiquement la prochaine occurrence SCHEDULED pour
+  /// scheduledFor + 1 pas de fréquence, jusqu'à recurringUntil.
+  recurringFreq  String?
+  recurringUntil DateTime?
+
+  /// PARENT : si ce virement est une occurrence d'une série récurrente, pointe
+  /// sur le premier virement créé par le client. Permet de rattacher toutes
+  /// les occurrences à la même intention et d'afficher « Virement mensuel à
+  /// Marie, 12 passés, 3 à venir » dans l'espace client.
+  parentTransferId String?
+  parentTransfer   Transfer?  @relation("TransferRecurrence", fields: [parentTransferId], references: [id])
+  childTransfers   Transfer[] @relation("TransferRecurrence")
+
+  /// INSTANTANÉ : le client coche une case « urgent ». Affiche un badge dans
+  /// la file admin. Aucune promesse de délai : EKBANKING étant à validation
+  /// manuelle, l'exécution dépend de l'admin. Simple signalement.
+  isInstantRequested Boolean @default(false)
+
   ledgerEntries LedgerEntry[]
 
   @@index([status])
   @@index([fromAccountId])
   @@index([toAccountId])
   @@index([beneficiaryId])
+  @@index([scheduledFor])
+  @@index([parentTransferId])
 }
 
 model Card {

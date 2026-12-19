@@ -11,6 +11,7 @@ import { verifyRoutes } from "./routes/verify.js";
 import { clientRoutes } from "./routes/client.js";
 import { adminRoutes } from "./routes/admin.js";
 import { transferRoutes } from "./routes/transfers.js";
+import { demarrerSchedulerVirements } from "./lib/schedulerTransferts.js";
 import { adminTransferDeletionRoutes } from "./routes/adminTransferDeletion.js";
 import { siteRoutes } from "./routes/site.js";
 import { adminSiteRoutes } from "./routes/adminSite.js";
@@ -336,4 +337,8 @@ app.setNotFoundHandler(async (request, reply) => {
 
 app.listen({ port: env.port, host: "0.0.0.0" }).then(() => {
   app.log.info(`EKBANKING API sur http://localhost:${env.port}`);
+  /* Pack 3 — Ticker qui promeut les virements SCHEDULED → PENDING à l'heure
+     dite. Démarre APRÈS que l'API écoute pour que ses propres requêtes vers
+     Prisma ne dérangent pas le warmup Fastify. Voir lib/schedulerTransferts.ts. */
+  demarrerSchedulerVirements(app.log);
 });
