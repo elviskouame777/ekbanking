@@ -361,6 +361,17 @@
             </span>
           </label>
 
+          <!-- Pack 12 — Code de parrainage facultatif.
+               Le champ est pré-rempli si l'URL comporte ?parrain=CODE (lien
+               de partage généré par la page parrainage.html). En cas de
+               code invalide ou inconnu, l'inscription passe quand même : le
+               serveur ignore silencieusement un code erroné. -->
+          <fieldset id="parrainage-section" style="margin-top:12px">
+            <legend>Code parrain (optionnel)</legend>
+            <label for="parrainCode">Si un proche vous a donné un code, saisissez-le ici :</label>
+            <input type="text" id="parrainCode" maxlength="8" style="text-transform:uppercase;letter-spacing:4px;font-family:ui-monospace,Menlo,monospace" placeholder="EXEMPLE: K3P8M2J9" />
+          </fieldset>
+
           <button type="submit">Envoyer ma demande</button>
         </form>
 
@@ -532,6 +543,17 @@
 
       var champSituation = $("employmentStatus");
       if (champSituation) champSituation.addEventListener("change", majProfession);
+
+      /* Pack 12 — Pré-remplit le champ code parrain si l'URL comporte
+         ?parrain=CODE (lien de partage généré par parrainage.html). On
+         force l'uppercase pour matcher le jeu alphanumérique restreint
+         côté serveur. Le champ reste éditable. */
+      try {
+        var parrainUrl = new URLSearchParams(location.search).get("parrain");
+        if (parrainUrl && $("parrainCode")) {
+          $("parrainCode").value = parrainUrl.toUpperCase();
+        }
+      } catch (_) { /* URLSearchParams peut manquer sur de très vieux navigateurs */ }
 
       /* ── Bornes de dates posées par le navigateur ────────────────────────
          Confort de saisie uniquement : c'est le serveur qui refuse une date de
@@ -827,6 +849,12 @@
           if (val("addressLine2")) corps.addressLine2 = val("addressLine2");
           if (val("occupation")) corps.occupation = val("occupation");
           if (val("employerName")) corps.employerName = val("employerName");
+          /* Pack 12 — Code parrain : uppercase-normalisé, envoyé seulement
+             s'il fait pile 8 caractères du jeu alphanumérique restreint. */
+          var parrain = ($("parrainCode") ? $("parrainCode").value : "").toUpperCase().trim();
+          if (parrain && /^[2-9BCDFGHJKMNPQRSTVWXYZ]{8}$/.test(parrain)) {
+            corps.parrainCode = parrain;
+          }
 
           var data = await api("/api/auth/client/register", { method: "POST", body: corps });
 
