@@ -52,6 +52,39 @@ const ledgerQuerySchema = z.object({
 export async function clientRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireClient);
 
+  /* Pack 7 — i18n : langue préférée du titulaire.
+     - GET : lue par le boot i18n (shared/pied-client.js) pour choisir la
+       langue avant même d'afficher la page, afin que le titulaire voie
+       son espace dans sa langue dès la première frappe.
+     - PATCH : posée par le picker du profil. La valeur est validée côté
+       serveur contre la liste canonique (fr/en/de/ar/es/el) : un client
+       malveillant ne peut pas stocker un code arbitraire qui ferait
+       crasher les e-mails générés plus tard. */
+  app.get("/api/client/me/language", async (request) => {
+    const u = await prisma.user.findUnique({
+      where: { id: request.auth!.sub },
+      select: { preferredLanguage: true },
+    });
+    return { preferredLanguage: u?.preferredLanguage ?? null };
+  });
+
+  const CODES_LANGUE = ["fr", "en", "de", "ar", "es", "el"] as const;
+  const langueSchema = z.object({
+    /* Nullable pour permettre « revenir au choix automatique ». */
+    preferredLanguage: z.enum(CODES_LANGUE).nullable(),
+  });
+  app.patch("/api/client/me/language", async (request, reply) => {
+    const parse = langueSchema.safeParse(request.body);
+    if (!parse.success) {
+      return reply.code(400).send({ error: "Code de langue invalide." });
+    }
+    await prisma.user.update({
+      where: { id: request.auth!.sub },
+      data: { preferredLanguage: parse.data.preferredLanguage },
+    });
+    return { preferredLanguage: parse.data.preferredLanguage };
+  });
+
   app.get("/api/client/accounts", async (request) => {
     const accounts = await prisma.account.findMany({
       where: { userId: request.auth!.sub },

@@ -290,6 +290,16 @@
         <div id="doc-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
       </div>
 
+      <!-- ============ Pack 7 — Langue d'affichage ============ -->
+      <div>
+        <div class="card">
+          <div class="section-title"><h2 data-i18n="profile.language">Langue d'affichage</h2></div>
+          <p class="hint" data-i18n="profile.languageHint">Ce choix est aussi utilisé pour les e-mails et les messages de votre conseiller.</p>
+          <div id="lang-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+          <div id="lang-picker" class="lang-grid" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px"></div>
+        </div>
+      </div>
+
       <!-- ============ Sécurité ============ -->
       <div>
         <div class="card">
@@ -1623,6 +1633,46 @@
     load();
     loadSecurity();
     chargerCloture();
+
+    /* Pack 7 — Picker de langue. On attend que EKI18n soit disponible
+       (chargé par pied-client.js). Les boutons portent le drapeau et le
+       nom natif pour que même un titulaire qui ne lit pas le français
+       puisse se retrouver dans cet écran. */
+    function rendreLanguePicker() {
+      if (!window.EKI18n) { setTimeout(rendreLanguePicker, 100); return; }
+      var hote = document.getElementById("lang-picker");
+      if (!hote) return;
+      hote.replaceChildren();
+      var active = window.EKI18n.langueCourante();
+      window.EKI18n.languesDisponibles.forEach(function (l) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn secondary" + (l.code === active ? " primary" : "");
+        b.style.cssText = "display:flex;align-items:center;gap:8px;padding:10px 14px";
+        b.setAttribute("aria-pressed", l.code === active ? "true" : "false");
+        b.innerHTML = '<span style="font-size:1.4em" aria-hidden="true">' + l.drapeau + '</span>' +
+                      '<span>' + l.natif + '</span>';
+        b.addEventListener("click", async function () {
+          var msg = document.getElementById("lang-msg");
+          msg.style.display = "block"; msg.textContent = "…";
+          try {
+            await window.EKI18n.setLangue(l.code);
+            await api("/api/client/me/language", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ preferredLanguage: l.code }),
+            });
+            msg.className = "msg ok"; msg.textContent = window.EKI18n.t("profile.saveLanguage");
+            rendreLanguePicker(); /* refresh pressed state */
+          } catch (e) {
+            msg.className = "msg err"; msg.textContent = e && e.message ? e.message : "Erreur.";
+          }
+        });
+        hote.appendChild(b);
+      });
+    }
+    rendreLanguePicker();
+    document.addEventListener("eki18n:change", rendreLanguePicker);
   </script>
   <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
        DERNIER et en defer : les scripts de la page ont deja pose leurs

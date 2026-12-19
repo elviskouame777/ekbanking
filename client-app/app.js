@@ -228,25 +228,17 @@ async function ekTelechargerFichier(url, nomParDefaut, statusEl, boutons, succes
    ===================================================================== */
 
 const NAV_ITEMS = [
-  { href: "dashboard.html", label: "Comptes", icon: "wallet" },
-  { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users" },
-  { href: "transfer.html", label: "Virements", icon: "transfer" },
-  { href: "cards.html", label: "Cartes", icon: "card" },
-  /* Pack 4 — Budget : catégories, plafonds mensuels, graphiques et export
-     CSV. Placé après « Cartes » pour qu'il reste proche des opérations
-     financières quotidiennes du titulaire. */
-  { href: "budget.html", label: "Budget", icon: "chart" },
-  // Dossier client : les pièces justificatives du titulaire. Une entrée de
-  // navigation à part entière, et non un onglet du profil : c'est un endroit
-  // où le client revient (pièce refusée à redéposer, carte d'identité qui
-  // expire), et un conseiller doit pouvoir lui dire où aller en une phrase.
-  { href: "documents.html", label: "Mon dossier", icon: "document" },
-  // Messagerie : le client écrit à son conseiller depuis son espace, à
-  // l'intérieur de la session authentifiée. Entrée de navigation à part
-  // entière et non un encart du tableau de bord — c'est un endroit où l'on
-  // revient, et où l'on attend une réponse. Elle porte une pastille de
-  // messages non lus, remplie par refreshNotificationBadge() ci-dessous.
-  { href: "messages.html", label: "Messages", icon: "mail", id: "nav-messages", badgeId: "nav-messages-count" },
+  /* Pack 7 — i18n : chaque entrée porte une clé `i18nKey` résolue par
+     EKI18n.t() à l'affichage. Le libellé français reste la source de
+     secours (si i18n.js échoue à charger, le nav reste lisible). */
+  { href: "dashboard.html", label: "Comptes", icon: "wallet", i18nKey: "nav.accounts" },
+  { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users", i18nKey: "nav.beneficiaries" },
+  { href: "transfer.html", label: "Virements", icon: "transfer", i18nKey: "nav.transfers" },
+  { href: "cards.html", label: "Cartes", icon: "card", i18nKey: "nav.cards" },
+  /* Pack 4 — Budget. */
+  { href: "budget.html", label: "Budget", icon: "chart", i18nKey: "nav.budget" },
+  { href: "documents.html", label: "Mon dossier", icon: "document", i18nKey: "nav.documents" },
+  { href: "messages.html", label: "Messages", icon: "mail", id: "nav-messages", badgeId: "nav-messages-count", i18nKey: "nav.messages" },
 ];
 
 /**
@@ -313,7 +305,12 @@ function renderNav(active) {
     a.href = item.href;
     if (item.id) a.id = item.id;
     a.setAttribute("data-icon", item.icon);
-    a.appendChild(document.createTextNode(item.label));
+    /* Pack 7 — i18n : le libellé est résolu à l'affichage via EKI18n.t(),
+       avec fallback immédiat sur le texte français si i18n n'est pas
+       disponible (script non chargé, dictionnaire absent). */
+    const texte = (window.EKI18n && item.i18nKey) ? window.EKI18n.t(item.i18nKey) : item.label;
+    a.appendChild(document.createTextNode(texte));
+    if (item.i18nKey) a.setAttribute("data-i18n", item.i18nKey);
     if (active === item.href) {
       a.className = "active";
       a.setAttribute("aria-current", "page");
