@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Membres du compte — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  .compte-selecteur {
+    display: flex; gap: 10px; flex-wrap: wrap;
+    margin-bottom: var(--ek-sp-5);
+  }
+  .compte-selecteur button {
+    padding: 10px 16px; border-radius: 10px;
+    border: 1px solid var(--ek-cream-line, #e4e8ec);
+    background: #fff; cursor: pointer;
+    font-variant-numeric: tabular-nums;
+  }
+  .compte-selecteur button.active {
+    background: var(--ek-primary, #059669); color: #fff;
+    border-color: var(--ek-primary, #059669);
+  }
+
+  .membre-liste {
+    display: grid; gap: 12px;
+  }
+  .membre {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px 16px;
+    background: var(--ek-paper, #fff);
+    border: 1px solid var(--ek-cream-line, #e4e8ec);
+    border-radius: 10px;
+  }
+  .membre .info strong { display: block; }
+  .membre .info small { color: var(--ek-gray); }
+  .membre .role {
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  }
+  .membre .role.OWNER { background: #ecfdf5; color: #047857; }
+  .membre .role.CO_OWNER { background: #eff6ff; color: #1e40af; }
+  .membre .role.MANDATAIRE { background: #fef3c7; color: #92400e; }
+
+  form.inviter {
+    margin-top: var(--ek-sp-5);
+    padding: var(--ek-sp-5);
+    background: var(--ek-paper, #fff);
+    border: 1px solid var(--ek-cream-line, #e4e8ec);
+    border-radius: 12px;
+    display: grid; gap: 12px;
+  }
+  form.inviter label { font-size: 13px; color: var(--ek-gray); }
+  form.inviter input, form.inviter select {
+    width: 100%; padding: 10px 12px; font-size: 15px;
+    border: 1px solid var(--ek-cream-line, #e4e8ec); border-radius: 8px;
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <main class="container">
+    <div class="page-head">
+      <h1>Membres du compte</h1>
+      <p>Invitez un co-titulaire (pouvoirs étendus comme vous) ou un mandataire (consultation, et virements si vous l'autorisez). Vous seul·e pouvez retirer un membre.</p>
+    </div>
+
+    <div class="compte-selecteur" id="comptes" role="tablist" aria-label="Choisir un compte"></div>
+
+    <div id="membres-wrap">
+      <div class="membre-liste" id="membres"></div>
+
+      <form class="inviter" id="form-inviter" onsubmit="return false">
+        <h2 style="margin:0">Inviter un membre</h2>
+        <div>
+          <label for="email">E-mail du titulaire à inviter</label>
+          <input type="email" id="email" required autocomplete="email" />
+        </div>
+        <div>
+          <label for="role">Rôle</label>
+          <select id="role">
+            <option value="CO_OWNER">Co-titulaire (mêmes pouvoirs)</option>
+            <option value="MANDATAIRE">Mandataire (consultation)</option>
+          </select>
+        </div>
+        <div id="mandataire-options" style="display:none">
+          <label><input type="checkbox" id="canInit" /> Autoriser à initier des virements</label>
+        </div>
+        <div id="msg" class="msg" role="status" aria-live="polite" style="display:none"></div>
+        <div style="display:flex;gap:10px">
+          <button type="submit" class="btn primary">Inviter</button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script src="/shared/mobile-nav.js" defer></script>
+  <script src="/shared/pied-client.js" defer></script>
+
+  <script>
+    if (window.EKSite && typeof EKSite.apply === "function") EKSite.apply();
+    if (typeof renderNav === "function") renderNav("membres.html");
+
+    const $ = (id) => document.getElementById(id);
+    let compteActif = null;
+
+    $("role").addEventListener("change", (e) => {
+      $("mandataire-options").style.display = e.target.value === "MANDATAIRE" ? "block" : "none";
+    });
+
+    async function chargerComptes() {
+      const comptes = await api("/api/client/accounts");
+      /* Pack 10 — seul le TITULAIRE PRINCIPAL peut gérer les membres :
+         on filtre sur role === "OWNER", pas sur présence dans la liste.
+         Un co-titulaire voit ses comptes mais ne peut pas inviter. */
+      const propres = comptes.filter((c) => c.role === "OWNER");
+      const hote = $("comptes");
+      hote.replaceChildren();
+      if (!propres.length) {
+        hote.textContent = "Aucun compte dont vous êtes titulaire principal.";
+        return;
+      }
+      propres.forEach((c, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("role", "tab");
+        b.textContent = c.ibanFormate || c.accountNumber;
+        b.addEventListener("click", () => {
+          document.querySelectorAll(".compte-selecteur button").forEach((x) => x.classList.remove("active"));
+          b.classList.add("active");
+          compteActif = c.id;
+          chargerMembres();
+        });
+        if (i === 0) {
+          b.classList.add("active");
+          compteActif = c.id;
+        }
+        hote.appendChild(b);
+      });
+      if (compteActif) chargerMembres();
+    }
+
+    async function chargerMembres() {
+      if (!compteActif) return;
+      const r = await api("/api/client/accounts/" + compteActif + "/members");
+      const hote = $("membres");
+      hote.replaceChildren();
+      if (r.titulaire) {
+        hote.appendChild(renderMembre(r.titulaire, "OWNER", null));
+      }
+      r.membres.forEach((m) => {
+        hote.appendChild(renderMembre(m.user, m.role, m.id, m.canInitiateTransfers));
+      });
+    }
+
+    function renderMembre(u, role, membershipId, canInit) {
+      const d = document.createElement("div");
+      d.className = "membre";
+      const labelRole = role === "OWNER" ? "Titulaire" : role === "CO_OWNER" ? "Co-titulaire" : "Mandataire";
+      const extra = role === "MANDATAIRE" ? (canInit ? " · peut initier des virements" : " · consultation seule") : "";
+      d.innerHTML = '<div class="info"><strong>' + escapeHtml(u.firstName + " " + u.lastName) + '</strong>' +
+                    '<small>' + escapeHtml(u.email) + extra + '</small></div>' +
+                    '<div style="display:flex;gap:10px;align-items:center">' +
+                    '<span class="role ' + role + '">' + labelRole + '</span>' +
+                    (membershipId ? '<button class="btn danger" data-remove="' + membershipId + '">Retirer</button>' : '') +
+                    '</div>';
+      const btn = d.querySelector("[data-remove]");
+      if (btn) btn.addEventListener("click", () => retirer(membershipId, u.firstName + " " + u.lastName));
+      return d;
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    async function retirer(membershipId, nom) {
+      if (!confirm("Retirer " + nom + " de ce compte ?\\n\\nSon accès cessera immédiatement. L'historique de ses actions passées reste conservé.")) return;
+      await api("/api/client/accounts/" + compteActif + "/members/" + membershipId, { method: "DELETE" });
+      chargerMembres();
+    }
+
+    $("form-inviter").addEventListener("submit", async () => {
+      const msg = $("msg");
+      msg.style.display = "block"; msg.textContent = "…"; msg.className = "msg";
+      const body = {
+        emailMembre: $("email").value.trim(),
+        role: $("role").value,
+      };
+      if (body.role === "MANDATAIRE") body.canInitiateTransfers = $("canInit").checked;
+      try {
+        await api("/api/client/accounts/" + compteActif + "/members", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        msg.className = "msg ok"; msg.textContent = "Invitation enregistrée.";
+        $("email").value = "";
+        chargerMembres();
+      } catch (e) {
+        msg.className = "msg err"; msg.textContent = (e && e.message) || "Erreur.";
+      }
+    });
+
+    chargerComptes();
+  </script>
+  <script src="/shared/aide.js" defer></script>
+</body>
+</html>
