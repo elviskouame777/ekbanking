@@ -232,8 +232,9 @@ const NAV_ITEMS = [
   { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users" },
   { href: "transfer.html", label: "Virements", icon: "transfer" },
   { href: "cards.html", label: "Cartes", icon: "card" },
-  /* Pack 11 — RIB en QR code pour partager un virement en un scan,
-     et Parrainage pour inviter des proches avec prime croisée. */
+  /* Pack 10 — Gestion des membres du compte (compte joint, mandataire). */
+  { href: "membres.html", label: "Membres", icon: "users" },
+  /* Pack 11 — RIB en QR code + parrainage pour inviter des proches. */
   { href: "rib-qr.html", label: "Mon RIB", icon: "qr" },
   { href: "parrainage.html", label: "Parrainage", icon: "users" },
   // Dossier client : les pièces justificatives du titulaire. Une entrée de

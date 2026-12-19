@@ -478,6 +478,11 @@ model User {
   referralBonusAt  DateTime?
 
   accounts        Account[]
+  /// Pack 10 — Memberships sur des comptes dont ce titulaire N'EST PAS le
+  /// titulaire principal (compte joint ou mandat). La relation est
+  /// séparée de Account.userId pour ne pas casser la clé existante.
+  accountMemberships AccountMembership[]
+
   beneficiaries   Beneficiary[]
   notifications   Notification[]
   /// Dossier client : pièces justificatives déposées par le titulaire.
@@ -1150,9 +1155,60 @@ model Account {
   outgoingTransfers Transfer[]    @relation("FromAccount")
   incomingTransfers Transfer[]    @relation("ToAccount")
   cards             Card[]
+  memberships       AccountMembership[]
 
   @@index([userId])
   @@index([iban])
+}
+
+/// Pack 10 — Compte joint & mandataire.
+///
+/// Permet qu'UN compte ait PLUSIEURS titulaires (co-titulaires) ou un
+/// mandataire (accès limité, typiquement un parent sur le compte de son
+/// enfant majeur, ou un conjoint sur un compte dédié).
+///
+/// Le titulaire PRINCIPAL reste Account.userId : c'est lui qui a ouvert
+/// le compte, c'est son nom qui figure sur l'IBAN, et c'est lui qui peut
+/// clore le compte. Cette table ajoute des membres supplémentaires sans
+/// toucher à la structure d'ownership existante — un gain de taille pour
+/// la rétrocompatibilité (aucun code existant n'a besoin d'être touché).
+///
+/// RÔLES :
+/// - CO_OWNER : co-titulaire. Mêmes droits que le titulaire principal
+///   pour les opérations courantes (virements, cartes), MAIS ne peut pas
+///   fermer le compte (prérogative du titulaire original seul).
+/// - MANDATAIRE : consultation uniquement OU consultation + initiation
+///   de virements selon le champ canInitiateTransfers. Ne peut jamais
+///   demander de carte, régler des plafonds, ni fermer. Typique pour un
+///   parent qui surveille un compte étudiant.
+///
+/// Un même utilisateur peut avoir plusieurs memberships sur différents
+/// comptes, mais pas deux sur le même compte (contrainte unique).
+model AccountMembership {
+  id        String                @id @default(uuid())
+  accountId String
+  account   Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      AccountMembershipRole
+  /// Mandataire uniquement : peut-il initier des virements, ou purement en consultation ?
+  canInitiateTransfers Boolean    @default(false)
+  /// Admin qui a ajouté ce membre. Trace faisant foi = AuditLog (action ADD_MEMBER).
+  addedByAdminId String?
+  addedAt        DateTime         @default(now())
+  /// Soft-remove : null = actif, non-null = révoqué par le titulaire ou l'admin.
+  /// Garder l'historique est préférable pour l'audit (prouver qui avait accès à telle date).
+  revokedAt      DateTime?
+  revokedReason  String?
+
+  @@unique([accountId, userId], name: "accountId_userId")
+  @@index([userId])
+  @@index([accountId])
+}
+
+enum AccountMembershipRole {
+  CO_OWNER
+  MANDATAIRE
 }
 
 model LedgerEntry {
@@ -1342,6 +1398,17 @@ model Card {
   replacedById String?  @unique
   replacedBy   Card?    @relation("CardReplacement", fields: [replacedById], references: [id])
   replaces     Card?    @relation("CardReplacement")
+
+  /// Pack 10 — Carte enfant.
+  /// Marque la carte comme destinée à un mineur sous contrôle parental.
+  /// Quand true, les plafonds sont TOUS forcés à des valeurs strictes
+  /// (voir routes/admin.ts côté création) et le parent (détenteur du
+  /// compte parent) reçoit une notification Telegram à chaque usage.
+  isChild      Boolean  @default(false)
+  /// Compte parent qui reçoit les notifications d'usage en temps réel.
+  /// Null si isChild=false. Référencé par id (pas de relation Prisma :
+  /// même raison que closedByAdminId — éviter d'alourdir User).
+  parentAccountId String?
 
   @@index([accountId])
 }
