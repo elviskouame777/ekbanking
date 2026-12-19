@@ -676,6 +676,26 @@
     .oubli > summary { min-height: 44px; padding-block: 11px; }
     .oubli-coord a { display: inline-flex; align-items: center; min-height: 44px; }
   }
+
+  /* ── Bande « Devenir client » (sous le lien « Pas encore de compte ? ») ──
+     Style de REPLI : discret, même quand aucun preset n'est actif. Le preset
+     pro-banque la met en valeur avec un fond vert pâle et un CTA pilule
+     (voir /shared/themes/pro-banque.css). On NE force PAS de fond coloré ici
+     pour ne pas dupliquer, en moins bien, ce que le preset fait déjà. */
+  .devenir-client-band {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 20px;
+    padding: 16px 18px;
+    border: 1px solid var(--ek-line);
+    border-radius: 12px;
+    background: var(--ek-cream-soft);
+  }
+  .devenir-client-band p { margin: 0; font-weight: 500; color: var(--ek-ink); }
+  .devenir-client-band a { color: var(--ek-green); font-weight: 600; text-decoration: none; }
+  .devenir-client-band a:hover { text-decoration: underline; }
 </style>
 <script>
   /* ═════════════════════════════════════════════════════════════════════════
@@ -890,8 +910,11 @@
       </section>
 
       <div class="auth-container">
-        <h1>Connexion</h1>
-        <p class="auth-sub">Espace client</p>
+        <!-- data-ek="login-title/subtitle" : shared/site-config.js remplace
+             le texte par la valeur configurée dans l'admin (Site web → Apparence).
+             Laissé vide côté admin ⇒ le texte ci-dessous reste affiché tel quel. -->
+        <h1 data-ek="login-title">Accéder à mon espace client</h1>
+        <p class="auth-sub" data-ek="login-subtitle">Saisissez votre numéro client pour vous connecter.</p>
 
         <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
 
@@ -1328,6 +1351,16 @@
         <p class="hint auth-alt">
           Pas encore de compte ? <a href="/app/register.html">Ouvrir un compte</a>
         </p>
+
+        <!-- Bande « Devenir client » façon CA : utilisée par le preset
+             pro-banque (shared/themes/pro-banque.css) qui la met en valeur
+             en fond vert pâle avec un CTA pilule à droite. Sur le thème
+             par défaut elle reste discrète (règles .devenir-client-band
+             spécifiques au preset uniquement). -->
+        <div class="devenir-client-band">
+          <p>Vous n'êtes pas encore client&nbsp;?</p>
+          <a href="/app/register.html">Devenir client</a>
+        </div>
       </div>
     </div>
 

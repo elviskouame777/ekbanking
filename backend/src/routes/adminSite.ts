@@ -9,6 +9,9 @@ import {
   SINGLETON_ID,
   LOGO_HAUTEUR_MIN,
   LOGO_HAUTEUR_MAX,
+  POLICES_AUTORISEES,
+  LOGIN_MODES_FOND,
+  THEME_PRESETS_AUTORISES,
 } from "../lib/siteConfig.js";
 import { storeUpload, deleteUploadFile, UploadError, MAX_UPLOAD_BYTES } from "../lib/uploads.js";
 import { SUPPORTED_IBAN_COUNTRIES } from "../lib/iban.js";
@@ -158,6 +161,65 @@ const settingsSchema = z.object({
         `la barre de tête déborde sur téléphone et la marque quitte la ligne du bouton de menu.`
     )
     .optional(),
+
+  /**
+   * Preset de thème (feuille de style complète). Choix fermé : une valeur hors
+   * liste retombe sur 'defaut' côté lecture. Quand ce n'est pas 'defaut',
+   * shared/site-config.js charge /shared/themes/<preset>.css et ignore les
+   * quatre champs couleur/police ci-dessous.
+   */
+  themePreset: z
+    .enum(THEME_PRESETS_AUTORISES, {
+      errorMap: () => ({
+        message: `Preset de thème inconnu. Choix admis : ${THEME_PRESETS_AUTORISES.join(", ")}.`,
+      }),
+    })
+    .optional(),
+
+  /* ─── THÈME VISUEL ─────────────────────────────────────────────────────
+     Trois couleurs hexadécimales et une police choisie dans une liste
+     fermée. La validation s'applique À LA SAISIE (ici) ET À LA LECTURE
+     (siteConfig.ts) : une base restaurée depuis une autre version, ou
+     écrite à la main, ne peut pas renvoyer un token invalide aux trois
+     frontends. Les variantes (hover, press, soft) sont dérivées par le
+     frontend — ne pas les ajouter ici.
+     ────────────────────────────────────────────────────────────────── */
+  themePrimary: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Couleur primaire invalide : écrire au format #RRGGBB (ex. #213A38).")
+    .transform((v) => v.toUpperCase())
+    .optional(),
+  themeAccent: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Couleur d'accent invalide : écrire au format #RRGGBB.")
+    .transform((v) => v.toUpperCase())
+    .optional(),
+  themeSurface: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Couleur de fond invalide : écrire au format #RRGGBB.")
+    .transform((v) => v.toUpperCase())
+    .optional(),
+  themeFontFamily: z
+    .enum(POLICES_AUTORISEES, {
+      errorMap: () => ({
+        message:
+          `Police non prise en charge. Choisir dans : ${POLICES_AUTORISEES.join(", ")}. ` +
+          `Une famille absente de cette liste ferait retomber les trois frontends sur ` +
+          `la police système.`,
+      }),
+    })
+    .optional(),
+
+  /* ─── ÉCRAN DE CONNEXION ───────────────────────────────────────────────
+     Les deux textes sont OPTIONNELS et nullable : vides, siteConfig.ts
+     retombe sur heroTitle et tagline. Le mode « image » sans URL de fond
+     est ACCEPTÉ ici (l'admin peut enregistrer le mode et téléverser
+     ensuite) ; le repli vers « degrade » est décidé à la lecture.
+     ────────────────────────────────────────────────────────────────── */
+  loginBackgroundMode: z.enum(LOGIN_MODES_FOND).optional(),
+  loginBackgroundUrl: nullableText(300),
+  loginTitle: nullableText(120),
+  loginSubtitle: nullableText(300),
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════

@@ -91,6 +91,127 @@
     font-size: var(--ek-fs-xs);
     line-height: 1.5;
   }
+
+  /* ─── Onglet Apparence ──────────────────────────────────────────────
+     Pastille couleur + champ hex côte à côte, aperçu rapide sous le
+     formulaire. On garde tout en CSS local au panneau : theme.css est le
+     référentiel de la marque, ici on ne construit qu'un outil de réglage. */
+  .color-field {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .color-field input[type="color"] {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 48px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--ek-field-line);
+    border-radius: var(--ek-r-field);
+    background: var(--ek-white);
+    cursor: pointer;
+  }
+  .color-field input[type="color"]::-webkit-color-swatch-wrapper { padding: 4px; }
+  .color-field input[type="color"]::-webkit-color-swatch { border: none; border-radius: 6px; }
+  .color-field input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--ek-font-mono);
+    text-transform: uppercase;
+  }
+  .radio-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .radio-group label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    font-weight: 400;
+    cursor: pointer;
+  }
+  .theme-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+    background: var(--ek-white);
+    border: 1px solid var(--ek-line);
+    border-radius: var(--ek-r-field);
+  }
+  .theme-preview-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .theme-swatch {
+    width: 56px;
+    height: 36px;
+    border: 1px solid var(--ek-line);
+    border-radius: 8px;
+    background: var(--ek-cream);
+  }
+  .theme-swatch[data-swatch="primary"] { background: var(--ek-green); }
+  .theme-swatch[data-swatch="accent"]  { background: var(--ek-mint); }
+  .theme-swatch[data-swatch="surface"] { background: var(--ek-cream); }
+  .theme-preview-btn {
+    padding: 10px 18px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: var(--ek-green);
+    color: var(--ek-white);
+    font: inherit;
+    cursor: pointer;
+  }
+  .theme-preview-btn.secondary {
+    background: var(--ek-mint);
+  }
+  .theme-preview-sample {
+    margin: 0;
+    color: var(--ek-ink);
+    background: var(--ek-cream);
+    padding: 10px 14px;
+    border-radius: 10px;
+  }
+
+  /* ─── Tuiles de preset ─── */
+  .preset-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 14px;
+  }
+  .preset-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px;
+    background: var(--ek-white);
+    border: 2px solid var(--ek-line);
+    border-radius: 12px;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    transition: border-color 0.15s, transform 0.1s;
+  }
+  .preset-tile:hover {
+    border-color: var(--ek-field-line-hover);
+    transform: translateY(-1px);
+  }
+  .preset-tile[aria-checked="true"] {
+    border-color: var(--ek-green);
+    background: var(--ek-green-050);
+  }
+  .preset-swatches { display: flex; gap: 4px; }
+  .preset-swatches span {
+    width: 28px; height: 28px; border-radius: 6px;
+    border: 1px solid rgba(0,0,0,0.08);
+  }
+  .preset-name { font-weight: 600; color: var(--ek-ink); font-size: 1rem; }
+  .preset-desc { font-size: 0.85rem; color: var(--ek-gray); line-height: 1.4; }
 </style>
 </head>
 <body class="admin">
@@ -118,6 +239,7 @@
       <button type="button" class="tab" role="tab" id="tab-hero" aria-controls="panel-hero" aria-selected="false" tabindex="-1" data-tab="hero">Accueil &amp; diapositives</button>
       <button type="button" class="tab" role="tab" id="tab-images" aria-controls="panel-images" aria-selected="false" tabindex="-1" data-tab="images">Images des sections</button>
       <button type="button" class="tab" role="tab" id="tab-footer" aria-controls="panel-footer" aria-selected="false" tabindex="-1" data-tab="footer">Pied de page &amp; mentions</button>
+      <button type="button" class="tab" role="tab" id="tab-apparence" aria-controls="panel-apparence" aria-selected="false" tabindex="-1" data-tab="apparence">Apparence</button>
     </div>
 
     <!-- Renvoi de migration : les notifications Telegram sont un ENVOI, elles ont
@@ -443,6 +565,160 @@
 
         <div class="actions form-actions">
           <button type="submit" id="save-footer">Enregistrer le pied de page</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ================= E. APPARENCE ================= -->
+    <!-- Aucune valeur SATELLITE calculée ici (hover, press, soft…) : ces
+         variantes sont dérivées par shared/site-config.js à partir des trois
+         couleurs ci-dessous. Une couleur unique en base pilote toute la
+         palette — pas de risque qu'un hover reste sur l'ancienne teinte. -->
+    <section class="tab-panel" id="panel-apparence" role="tabpanel" aria-labelledby="tab-apparence" tabindex="0" hidden>
+
+      <!-- Tuiles de preset : feuilles complètes livrées avec le site. Un clic
+           sur une tuile = tout change d'un coup (couleurs, rayons, boutons,
+           topbar, écran de connexion). En mode « Personnalisé » les couleurs
+           et la police ci-dessous reprennent la main. -->
+      <section class="card" id="theme-preset-card">
+        <div class="section-title"><h2>Thème d'ensemble</h2></div>
+        <p class="hint" style="margin-top:0;">
+          Un thème regroupe la palette, la police, le style des boutons, de l'en-tête et de l'écran de
+          connexion. Choisissez « Personnalisé » pour piquer vos propres couleurs ci-dessous.
+        </p>
+        <div class="preset-grid" role="radiogroup" aria-label="Thème d'ensemble">
+          <button type="button" class="preset-tile" data-preset="defaut" role="radio" aria-checked="true">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#213A38;"></span><span style="background:#5CA785;"></span><span style="background:#F0EDDE;"></span>
+            </span>
+            <span class="preset-name">Par défaut</span>
+            <span class="preset-desc">Thème Saham historique, modulable au cas par cas ci-dessous.</span>
+          </button>
+          <button type="button" class="preset-tile" data-preset="pro-banque" role="radio" aria-checked="false">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#00754A;"></span><span style="background:#D32027;"></span><span style="background:#F7F9FA;"></span>
+            </span>
+            <span class="preset-name">Pro-banque</span>
+            <span class="preset-desc">Vert émeraude, boutons pilule, grands titres. Inspiration retail européen.</span>
+          </button>
+        </div>
+        <div class="actions form-actions">
+          <button type="button" id="save-preset">Appliquer ce thème</button>
+        </div>
+      </section>
+
+      <form class="card" id="theme-form">
+        <div class="section-title"><h2>Couleurs du thème</h2></div>
+        <p class="hint" style="margin-top:0;">
+          Les trois couleurs pilotent toute la charte visuelle des pages publiques, de l'espace client et du
+          back-office. Les tons dérivés (survol, pression, voiles clairs) sont recalculés automatiquement à
+          partir de ces valeurs : une seule couleur à régler par rôle.
+        </p>
+
+        <div class="row">
+          <div>
+            <label for="theme-primary">Couleur principale</label>
+            <div class="color-field">
+              <input type="color" id="theme-primary-picker" value="#213A38" aria-label="Choisir la couleur principale" />
+              <input type="text" id="theme-primary" maxlength="7" autocomplete="off" spellcheck="false" placeholder="#213A38" />
+            </div>
+            <p class="hint">Boutons principaux, en-tête du back-office, liens, filets d'accentuation.</p>
+          </div>
+          <div>
+            <label for="theme-accent">Couleur d'accent</label>
+            <div class="color-field">
+              <input type="color" id="theme-accent-picker" value="#5CA785" aria-label="Choisir la couleur d'accent" />
+              <input type="text" id="theme-accent" maxlength="7" autocomplete="off" spellcheck="false" placeholder="#5CA785" />
+            </div>
+            <p class="hint">Boutons secondaires, badges, segments actifs.</p>
+          </div>
+          <div>
+            <label for="theme-surface">Couleur de fond des sections</label>
+            <div class="color-field">
+              <input type="color" id="theme-surface-picker" value="#F0EDDE" aria-label="Choisir la couleur de fond des sections" />
+              <input type="text" id="theme-surface" maxlength="7" autocomplete="off" spellcheck="false" placeholder="#F0EDDE" />
+            </div>
+            <p class="hint">Bandes crème du site public et des pages d'app. Prenez une teinte très claire.</p>
+          </div>
+        </div>
+
+        <label for="theme-font-family" style="margin-top:var(--ek-sp-4);">Police du site</label>
+        <select id="theme-font-family">
+          <option value="Montserrat">Montserrat (actuelle)</option>
+          <option value="Inter">Inter</option>
+          <option value="Poppins">Poppins</option>
+          <option value="Lato">Lato</option>
+          <option value="Roboto">Roboto</option>
+          <option value="Open Sans">Open Sans</option>
+          <option value="Nunito">Nunito</option>
+          <option value="Work Sans">Work Sans</option>
+        </select>
+        <p class="hint">
+          Famille Google Fonts, chargée depuis fonts.googleapis.com dans les graisses 300 à 700 avec les
+          caractères latin + latin-ext (couvre français, espagnol, portugais).
+        </p>
+
+        <div class="section-title" style="margin-top:var(--ek-sp-5);"><h3 style="margin:0;font-size:1.05rem;">Aperçu</h3></div>
+        <div id="theme-preview" class="theme-preview" aria-live="polite">
+          <div class="theme-preview-row">
+            <span class="theme-swatch" data-swatch="primary" title="Principale"></span>
+            <span class="theme-swatch" data-swatch="accent" title="Accent"></span>
+            <span class="theme-swatch" data-swatch="surface" title="Fond"></span>
+          </div>
+          <div class="theme-preview-row">
+            <button type="button" class="theme-preview-btn" id="theme-preview-btn-primary">Bouton principal</button>
+            <button type="button" class="theme-preview-btn secondary" id="theme-preview-btn-accent">Bouton secondaire</button>
+          </div>
+          <p class="theme-preview-sample" id="theme-preview-sample">
+            Un paragraphe d'exemple pour voir la police choisie et sa lisibilité sur fond clair.
+          </p>
+        </div>
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-theme">Enregistrer le thème</button>
+          <button type="button" class="secondary" id="theme-reset">Rétablir les valeurs d'origine</button>
+        </div>
+      </form>
+
+      <form class="card" id="login-form-apparence">
+        <div class="section-title"><h2>Écran de connexion</h2></div>
+        <p class="hint" style="margin-top:0;">
+          S'applique à l'espace client et à l'espace administrateur. Le fond et les textes sont lus par les
+          deux pages de connexion ; laisser les champs texte vides rétablit le titre et l'accroche de la
+          page d'accueil.
+        </p>
+
+        <label>Type de fond</label>
+        <div class="radio-group" id="login-bg-mode">
+          <label><input type="radio" name="login-bg-mode" value="aucun" checked /> Aucun (fond d'origine du thème — lisible par défaut)</label>
+          <label><input type="radio" name="login-bg-mode" value="degrade" /> Dégradé de la couleur principale (sombre — le texte doit être forcé en clair par le thème)</label>
+          <label><input type="radio" name="login-bg-mode" value="uni" /> Aplat de la couleur principale (sombre — même recommandation)</label>
+          <label><input type="radio" name="login-bg-mode" value="image" /> Image de fond (voile noir automatique)</label>
+        </div>
+
+        <label for="login-bg-url" style="margin-top:var(--ek-sp-3);">URL de l'image de fond</label>
+        <input type="text" id="login-bg-url" maxlength="300" autocomplete="off" spellcheck="false"
+               placeholder="/uploads/votre-fichier.jpg" />
+        <p class="hint" id="login-bg-url-hint">
+          Téléversez d'abord l'image depuis <em>Identité → Logos et favicon</em> (le téléversement renvoie une
+          adresse à coller ici), ou utilisez un chemin de la médiathèque. Sans fichier accessible, le fond
+          retombe automatiquement sur le dégradé — aucune page de connexion n'apparaît avec un fond vide.
+        </p>
+
+        <label for="login-title">Titre d'accueil (facultatif)</label>
+        <input type="text" id="login-title" maxlength="120" autocomplete="off"
+               placeholder="Laissez vide pour conserver « Connexion »" />
+
+        <label for="login-subtitle">Accroche (facultatif)</label>
+        <textarea id="login-subtitle" rows="2" maxlength="300"
+                  placeholder="Laissez vide pour conserver « Espace client »"></textarea>
+        <p class="hint">
+          Ces deux champs ne s'appliquent qu'à l'espace client. L'écran de connexion de l'administration
+          reste titré par le logo de la banque.
+        </p>
+
+        <div class="actions form-actions">
+          <button type="submit" id="save-login">Enregistrer l'écran de connexion</button>
         </div>
       </form>
     </section>
@@ -1805,6 +2081,177 @@
     });
 
     /* ======================================================================
+       APPARENCE — thème (couleurs + police) + écran de connexion
+       ======================================================================
+
+       La validation hex et la liste des polices sont DÉJÀ appliquées côté
+       serveur (routes/adminSite.ts → settingsSchema). On re-vérifie ici
+       uniquement pour éviter un aller-retour inutile et pour afficher un
+       message en français sous le champ fautif. */
+
+    var HEX_RE = /^#[0-9a-fA-F]{6}$/;
+    var THEME_DEFAUTS = { primary: "#213A38", accent: "#5CA785", surface: "#F0EDDE", fontFamily: "Montserrat" };
+    var PRESET_DEFAUT = "defaut";
+
+    /* ─── Tuiles de preset ─── */
+    var tilePreset = document.querySelectorAll('#theme-preset-card .preset-tile');
+    function majTuilesPreset(presetActif) {
+      for (var i = 0; i < tilePreset.length; i++) {
+        var actif = tilePreset[i].getAttribute("data-preset") === presetActif;
+        tilePreset[i].setAttribute("aria-checked", actif ? "true" : "false");
+      }
+    }
+    function presetSelectionne() {
+      for (var i = 0; i < tilePreset.length; i++) {
+        if (tilePreset[i].getAttribute("aria-checked") === "true") {
+          return tilePreset[i].getAttribute("data-preset");
+        }
+      }
+      return PRESET_DEFAUT;
+    }
+    for (var ti = 0; ti < tilePreset.length; ti++) {
+      (function (tile) {
+        tile.addEventListener("click", function () {
+          majTuilesPreset(tile.getAttribute("data-preset"));
+        });
+      })(tilePreset[ti]);
+    }
+    byId("save-preset").addEventListener("click", function () {
+      clearFlash();
+      var preset = presetSelectionne();
+      var txt = preset === "defaut"
+        ? "Thème par défaut rétabli. Rechargez les pages pour voir le rendu partout."
+        : "Thème « " + preset + " » enregistré. Rechargez les pages pour voir le rendu partout.";
+      putSettings({ themePreset: preset }, txt, byId("save-preset"));
+    });
+
+    var themePrimaryInput = byId("theme-primary");
+    var themeAccentInput  = byId("theme-accent");
+    var themeSurfaceInput = byId("theme-surface");
+    var themePrimaryPicker = byId("theme-primary-picker");
+    var themeAccentPicker  = byId("theme-accent-picker");
+    var themeSurfacePicker = byId("theme-surface-picker");
+    var themeFontSelect   = byId("theme-font-family");
+
+    var swatchPrimary = document.querySelector('#theme-preview .theme-swatch[data-swatch="primary"]');
+    var swatchAccent  = document.querySelector('#theme-preview .theme-swatch[data-swatch="accent"]');
+    var swatchSurface = document.querySelector('#theme-preview .theme-swatch[data-swatch="surface"]');
+    var previewBtnPrimary = byId("theme-preview-btn-primary");
+    var previewBtnAccent  = byId("theme-preview-btn-accent");
+    var previewSample     = byId("theme-preview-sample");
+
+    function paintThemePreview() {
+      var p = HEX_RE.test(themePrimaryInput.value) ? themePrimaryInput.value : THEME_DEFAUTS.primary;
+      var a = HEX_RE.test(themeAccentInput.value)  ? themeAccentInput.value  : THEME_DEFAUTS.accent;
+      var s = HEX_RE.test(themeSurfaceInput.value) ? themeSurfaceInput.value : THEME_DEFAUTS.surface;
+      var f = themeFontSelect.value || THEME_DEFAUTS.fontFamily;
+      swatchPrimary.style.background = p;
+      swatchAccent.style.background  = a;
+      swatchSurface.style.background = s;
+      previewBtnPrimary.style.background = p;
+      previewBtnAccent.style.background  = a;
+      previewSample.style.background = s;
+      previewSample.style.fontFamily = "'" + f + "', 'Segoe UI', system-ui, sans-serif";
+    }
+
+    function syncPickerToText(picker, input) {
+      picker.addEventListener("input", function () {
+        input.value = picker.value.toUpperCase();
+        paintThemePreview();
+      });
+      input.addEventListener("input", function () {
+        var v = input.value.trim();
+        if (HEX_RE.test(v)) picker.value = v;
+        paintThemePreview();
+      });
+    }
+    syncPickerToText(themePrimaryPicker, themePrimaryInput);
+    syncPickerToText(themeAccentPicker,  themeAccentInput);
+    syncPickerToText(themeSurfacePicker, themeSurfaceInput);
+    themeFontSelect.addEventListener("change", paintThemePreview);
+
+    function validerHex(input, nom) {
+      var v = input.value.trim();
+      if (!HEX_RE.test(v)) {
+        flash("Couleur " + nom + " invalide : écrire au format #RRGGBB (ex. #213A38).", "error");
+        input.focus();
+        return null;
+      }
+      return v.toUpperCase();
+    }
+
+    byId("theme-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      var p = validerHex(themePrimaryInput, "principale"); if (!p) return;
+      var a = validerHex(themeAccentInput,  "d'accent");   if (!a) return;
+      var s = validerHex(themeSurfaceInput, "de fond");    if (!s) return;
+      putSettings({
+        themePrimary: p,
+        themeAccent: a,
+        themeSurface: s,
+        themeFontFamily: themeFontSelect.value
+      }, "Thème enregistré. Rechargez les pages pour voir le nouveau rendu partout.", byId("save-theme"));
+    });
+
+    byId("theme-reset").addEventListener("click", function () {
+      clearFlash();
+      themePrimaryInput.value = THEME_DEFAUTS.primary;
+      themeAccentInput.value  = THEME_DEFAUTS.accent;
+      themeSurfaceInput.value = THEME_DEFAUTS.surface;
+      themePrimaryPicker.value = THEME_DEFAUTS.primary;
+      themeAccentPicker.value  = THEME_DEFAUTS.accent;
+      themeSurfacePicker.value = THEME_DEFAUTS.surface;
+      themeFontSelect.value = THEME_DEFAUTS.fontFamily;
+      paintThemePreview();
+      flash("Valeurs d'origine réaffichées. Cliquez sur « Enregistrer le thème » pour les appliquer.", "success");
+    });
+
+    /* ─── Écran de connexion ─── */
+    var loginBgRadios = document.getElementsByName("login-bg-mode");
+    var loginBgUrl = byId("login-bg-url");
+    var loginBgUrlHint = byId("login-bg-url-hint");
+    var loginTitleInput = byId("login-title");
+    var loginSubtitleInput = byId("login-subtitle");
+
+    function modeLoginSelectionne() {
+      for (var i = 0; i < loginBgRadios.length; i++) {
+        if (loginBgRadios[i].checked) return loginBgRadios[i].value;
+      }
+      return "aucun";
+    }
+    function majEtatChampUrl() {
+      var actif = modeLoginSelectionne() === "image";
+      loginBgUrl.disabled = !actif;
+      loginBgUrl.parentNode.style.opacity = actif ? "" : "0.55";
+    }
+    for (var i = 0; i < loginBgRadios.length; i++) {
+      loginBgRadios[i].addEventListener("change", majEtatChampUrl);
+    }
+
+    byId("login-form-apparence").addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearFlash();
+      var mode = modeLoginSelectionne();
+      var url = loginBgUrl.value.trim();
+      if (mode === "image" && !url) {
+        flash(
+          "Mode « image » choisi sans adresse : enregistrez d'abord l'image dans la médiathèque, puis collez son " +
+          "adresse ici. Tant qu'elle n'existe pas, l'écran de connexion retombera automatiquement sur le dégradé.",
+          "error"
+        );
+        loginBgUrl.focus();
+        return;
+      }
+      putSettings({
+        loginBackgroundMode: mode,
+        loginBackgroundUrl: url || null,
+        loginTitle: loginTitleInput.value.trim() || null,
+        loginSubtitle: loginSubtitleInput.value.trim() || null
+      }, "Écran de connexion enregistré.", byId("save-login"));
+    });
+
+    /* ======================================================================
        CHARGEMENT
        ====================================================================== */
 
@@ -1848,6 +2295,28 @@
       contactEmailInput.value = s.contactEmail || "";
       contactPhoneInput.value = s.contactPhone || "";
       contactAddressInput.value = s.contactAddress || "";
+
+      /* ─── Apparence ───
+         Réglages absents (base antérieure à la migration) ⇒ on retombe sur
+         les valeurs par défaut — exactement le rendu d'aujourd'hui. */
+      majTuilesPreset(s.themePreset || PRESET_DEFAUT);
+      themePrimaryInput.value  = HEX_RE.test(s.themePrimary || "") ? s.themePrimary : THEME_DEFAUTS.primary;
+      themeAccentInput.value   = HEX_RE.test(s.themeAccent  || "") ? s.themeAccent  : THEME_DEFAUTS.accent;
+      themeSurfaceInput.value  = HEX_RE.test(s.themeSurface || "") ? s.themeSurface : THEME_DEFAUTS.surface;
+      themePrimaryPicker.value = themePrimaryInput.value;
+      themeAccentPicker.value  = themeAccentInput.value;
+      themeSurfacePicker.value = themeSurfaceInput.value;
+      themeFontSelect.value    = s.themeFontFamily || THEME_DEFAUTS.fontFamily;
+      paintThemePreview();
+
+      var mode = s.loginBackgroundMode || "aucun";
+      for (var j = 0; j < loginBgRadios.length; j++) {
+        loginBgRadios[j].checked = (loginBgRadios[j].value === mode);
+      }
+      loginBgUrl.value = s.loginBackgroundUrl || "";
+      loginTitleInput.value = s.loginTitle || "";
+      loginSubtitleInput.value = s.loginSubtitle || "";
+      majEtatChampUrl();
     }
 
     function loadSettings() {
