@@ -65,6 +65,11 @@ export async function clientRoutes(app: FastifyInstance) {
         balance: true,
         status: true,
         createdAt: true,
+        /* Pack 5 — Livret rémunéré : exposé pour que l'écran puisse
+           afficher « 2,50 % par an » et la projection d'intérêts. Zéro
+           pour tous les comptes historiques (default 0 au schema). */
+        interestRateAnnualBps: true,
+        interestLastCreditedAt: true,
       },
     });
     // Les réglages sont lus UNE fois pour toute la liste : un client peut avoir

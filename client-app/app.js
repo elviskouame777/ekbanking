@@ -232,6 +232,10 @@ const NAV_ITEMS = [
   { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users" },
   { href: "transfer.html", label: "Virements", icon: "transfer" },
   { href: "cards.html", label: "Cartes", icon: "card" },
+  /* Pack 5 — Simulateur de prêt : outil purement local, aucune donnée
+     n'est envoyée au serveur. Placé après « Cartes » pour qu'il reste
+     dans les outils financiers courants du titulaire. */
+  { href: "simulateur.html", label: "Simulateur prêt", icon: "calculator" },
   // Dossier client : les pièces justificatives du titulaire. Une entrée de
   // navigation à part entière, et non un onglet du profil : c'est un endroit
   // où le client revient (pièce refusée à redéposer, carte d'identité qui
