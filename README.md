@@ -66,9 +66,21 @@ npm run dev
 4. L'admin approuve (exécute le virement / active la carte), rejette, ou bloque (virements) — tout est tracé dans le registre (`LedgerEntry`) et le journal d'audit (`AuditLog`).
 5. L'admin peut aussi créditer/débiter un compte manuellement depuis la fiche client (dépôt/retrait simulé, raison obligatoire).
 
+## Déploiement via EKPANEL (appli Docker en un clic)
+
+Si votre VPS tourne déjà **[EKPANEL](https://github.com/elviskouame777/CloudHostPro)**
+(le panel d'hébergement ElvisHostCloud), EKBANKING apparaît dans la bibliothèque
+Docker à partir de la version 1.52.0 : **Applis → Docker → EKBANKING →
+Installer**, saisir l'e-mail et le mot de passe admin, et EKPANEL s'occupe du
+reste (compose, Postgres 16 bundlé, volume persistant, reverse proxy Caddy TLS
+vers un domaine).
+
+L'image est publiée sur GHCR par ce dépôt :
+`ghcr.io/elviskouame777/ekbanking:latest` (`linux/amd64` et `linux/arm64`).
+
 ## Déploiement sur un VPS Debian/Ubuntu (une commande)
 
-Sur un VPS fraîchement démarré (Debian 11+ / Ubuntu 22.04+, root requis) :
+Pour un VPS **sans** EKPANEL (Debian 11+ / Ubuntu 22.04+, root requis) :
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/elviskouame777/ekbanking/main/install.sh | sudo bash

@@ -1,0 +1,40 @@
+# Fichiers et dossiers EXCLUS du contexte envoyé au démon Docker.
+# But : build plus rapide et image plus petite, aucune donnée locale embarquée.
+
+# Gros et inutiles au runtime
+**/node_modules
+**/dist
+backend/.localdb*
+backend/logs
+
+# Git et éditeurs
+.git
+.gitignore
+.github
+.vscode
+.idea
+
+# Documentation et scripts développeur
+*.md
+docs/
+install.sh
+render.yaml
+
+# Secrets et fichiers locaux
+**/.env
+**/.env.*
+*.pem
+*.key
+
+# Uploads et DB locales (jamais dans l'image : tout passe par le volume /data)
+uploads/
+private-uploads/
+backend/uploads/
+backend/private-uploads/
+*.dump
+*.sqlite
+*.db
+
+# OS
+.DS_Store
+Thumbs.db
