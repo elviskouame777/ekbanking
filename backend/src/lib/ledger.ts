@@ -42,6 +42,51 @@ export async function lockAccounts(tx: Tx, accountIds: string[]) {
   for (const id of uniques) await lockAccount(tx, id);
 }
 
+/**
+ * Pack 4 — Auto-catégorisation : cherche parmi les règles du titulaire du
+ * compte une qui matche le keyword dans la `note`. Renvoie l'id de catégorie
+ * ou null. Tolérant : si aucune règle, aucune note, ou matching impossible,
+ * on renvoie null sans jamais faire échouer l'écriture du grand livre.
+ *
+ * Requête : UNE seule par entrée écrite — négligeable face au mouvement de
+ * fonds déjà en cours dans la même transaction. La table CategoryRule est
+ * indexée sur userId et le volume typique est très petit par titulaire.
+ */
+async function trouverCategorieAuto(
+  tx: Tx,
+  accountId: string,
+  type: "DEBIT" | "CREDIT",
+  note: string | undefined
+): Promise<string | null> {
+  if (!note) return null;
+  try {
+    const account = await tx.account.findUnique({
+      where: { id: accountId },
+      select: { userId: true },
+    });
+    if (!account) return null;
+    const noteLc = note.toLowerCase();
+    const rules = await tx.categoryRule.findMany({
+      where: { userId: account.userId },
+      select: {
+        keyword: true,
+        categoryId: true,
+        category: { select: { kind: true } },
+      },
+    });
+    /* Un débit ne se classe pas en catégorie de revenu, et inversement :
+       éviter qu'une règle « virement » classe un paiement en catégorie
+       « Salaire » juste parce que le mot apparaît dans la note. */
+    const kindAttendu = type === "DEBIT" ? "EXPENSE" : "INCOME";
+    const match = rules.find(
+      (r) => r.category.kind === kindAttendu && noteLc.includes(r.keyword)
+    );
+    return match?.categoryId ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function debitAccount(
   tx: Tx,
   accountId: string,
@@ -54,6 +99,7 @@ async function debitAccount(
   if (nextBalance.isNegative()) throw new InsufficientFundsError(accountId);
 
   await tx.account.update({ where: { id: accountId }, data: { balance: nextBalance } });
+  const categoryId = await trouverCategorieAuto(tx, accountId, "DEBIT", opts.note);
   await tx.ledgerEntry.create({
     data: {
       accountId,
@@ -62,6 +108,7 @@ async function debitAccount(
       amount,
       balanceAfter: nextBalance,
       note: opts.note,
+      categoryId,
     },
   });
 }
@@ -77,6 +124,7 @@ async function creditAccount(
   const nextBalance = account.balance.plus(amount);
 
   await tx.account.update({ where: { id: accountId }, data: { balance: nextBalance } });
+  const categoryId = await trouverCategorieAuto(tx, accountId, "CREDIT", opts.note);
   await tx.ledgerEntry.create({
     data: {
       accountId,
@@ -85,6 +133,7 @@ async function creditAccount(
       amount,
       balanceAfter: nextBalance,
       note: opts.note,
+      categoryId,
     },
   });
 }

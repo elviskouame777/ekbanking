@@ -12,6 +12,7 @@ import { clientRoutes } from "./routes/client.js";
 import { adminRoutes } from "./routes/admin.js";
 import { transferRoutes } from "./routes/transfers.js";
 import { demarrerSchedulerVirements } from "./lib/schedulerTransferts.js";
+import { budgetRoutes } from "./routes/budget.js";
 import { adminTransferDeletionRoutes } from "./routes/adminTransferDeletion.js";
 import { siteRoutes } from "./routes/site.js";
 import { adminSiteRoutes } from "./routes/adminSite.js";
@@ -203,6 +204,9 @@ await app.register(clientRoutes);
 await app.register(adminRoutes);
 // Cycle de vie du virement (client + admin) et carnet de bénéficiaires.
 await app.register(transferRoutes);
+/* Pack 4 — Budget : catégories personnelles, règles d'auto-classement,
+   plafonds mensuels, résumé pour graphiques, export CSV. */
+await app.register(budgetRoutes);
 // Suppression d'un virement DÉJÀ EXÉCUTÉ : l'impact chiffré (lecture pure) et
 // l'effacement lui-même. Fichier séparé parce que c'est le seul acte du
 // back-office qui DÉTRUIT des écritures comptables, et que son arbitrage

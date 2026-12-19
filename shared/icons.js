@@ -47,6 +47,10 @@
       '<path d="M4 8h13"/><path d="m14 5 3 3-3 3"/><path d="M20 16H7"/><path d="m10 13-3 3 3 3"/>',
     card:
       '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19"/><path d="M6 15h3"/>',
+    /* Pack 4 — Icône « budget » : trois barres d'histogramme, lecture
+       immédiate de « graphique de dépenses ». */
+    chart:
+      '<path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-7"/><path d="M3.5 20.5h17"/>',
     user:
       '<circle cx="12" cy="8" r="3.5"/><path d="M5 19.5v-1A4.5 4.5 0 0 1 9.5 14h5a4.5 4.5 0 0 1 4.5 4.5v1"/>',
     bell:
