@@ -113,7 +113,12 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * Les GET ne sont jamais vérifiés : les mutations ne doivent pas passer
  * en GET (bonne pratique REST déjà respectée dans ce code).
  */
-function csrfOk(request: FastifyRequest): boolean {
+/* Exporté UNIQUEMENT pour les tests unitaires de la logique CSRF
+   (test/unit/csrf.test.ts). La route de production n'en appelle qu'une
+   seule lecture — via requireClient/requireAdmin — ne JAMAIS le réappeler
+   depuis une route pour « raffermir » la défense : la simple présence
+   d'un hook de route suffit, un double appel masquerait un trou. */
+export function csrfOk(request: FastifyRequest): boolean {
   if (SAFE_METHODS.has(request.method)) return true;
   const sessionCookie = request.cookies?.[AUTH_COOKIE];
   if (!sessionCookie) return true; // auth par Bearer → pas de CSRF à vérifier
