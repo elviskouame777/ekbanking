@@ -47,10 +47,12 @@
       '<path d="M4 8h13"/><path d="m14 5 3 3-3 3"/><path d="M20 16H7"/><path d="m10 13-3 3 3 3"/>',
     card:
       '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19"/><path d="M6 15h3"/>',
-    /* Pack 4 — Icône « budget » : trois barres d'histogramme, lecture
-       immédiate de « graphique de dépenses ». */
+    /* Pack 4 — Icône « budget » : trois barres d'histogramme. */
     chart:
       '<path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-7"/><path d="M3.5 20.5h17"/>',
+    /* Pack 5 — Icône « calculator » pour le simulateur de prêt. */
+    calculator:
+      '<rect x="5" y="3" width="14" height="18" rx="2"/><rect x="7.5" y="5.5" width="9" height="3.5" rx="0.5"/><circle cx="9" cy="12.5" r="0.75"/><circle cx="12" cy="12.5" r="0.75"/><circle cx="15" cy="12.5" r="0.75"/><circle cx="9" cy="15.5" r="0.75"/><circle cx="12" cy="15.5" r="0.75"/><circle cx="15" cy="15.5" r="0.75"/><circle cx="9" cy="18.5" r="0.75"/><circle cx="12" cy="18.5" r="0.75"/><circle cx="15" cy="18.5" r="0.75"/>',
     user:
       '<circle cx="12" cy="8" r="3.5"/><path d="M5 19.5v-1A4.5 4.5 0 0 1 9.5 14h5a4.5 4.5 0 0 1 4.5 4.5v1"/>',
     bell:

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Simulateur de prêt — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ───────────────────────────────────────────────────────────────────
+     Simulateur de prêt — calcul PUR côté navigateur, aucune donnée
+     n'est envoyée au serveur. Permet au titulaire de projeter sa
+     mensualité avant d'en parler à son conseiller, sans engagement.
+     ─────────────────────────────────────────────────────────────── */
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  .sim-section {
+    margin-top: var(--ek-sp-5);
+    padding: var(--ek-sp-5);
+    background: var(--ek-paper, #fff);
+    border: 1px solid var(--ek-cream-line, #e4e8ec);
+    border-radius: var(--ek-r-card, 12px);
+  }
+  .sim-section h2 { margin: 0 0 var(--ek-sp-4); font-size: 1.1em; }
+
+  .sim-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--ek-sp-4);
+  }
+  .sim-field label { display: block; font-size: 13px; color: var(--ek-gray); margin-bottom: 4px; }
+  .sim-field input {
+    width: 100%; padding: 10px 12px; font-size: 16px;
+    border: 1px solid var(--ek-cream-line, #e4e8ec); border-radius: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sim-field .unit { font-size: 12px; color: var(--ek-gray); margin-top: 2px; }
+
+  .sim-results {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: var(--ek-sp-3); margin-top: var(--ek-sp-4);
+  }
+  .sim-tile {
+    padding: 14px 18px; border-radius: 10px;
+    background: linear-gradient(135deg, rgba(99,102,241,.08), rgba(99,102,241,.03));
+    border: 1px solid rgba(99,102,241,.2);
+  }
+  .sim-tile .lbl { font-size: 12px; color: var(--ek-gray); text-transform: uppercase; letter-spacing: 0.5px; }
+  .sim-tile .val { font-size: 1.6em; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+  table.amort {
+    width: 100%; margin-top: var(--ek-sp-4);
+    border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px;
+  }
+  table.amort th, table.amort td {
+    padding: 8px 10px; text-align: right;
+    border-bottom: 1px solid var(--ek-cream-line, #eef1f3);
+  }
+  table.amort th:first-child, table.amort td:first-child { text-align: left; }
+  table.amort th { background: var(--ek-cream, #f6f3ee); font-weight: 600; font-size: 12.5px; color: var(--ek-gray); }
+  .amort-toggle { margin-top: var(--ek-sp-3); }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <main class="container">
+    <div class="page-head">
+      <h1>Simulateur de prêt</h1>
+      <p>Projetez votre mensualité et le coût total d'un prêt avant d'en parler à votre conseiller. Calcul purement local, aucune donnée n'est envoyée à la banque.</p>
+    </div>
+
+    <section class="sim-section">
+      <h2>Paramètres du prêt</h2>
+      <form id="sim-form" onsubmit="return false" class="sim-grid">
+        <div class="sim-field">
+          <label for="sim-amount">Montant emprunté</label>
+          <input type="number" id="sim-amount" min="1000" max="100000000" step="10000" value="5000000" />
+          <div class="unit">dans la devise du compte</div>
+        </div>
+        <div class="sim-field">
+          <label for="sim-duration">Durée</label>
+          <input type="number" id="sim-duration" min="1" max="360" step="1" value="60" />
+          <div class="unit">en mois</div>
+        </div>
+        <div class="sim-field">
+          <label for="sim-rate">Taux annuel</label>
+          <input type="number" id="sim-rate" min="0" max="25" step="0.1" value="7.5" />
+          <div class="unit">pourcentage</div>
+        </div>
+        <div class="sim-field">
+          <label for="sim-insurance">Assurance (optionnelle)</label>
+          <input type="number" id="sim-insurance" min="0" max="5" step="0.05" value="0" />
+          <div class="unit">% du capital initial par an</div>
+        </div>
+      </form>
+
+      <div class="sim-results">
+        <div class="sim-tile">
+          <div class="lbl">Mensualité</div>
+          <div class="val" id="r-monthly">—</div>
+        </div>
+        <div class="sim-tile">
+          <div class="lbl">Coût total du crédit</div>
+          <div class="val" id="r-cost">—</div>
+        </div>
+        <div class="sim-tile">
+          <div class="lbl">Intérêts totaux</div>
+          <div class="val" id="r-interests">—</div>
+        </div>
+        <div class="sim-tile">
+          <div class="lbl">Montant remboursé</div>
+          <div class="val" id="r-total">—</div>
+        </div>
+      </div>
+
+      <button type="button" class="btn secondary amort-toggle" id="toggle-amort">Afficher le tableau d'amortissement</button>
+      <div id="amort-wrap" hidden>
+        <table class="amort" id="amort-table">
+          <thead><tr><th>Mois</th><th>Capital</th><th>Intérêts</th><th>Mensualité</th><th>Restant</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sim-section">
+      <h2>À propos</h2>
+      <p style="margin:0;color:var(--ek-gray)">La formule utilisée est le remboursement à mensualités constantes (annuité française) : <code>M = C × t / (1 − (1 + t)⁻ⁿ)</code> où C est le capital, t le taux mensuel (taux annuel ÷ 12), n le nombre de mensualités. L'assurance éventuelle est calculée sur le capital initial, à mensualité constante.</p>
+      <p style="margin:8px 0 0;color:var(--ek-gray);font-size:13.5px">Simulation indicative sans engagement. Le TAEG réel, les frais de dossier et les conditions de garantie sont fixés par votre conseiller.</p>
+    </section>
+  </main>
+
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script src="/shared/mobile-nav.js" defer></script>
+  <script src="/shared/pied-client.js" defer></script>
+  <script>
+    if (window.EKSite && typeof EKSite.apply === "function") EKSite.apply();
+    if (typeof renderNav === "function") renderNav("simulateur.html");
+
+    const $ = (id) => document.getElementById(id);
+    const fmt = (n) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(Math.round(n));
+
+    function calcMonthly(C, tauxAnnuel, n) {
+      const t = tauxAnnuel / 100 / 12;
+      /* Cas taux zéro : mensualité = capital / durée. La formule générale
+         devient indéterminée (0/0) et renverrait NaN. */
+      if (t === 0) return C / n;
+      return (C * t) / (1 - Math.pow(1 + t, -n));
+    }
+
+    function simulate() {
+      const C = Math.max(0, Number($("sim-amount").value) || 0);
+      const n = Math.max(1, Math.min(360, Number($("sim-duration").value) || 1));
+      const tauxCredit = Math.max(0, Number($("sim-rate").value) || 0);
+      const tauxAssur = Math.max(0, Number($("sim-insurance").value) || 0);
+
+      const mensCredit = calcMonthly(C, tauxCredit, n);
+      /* Assurance : taux ANNUEL appliqué sur le capital INITIAL, divisé en
+         mensualités constantes. C'est la forme la plus courante en France. */
+      const mensAssur = (C * tauxAssur / 100) / 12;
+      const mensTotal = mensCredit + mensAssur;
+      const totalPaye = mensTotal * n;
+      const interets = mensCredit * n - C;
+      const coutCredit = totalPaye - C;
+
+      $("r-monthly").textContent = fmt(mensTotal);
+      $("r-total").textContent = fmt(totalPaye);
+      $("r-interests").textContent = fmt(interets);
+      $("r-cost").textContent = fmt(coutCredit);
+
+      /* Tableau d'amortissement : on ne le recalcule que si le bloc est
+         visible, pour éviter le coût de n up to 360 lignes à chaque frappe. */
+      if (!$("amort-wrap").hidden) renderAmort(C, tauxCredit, n, mensCredit, mensAssur);
+    }
+
+    function renderAmort(C, tauxCredit, n, mensCredit, mensAssur) {
+      const tbody = $("amort-table").querySelector("tbody");
+      const t = tauxCredit / 100 / 12;
+      let reste = C;
+      const rows = [];
+      for (let i = 1; i <= n; i++) {
+        const interet = reste * t;
+        const capital = mensCredit - interet;
+        reste = Math.max(0, reste - capital);
+        rows.push(`<tr><td>${i}</td><td>${fmt(capital)}</td><td>${fmt(interet)}</td><td>${fmt(mensCredit + mensAssur)}</td><td>${fmt(reste)}</td></tr>`);
+      }
+      tbody.innerHTML = rows.join("");
+    }
+
+    $("toggle-amort").addEventListener("click", () => {
+      const w = $("amort-wrap");
+      w.hidden = !w.hidden;
+      $("toggle-amort").textContent = w.hidden ? "Afficher le tableau d'amortissement" : "Masquer le tableau";
+      if (!w.hidden) simulate();
+    });
+
+    document.querySelectorAll("#sim-form input").forEach((inp) => inp.addEventListener("input", simulate));
+    simulate();
+  </script>
+  <script src="/shared/aide.js" defer></script>
+</body>
+</html>

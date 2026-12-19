@@ -228,13 +228,12 @@ async function ekTelechargerFichier(url, nomParDefaut, statusEl, boutons, succes
    ===================================================================== */
 
 const NAV_ITEMS = [
-  /* Pack 7 — i18n : chaque entrée porte une clé `i18nKey` résolue par
-     EKI18n.t() à l'affichage. Le libellé français reste la source de
-     secours (si i18n.js échoue à charger, le nav reste lisible). */
   { href: "dashboard.html", label: "Comptes", icon: "wallet", i18nKey: "nav.accounts" },
   { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users", i18nKey: "nav.beneficiaries" },
   { href: "transfer.html", label: "Virements", icon: "transfer", i18nKey: "nav.transfers" },
   { href: "cards.html", label: "Cartes", icon: "card", i18nKey: "nav.cards" },
+  /* Pack 5 — Simulateur de prêt : outil purement local. */
+  { href: "simulateur.html", label: "Simulateur prêt", icon: "calculator", i18nKey: "nav.simulator" },
   /* Pack 4 — Budget. */
   { href: "budget.html", label: "Budget", icon: "chart", i18nKey: "nav.budget" },
   { href: "documents.html", label: "Mon dossier", icon: "document", i18nKey: "nav.documents" },
