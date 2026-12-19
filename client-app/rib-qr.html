@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mon RIB en QR code — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  .carte-rib {
+    max-width: 480px; margin: 0 auto;
+    padding: var(--ek-sp-6);
+    background: var(--ek-paper, #fff);
+    border: 1px solid var(--ek-cream-line, #e4e8ec);
+    border-radius: 16px;
+    text-align: center;
+  }
+  .carte-rib .qr {
+    width: 240px; height: 240px; margin: 20px auto;
+    display: block;
+  }
+  .carte-rib .iban {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 1px;
+    font-size: 1.1em; font-weight: 600;
+    margin: 10px 0;
+    word-break: break-all;
+  }
+  .carte-rib .titre {
+    font-weight: 600; font-size: 1.1em;
+    margin-bottom: 4px;
+  }
+  .carte-rib .meta { font-size: 13px; color: var(--ek-gray); }
+
+  .options {
+    max-width: 480px; margin: var(--ek-sp-5) auto 0;
+    padding: 18px;
+    background: var(--ek-paper, #fff);
+    border: 1px solid var(--ek-cream-line, #e4e8ec);
+    border-radius: 12px;
+  }
+  .options label { display:block; font-size:13px; color: var(--ek-gray); margin-bottom: 4px; }
+  .options input { width: 100%; padding: 10px; border:1px solid var(--ek-cream-line, #e4e8ec); border-radius: 8px; }
+  .boutons {
+    max-width: 480px; margin: var(--ek-sp-5) auto;
+    display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+  }
+
+  @media print {
+    .nav, .topbar, .boutons, .options { display: none !important; }
+    .carte-rib { border: 1px solid #000; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <main class="container">
+    <div class="page-head">
+      <h1>Mon RIB en QR code</h1>
+      <p>Partagez votre RIB en un scan. Les banques européennes compatibles EPC QR (la plupart) pré-rempliront le virement automatiquement. Vous pouvez aussi ajouter un montant et un motif par défaut.</p>
+    </div>
+
+    <div class="options">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div>
+          <label for="compte">Compte</label>
+          <select id="compte"></select>
+        </div>
+        <div>
+          <label for="montant">Montant (optionnel)</label>
+          <input type="number" id="montant" min="0" step="0.01" placeholder="ex. 25.00" />
+        </div>
+      </div>
+      <div style="margin-top:12px">
+        <label for="motif">Motif (optionnel, max 140 car.)</label>
+        <input type="text" id="motif" maxlength="140" placeholder="ex. Participation dîner" />
+      </div>
+    </div>
+
+    <div class="carte-rib" id="carte">
+      <div class="titre" id="titulaire">—</div>
+      <div class="meta" id="banque">EKBANKING</div>
+      <img class="qr" id="qr" alt="Code QR du RIB" />
+      <div class="iban" id="iban-aff">—</div>
+      <div class="meta" id="bic-aff"></div>
+    </div>
+
+    <div class="boutons">
+      <button type="button" class="btn secondary" onclick="window.print()">🖨️ Imprimer</button>
+      <button type="button" class="btn primary" id="telecharger">💾 Télécharger (SVG)</button>
+      <button type="button" class="btn secondary" id="partager">📤 Partager le lien</button>
+    </div>
+  </main>
+
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="app.js"></script>
+  <script src="/shared/mobile-nav.js" defer></script>
+  <script src="/shared/pied-client.js" defer></script>
+
+  <script>
+    if (window.EKSite && typeof EKSite.apply === "function") EKSite.apply();
+    if (typeof renderNav === "function") renderNav("rib-qr.html");
+
+    const $ = (id) => document.getElementById(id);
+    let compteActif = null;
+
+    async function chargerComptes() {
+      const comptes = await api("/api/client/accounts");
+      const propres = comptes.filter((c) => c.iban);
+      const s = $("compte");
+      s.replaceChildren();
+      propres.forEach((c) => {
+        const o = document.createElement("option");
+        o.value = c.id;
+        o.textContent = (c.ibanFormate || c.accountNumber) + " — " + c.currency;
+        s.appendChild(o);
+      });
+      if (propres.length) {
+        compteActif = propres[0];
+        s.value = compteActif.id;
+        s.addEventListener("change", () => {
+          compteActif = propres.find((x) => x.id === s.value);
+          rafraichir();
+        });
+        rafraichir();
+      }
+    }
+
+    function rafraichir() {
+      if (!compteActif) return;
+      const user = getUser();
+      $("titulaire").textContent = user ? (user.firstName + " " + user.lastName) : "";
+      $("iban-aff").textContent = compteActif.ibanFormate || compteActif.iban || "—";
+      /* Pack 11 — l'URL du QR SVG est servie dynamiquement par le
+         backend. Le montant et le motif sont passés en query-string
+         pour ne pas avoir à régénérer côté client. */
+      const params = new URLSearchParams();
+      const m = $("montant").value.trim();
+      const mo = $("motif").value.trim();
+      if (m) params.set("montant", m);
+      if (mo) params.set("motif", mo);
+      const qs = params.toString();
+      /* Pack 11 — on passe le token d'auth dans un header, impossible
+         depuis un <img>. On fetche le SVG puis on l'injecte via blob URL. */
+      const token = localStorage.getItem("ekbanking:token") || "";
+      fetch("/api/client/accounts/" + compteActif.id + "/rib-qr" + (qs ? "?" + qs : ""), {
+        headers: { Authorization: "Bearer " + token },
+      }).then((r) => r.text()).then((svg) => {
+        const blob = new Blob([svg], { type: "image/svg+xml" });
+        $("qr").src = URL.createObjectURL(blob);
+        $("qr").dataset.svg = svg;
+      }).catch(() => {
+        $("qr").alt = "Erreur de chargement du QR.";
+      });
+    }
+
+    $("montant").addEventListener("input", debounce(rafraichir, 300));
+    $("motif").addEventListener("input", debounce(rafraichir, 300));
+
+    function debounce(fn, ms) {
+      let t = null;
+      return function () { clearTimeout(t); t = setTimeout(fn, ms); };
+    }
+
+    $("telecharger").addEventListener("click", () => {
+      const svg = $("qr").dataset.svg;
+      if (!svg) return;
+      const blob = new Blob([svg], { type: "image/svg+xml" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "RIB-QR.svg";
+      a.click();
+    });
+
+    $("partager").addEventListener("click", async () => {
+      if (!navigator.share) {
+        alert("Le partage natif n'est pas supporté par votre navigateur.");
+        return;
+      }
+      try {
+        await navigator.share({
+          title: "Mon RIB EKBANKING",
+          text: "Voici mon RIB pour effectuer un virement : " + ($("iban-aff").textContent),
+        });
+      } catch (_) { /* annulé */ }
+    });
+
+    chargerComptes();
+  </script>
+  <script src="/shared/aide.js" defer></script>
+</body>
+</html>
