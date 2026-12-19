@@ -548,10 +548,16 @@
      avec les éventuels tokens customisables par-dessus.
   */
   var PRESETS_CONNUS = {
-    "pro-banque":      true,
-    "neo-sombre":      true,
-    "banque-privee":   true,
-    "afrique-premium": true,
+    "pro-banque":              true,
+    "neo-sombre":              true,
+    "banque-privee":           true,
+    "afrique-premium":         true,
+    /* Pack 13 — presets avec dispositions différenciées (double bandeau,
+       barres verticales, cartes à filet latéral, chiffres financiers
+       en grand). */
+    "banque-fr-classique":     true,
+    "banque-ca-royale":        true,
+    "cooperative-mutualiste":  true,
   };
   var PRESET_LINK_ID = "ek-preset-dyn";
 

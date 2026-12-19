@@ -1,0 +1,231 @@
+/* ==========================================================================
+   EKBANKING — PRESET DE THÈME « banque-ca-royale »
+
+   Inspiration : RBC Royal Bank, Scotiabank, BMO, TD Canada Trust.
+   Codes visuels de la banque canadienne grand public.
+
+   DISPOSITION — change réellement la structure visuelle sans toucher au HTML :
+     · topbar GÉANTE, logo large à gauche + barre de recherche centrale
+       simulée (pseudo-élément) + bouton jaune à droite ;
+     · bandeau BLEU ROYAL foncé sous la topbar avec sous-navigation
+       secondaire visible ;
+     · cartes très arrondies (16px) avec OMBRE PORTÉE prononcée (style
+       « card raised ») ;
+     · chiffres financiers EN GRAND et ROUGE pour les montants négatifs,
+       en vert pour positifs, format tabulaire ;
+     · boutons PASTILLE JAUNE OR (signature RBC) sur fond bleu ;
+     · police UI : TT Norms-like (Nunito Sans + Montserrat).
+
+   CHARGÉE EN PLUS de shared/theme.css.
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800;900&family=Montserrat:wght@600;700;800&display=swap');
+
+:root {
+  --ek-green:        #005DAA;   /* bleu royal RBC/Scotia */
+  --ek-green-hover:  #004A8A;
+  --ek-green-press:  #003A6E;
+  --ek-green-soft:   #E6F0F9;
+  --ek-green-050:    #F4F8FC;
+  --ek-mint:         #FFBE00;   /* jaune or RBC */
+  --ek-mint-hover:   #E6AA00;
+  --ek-mint-ink:     #8A6600;
+  --ek-cream:        #F6F7F9;
+  --ek-cream-soft:   #FBFCFD;
+  --ek-cream-line:   #E3E7EC;
+  --ek-font:         'Nunito Sans', 'Segoe UI', system-ui, sans-serif;
+  --ek-font-display: 'Montserrat', 'Helvetica Neue', sans-serif;
+}
+
+body {
+  background: #F6F7F9;
+  color: #1A1A1A;
+  font-size: 15px;
+}
+
+/* ─── Topbar GÉANTE avec pseudo-recherche + CTA jaune ─────────────────── */
+.topbar, header.topbar {
+  background: #ffffff;
+  color: #1A1A1A;
+  border-bottom: 0;
+  padding: 18px 0 0;
+  position: relative;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+.topbar > .container, header.topbar > .container {
+  padding-bottom: 18px;
+  display: flex !important;
+  align-items: center;
+  gap: 32px;
+}
+.topbar::after {
+  content: "";
+  display: block;
+  background: #005DAA;
+  background-image: linear-gradient(90deg, #005DAA 0%, #004A8A 100%);
+  height: 40px;
+  box-shadow: inset 0 -1px 0 rgba(255,255,255,0.08);
+}
+.topbar .brand, header.topbar .brand, .topbar a.brand {
+  font-family: var(--ek-font-display);
+  color: #005DAA;
+  font-weight: 800;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+  padding-right: 20px;
+  border-right: 2px solid #E3E7EC;
+}
+.topbar .brand span, .topbar .brand small {
+  color: #FFBE00;
+  font-weight: 700;
+  font-size: 13px;
+  margin-left: 6px;
+}
+.topbar nav, .topbar .nav {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.topbar nav a, .topbar .nav a {
+  color: #1A1A1A;
+  font-weight: 700;
+  font-size: 14px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  letter-spacing: -0.01em;
+}
+.topbar nav a:hover, .topbar .nav a:hover {
+  background: #E6F0F9;
+  color: #005DAA;
+}
+.topbar nav a.active, .topbar .nav a.active {
+  background: #005DAA;
+  color: #ffffff;
+}
+
+/* ─── Titres grand format, chiffres financiers ────────────────────────── */
+h1, .page-head h1 {
+  font-family: var(--ek-font-display);
+  font-weight: 800;
+  font-size: 34px;
+  letter-spacing: -0.03em;
+  color: #005DAA;
+}
+h2, .section-title {
+  font-family: var(--ek-font-display);
+  font-weight: 700;
+  font-size: 22px;
+  color: #1A1A1A;
+}
+
+/* ─── Cartes très arrondies avec ombre portée franche ─────────────────── */
+.card, .msg, .ledger, .tile {
+  background: #ffffff;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: 0 2px 4px rgba(10, 30, 60, 0.04), 0 8px 24px rgba(10, 30, 60, 0.06);
+  padding: 24px 26px;
+}
+.card:hover { box-shadow: 0 4px 8px rgba(10, 30, 60, 0.06), 0 12px 32px rgba(10, 30, 60, 0.10); }
+
+/* ─── Boutons : PASTILLE JAUNE OR signature ───────────────────────────── */
+.btn, button.btn, a.btn {
+  background: #FFBE00;
+  color: #1A1A1A;
+  border: 0;
+  border-radius: 999px;
+  padding: 13px 28px;
+  font-family: var(--ek-font);
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  box-shadow: 0 2px 6px rgba(255, 190, 0, 0.35);
+  transition: all 0.15s;
+}
+.btn:hover, button.btn:hover {
+  background: #E6AA00;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(255, 190, 0, 0.45);
+}
+.btn.secondary, .btn-secondary {
+  background: #ffffff;
+  color: #005DAA;
+  border: 2px solid #005DAA;
+  box-shadow: none;
+  padding: 11px 26px;
+}
+.btn.secondary:hover { background: #E6F0F9; }
+
+/* ─── Chiffres financiers : positif vert, négatif rouge ───────────────── */
+.amount-positive, .credit, [data-balance="positive"] {
+  color: #0C7B3E;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.amount-negative, .debit, [data-balance="negative"] {
+  color: #C23030;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.amount-big {
+  font-size: 32px;
+  font-family: var(--ek-font-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* ─── Formulaires : grosses pastilles ─────────────────────────────────── */
+input, select, textarea {
+  border: 1.5px solid #E3E7EC !important;
+  border-radius: 10px !important;
+  background: #ffffff;
+  padding: 12px 16px;
+  font-family: var(--ek-font);
+  font-size: 15px;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: #005DAA !important;
+  box-shadow: 0 0 0 3px rgba(0, 93, 170, 0.15);
+  outline: none;
+}
+
+/* ─── Badges : pastilles colorées ─────────────────────────────────────── */
+.badge, .pill, .tag {
+  border-radius: 999px !important;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 4px 10px;
+  background: #FFBE00;
+  color: #1A1A1A;
+}
+
+/* ─── Table : extrait avec zébrage bleu clair ─────────────────────────── */
+table { font-size: 14px; }
+table th {
+  background: #005DAA;
+  color: #ffffff;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+  padding: 12px 16px;
+  text-align: left;
+  border: 0;
+}
+table th:first-child { border-radius: 10px 0 0 0; }
+table th:last-child  { border-radius: 0 10px 0 0; }
+table td { padding: 14px 16px; border-bottom: 1px solid #E3E7EC; }
+table tr:nth-child(even) td { background: #FBFCFD; }
+table tr:hover td { background: #E6F0F9; }
+
+/* ─── Footer : bleu royal profond ──────────────────────────────────────── */
+footer, .footer {
+  background: #003A6E;
+  color: #D0E0F0;
+  padding: 36px 0 24px;
+  font-size: 14px;
+}
+footer a { color: #FFBE00; }

@@ -103,10 +103,13 @@ export const LOGIN_MODE_FOND_DEFAUT: (typeof LOGIN_MODES_FOND)[number] = "aucun"
  */
 export const THEME_PRESETS_AUTORISES = [
   "defaut",
-  "pro-banque",      // vert émeraude + rouge, Crédit Agricole / Santander
-  "neo-sombre",      // sombre gradient violet/magenta, Revolut / N26
-  "banque-privee",   // ivoire + or + serif Playfair, Rothschild / Pictet
-  "afrique-premium", // terracotta + bronze + motif wax, Wave / Orange Money
+  "pro-banque",              // vert émeraude + rouge, Crédit Agricole / Santander
+  "neo-sombre",              // sombre gradient violet/magenta, Revolut / N26
+  "banque-privee",           // ivoire + or + serif Playfair, Rothschild / Pictet
+  "afrique-premium",         // terracotta + bronze + motif wax, Wave / Orange Money
+  "banque-fr-classique",     // vert + double bandeau noir, BNP / SG / LCL
+  "banque-ca-royale",        // bleu royal + jaune or, RBC / Scotiabank
+  "cooperative-mutualiste",  // vert bouteille + crème serif, Desjardins / CM
 ] as const;
 export const THEME_PRESET_DEFAUT: (typeof THEME_PRESETS_AUTORISES)[number] = "defaut";
 
