@@ -385,8 +385,19 @@
     document.head.appendChild(s);
   }
 
+  /* Pack 8 — Charge aussi le module de formateurs localisés après i18n.
+     EKFmt est un simple wrapper autour d'Intl.NumberFormat / DateTimeFormat
+     avec un cache par langue. Idempotent : si déjà chargé, no-op. */
+  function initFmt() {
+    if (window.EKFmt) return;
+    var s = document.createElement('script');
+    s.src = '/shared/i18n-fmt.js';
+    s.defer = true;
+    document.head.appendChild(s);
+  }
+
   function booter() {
-    initI18n(function () { poser(); });
+    initI18n(function () { initFmt(); poser(); });
   }
 
   /* Chargé avec `defer` : le document est entièrement analysé, on pose

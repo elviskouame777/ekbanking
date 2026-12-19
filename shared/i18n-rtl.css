@@ -104,3 +104,64 @@ html[dir="rtl"] #ek-pwa-install {
   right: auto;
   left: 16px;
 }
+
+/* 10. Barre de tête : logo à droite, nav à gauche en RTL — c'est le sens
+   de lecture naturel arabe (de droite à gauche). */
+html[dir="rtl"] .topbar {
+  flex-direction: row-reverse;
+}
+html[dir="rtl"] .topbar .nav {
+  flex-direction: row-reverse;
+}
+
+/* 11. Nav bottom-mobile : conserve l'ordre, mais le padding des icônes
+   reste symétrique (pas d'ajustement nécessaire). */
+
+/* 12. Cartes bancaires (classe .carte-bancaire du module shared/carte.css) :
+   le numéro sur 4 blocs RESTE en LTR (c'est un numéro international
+   lu de gauche à droite partout dans le monde). */
+html[dir="rtl"] .carte-bancaire,
+html[dir="rtl"] .carte-bancaire * {
+  direction: ltr;
+}
+
+/* 13. Barre de progression des plafonds mensuels dans cards.html :
+   la barre se remplit de droite à gauche en RTL (sens de lecture). */
+html[dir="rtl"] .progress-bar,
+html[dir="rtl"] .progress {
+  transform: scaleX(-1);
+}
+html[dir="rtl"] .progress-bar > *,
+html[dir="rtl"] .progress > * {
+  /* Compense le flip pour que le texte dans la barre reste lisible. */
+  transform: scaleX(-1);
+}
+
+/* 14. Alignement des cellules monétaires : droite visuelle en RTL. */
+html[dir="rtl"] .amount,
+html[dir="rtl"] td.num,
+html[dir="rtl"] th.num {
+  text-align: left; /* dans body RTL, left = droite visuelle */
+}
+
+/* 15. Icône du bouton toggle de l'aide (?) : ne pas inverser — c'est un
+   caractère non-directionnel, il est identique dans toutes les langues. */
+
+/* 16. Formulaires et labels : margin logique, le navigateur gère.
+   Rien à faire — on utilise déjà margin-inline dans theme.css. */
+
+/* 17. Pastille de notification (.badge-count, .nav-count) :
+   se place à gauche en RTL plutôt qu'à droite. */
+html[dir="rtl"] .badge-count,
+html[dir="rtl"] .nav-count {
+  right: auto;
+  left: -4px;
+}
+
+/* 18. Breadcrumb et chevrons : inversés. */
+html[dir="rtl"] .breadcrumb svg,
+html[dir="rtl"] .chevron,
+html[dir="rtl"] [data-icon="chevron-right"] svg,
+html[dir="rtl"] [data-icon="chevron-left"] svg {
+  transform: scaleX(-1);
+}
