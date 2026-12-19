@@ -1,0 +1,66 @@
+/* Login layout : BIOMÉTRIE FIRST.
+   Grande icône biométrique au centre (empreinte stylisée), saisie numéro en
+   fallback discret en bas. */
+
+body.auth-page {
+  background: linear-gradient(180deg, #F8FAFC 0%, #E2E8F0 100%);
+  min-height: 100vh;
+}
+
+main.auth-split {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+.auth-aside { display: none !important; }
+
+.auth-panel {
+  background: #fff;
+  width: 100%;
+  max-width: 460px;
+  padding: 48px 44px !important;
+  border-radius: 24px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.05), 0 20px 60px rgba(0,0,0,0.08);
+  text-align: center;
+}
+.auth-container { width: 100%; }
+
+/* Grande cible biométrique insérée avant le H1 */
+.auth-container::before {
+  content: "";
+  display: block;
+  width: 112px; height: 112px;
+  margin: 0 auto 24px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at center, var(--ek-mint-ink, #2E7D57) 0%, var(--ek-green, #213A38) 100%),
+    url('/shared/login-layouts/assets/fingerprint.svg') no-repeat center / 64px auto;
+  background-blend-mode: normal, overlay;
+  box-shadow:
+    0 0 0 8px rgba(33, 58, 56, 0.08),
+    0 0 0 16px rgba(33, 58, 56, 0.04),
+    0 10px 30px rgba(33, 58, 56, 0.2);
+  position: relative;
+  animation: bioPulse 2.5s ease-in-out infinite;
+}
+@keyframes bioPulse {
+  0%, 100% { box-shadow: 0 0 0 8px rgba(33, 58, 56, 0.08), 0 0 0 16px rgba(33, 58, 56, 0.04), 0 10px 30px rgba(33, 58, 56, 0.2); }
+  50%      { box-shadow: 0 0 0 12px rgba(33, 58, 56, 0.12), 0 0 0 24px rgba(33, 58, 56, 0.06), 0 10px 40px rgba(33, 58, 56, 0.3); }
+}
+.auth-container h1 { font-size: 24px; text-align: center; margin: 0 0 8px; }
+.auth-container .auth-sub, .auth-container > p:first-of-type { text-align: center; color: #6b7280; margin-bottom: 20px; }
+.auth-container label { font-size: 12px; color: #9ca3af; }
+
+/* Le formulaire numéro est marqué comme fallback */
+.auth-container form::before {
+  content: "— Ou saisissez votre numéro client —";
+  display: block;
+  text-align: center;
+  font-size: 11px;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  margin: 20px 0 12px;
+}

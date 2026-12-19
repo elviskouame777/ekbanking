@@ -1,0 +1,33 @@
+/* Login layout : CENTRÉ MINIMALISTE.
+   Formulaire au centre absolu de l'écran, aside masqué,
+   fond plein écran avec motif subtil. */
+
+body.auth-page {
+  background:
+    radial-gradient(circle at 20% 30%, rgba(92, 167, 133, 0.08) 0%, transparent 40%),
+    radial-gradient(circle at 80% 70%, rgba(33, 58, 56, 0.06) 0%, transparent 40%),
+    #FAFAF9;
+  min-height: 100vh;
+}
+
+main.auth-split {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+.auth-aside { display: none !important; }
+
+.auth-panel {
+  background: #fff;
+  width: 100%;
+  max-width: 460px;
+  padding: 48px 44px !important;
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 20px 50px rgba(0,0,0,0.08);
+  border: 1px solid rgba(0,0,0,0.04);
+}
+.auth-container { width: 100%; }
+.auth-container h1 { text-align: center; font-size: 28px; margin-bottom: 8px; }
+.auth-container .auth-sub, .auth-container p:first-of-type { text-align: center; color: #6b7280; }

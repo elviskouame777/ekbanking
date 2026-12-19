@@ -1,0 +1,96 @@
+/* Login layout : FULL-SCREEN ÉTAPES.
+   Chaque étape (numéro, code, QR) prend un écran complet.
+   Formulaire pleine largeur, un seul champ très visible au centre.
+   Grande typo, animation subtile de l'entrée. */
+
+body.auth-page { background: #0E1117; color: #E6E9F0; min-height: 100vh; }
+
+main.auth-split {
+  display: flex !important;
+  min-height: 100vh;
+}
+.auth-aside { display: none !important; }
+
+.auth-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 40px 24px !important;
+  background:
+    radial-gradient(ellipse at top, rgba(34, 211, 164, 0.08) 0%, transparent 60%),
+    #0E1117;
+  animation: stepFadeIn 0.6s ease-out;
+}
+@keyframes stepFadeIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.auth-container {
+  width: 100%;
+  max-width: 520px;
+  text-align: center;
+}
+.auth-container h1 {
+  font-size: 44px !important;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  margin-bottom: 12px;
+  background: linear-gradient(135deg, #fff 0%, #22D3A4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.auth-container .auth-sub, .auth-container p {
+  font-size: 17px;
+  color: #8A90A0;
+  margin-bottom: 36px;
+}
+.auth-container label {
+  display: block;
+  text-align: left;
+  color: #8A90A0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-bottom: 8px;
+}
+.auth-container input, .auth-container select {
+  background: rgba(255, 255, 255, 0.04) !important;
+  color: #fff !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  font-size: 22px !important;
+  padding: 18px 20px !important;
+  border-radius: 14px !important;
+  text-align: center;
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: 0.3em;
+}
+.auth-container input:focus {
+  border-color: #22D3A4 !important;
+  box-shadow: 0 0 0 4px rgba(34, 211, 164, 0.18) !important;
+}
+.auth-container .btn, .auth-container button[type="submit"] {
+  background: #22D3A4 !important;
+  color: #0E1117 !important;
+  border-radius: 14px !important;
+  min-height: 56px !important;
+  font-size: 16px;
+  margin-top: 24px;
+  width: 100%;
+}
+.auth-container a { color: #22D3A4; }
+.auth-container h1, .auth-container h2 { color: #fff; }
+
+/* Indicateur d'étapes en haut */
+.auth-container::before {
+  content: "";
+  display: block;
+  width: 72px; height: 4px;
+  background: #22D3A4;
+  border-radius: 2px;
+  margin: 0 auto 32px;
+  box-shadow: 0 0 20px rgba(34, 211, 164, 0.5);
+}

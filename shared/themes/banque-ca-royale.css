@@ -130,11 +130,13 @@ h2, .section-title {
 .card:hover { box-shadow: 0 4px 8px rgba(10, 30, 60, 0.06), 0 12px 32px rgba(10, 30, 60, 0.10); }
 
 /* ─── Boutons : PASTILLE JAUNE OR signature ───────────────────────────── */
-.btn, button.btn, a.btn {
-  background: #FFBE00;
-  color: #1A1A1A;
-  border: 0;
-  border-radius: 999px;
+.btn, button.btn, a.btn,
+button[type="submit"], form button:not(.secondary):not([type="button"]),
+.auth-container button {
+  background: #FFBE00 !important;
+  color: #1A1A1A !important;
+  border: 0 !important;
+  border-radius: 999px !important;
   padding: 13px 28px;
   font-family: var(--ek-font);
   font-weight: 800;
@@ -143,8 +145,10 @@ h2, .section-title {
   box-shadow: 0 2px 6px rgba(255, 190, 0, 0.35);
   transition: all 0.15s;
 }
-.btn:hover, button.btn:hover {
-  background: #E6AA00;
+.btn:hover, button.btn:hover,
+button[type="submit"]:hover, form button:not(.secondary):hover,
+.auth-container button:hover {
+  background: #E6AA00 !important;
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(255, 190, 0, 0.45);
 }

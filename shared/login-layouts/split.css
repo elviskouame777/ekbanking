@@ -1,0 +1,54 @@
+/* Login layout : SPLIT-SCREEN 50/50.
+   Aside à gauche (visuel + accroche), formulaire à droite.
+   Point de bascule 900 px : au-dessous, aside passe au-dessus. */
+
+body.auth-page { background: var(--ek-cream, #F0EDDE); }
+
+main.auth-split {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  min-height: 100vh;
+  gap: 0 !important;
+}
+
+.auth-aside {
+  background: linear-gradient(135deg, var(--ek-green, #213A38) 0%, var(--ek-green-press, #172A29) 100%) !important;
+  color: #fff !important;
+  padding: 48px 56px !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  position: relative;
+  overflow: hidden;
+}
+.auth-aside::after {
+  content: "";
+  position: absolute;
+  inset: auto -80px -80px auto;
+  width: 320px; height: 320px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,255,255,0.08) 0%, transparent 70%);
+}
+.auth-aside h2 { color: #fff !important; font-size: 32px; line-height: 1.15; margin: 8px 0; }
+.auth-aside p, .auth-aside li { color: rgba(255, 255, 255, 0.85) !important; }
+.auth-aside .brand { color: #fff !important; }
+.auth-points { list-style: none; padding: 0; margin: 20px 0; }
+.auth-points li { padding: 8px 0 8px 28px; position: relative; }
+.auth-points li::before { content: "✓"; position: absolute; left: 0; color: var(--ek-mint, #5CA785); font-weight: 700; }
+.auth-legal { font-size: 12px; opacity: 0.6; margin-top: auto; }
+
+.auth-panel {
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+}
+.auth-container { width: 100%; max-width: 440px; }
+
+@media (max-width: 900px) {
+  main.auth-split { grid-template-columns: 1fr !important; }
+  .auth-aside { padding: 36px 28px !important; min-height: 220px; }
+  .auth-aside h2 { font-size: 22px; }
+}

@@ -1,0 +1,69 @@
+/* Login layout : QR CODE FIRST (type WhatsApp Web).
+   QR code mis en avant, saisie numéro reléguée en secondaire. */
+
+body.auth-page { background: #F8F9FB; min-height: 100vh; }
+
+main.auth-split {
+  display: grid !important;
+  grid-template-columns: 2fr 3fr !important;
+  min-height: 100vh;
+  gap: 0 !important;
+}
+
+.auth-aside {
+  background: var(--ek-green, #213A38) !important;
+  color: #fff !important;
+  padding: 48px 40px !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.auth-aside h2 { color: #fff !important; font-size: 22px; }
+.auth-aside p, .auth-aside li { color: rgba(255, 255, 255, 0.82) !important; font-size: 14px; }
+.auth-aside .brand { color: #fff !important; margin-bottom: 20px; }
+
+.auth-panel {
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px;
+}
+.auth-container {
+  width: 100%;
+  max-width: 520px;
+  text-align: center;
+}
+
+/* Le QR panel passe à grand format pleine attention */
+#qr-panel, .qr-panel {
+  display: block !important;
+  margin: 24px auto !important;
+}
+#qr-panel .qr-cadre, .qr-cadre {
+  background: #fff !important;
+  padding: 20px !important;
+  border-radius: 20px !important;
+  border: 2px solid var(--ek-green, #213A38);
+  display: inline-block;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+}
+#qr-panel img, .qr-cadre img { width: 240px !important; height: 240px !important; }
+
+/* Le formulaire numéro passe en SECONDAIRE */
+.auth-container form:not(#qr-panel) {
+  margin-top: 36px;
+  padding-top: 36px;
+  border-top: 1px dashed rgba(0,0,0,0.12);
+  opacity: 0.85;
+}
+.auth-container h1 { font-size: 26px; }
+.auth-container .auth-sub::after {
+  content: " · Scannez le QR avec votre app mobile ou saisissez votre numéro ci-dessous.";
+  color: #6b7280;
+}
+
+@media (max-width: 900px) {
+  main.auth-split { grid-template-columns: 1fr !important; }
+  .auth-aside { display: none !important; }
+}
