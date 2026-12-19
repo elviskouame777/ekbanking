@@ -355,44 +355,33 @@
 
   window.EKPiedClient = { poser: poser, MENTION_LEGALE: MENTION_LEGALE };
 
-  /* Pack 6 — Bootstrap PWA + accessibilité. Injecté depuis pied-client.js
-     parce que ce dernier est chargé sur toutes les pages de l'espace
-     client — le plus simple pour ne pas modifier 10 <head> différents.
-     Idempotent : si la page a déjà posé ces liens (dashboard.html pour
-     le SEO), les appends sont no-op. */
+  /* Pack 6 — PWA + accessibilité. Idempotent. */
   function poserPwaEtA11y() {
     var head = document.head;
-    /* Manifest d'app installable. */
     if (!document.querySelector('link[rel="manifest"]')) {
       var m = document.createElement('link');
       m.rel = 'manifest';
       m.href = '/app/manifest.webmanifest';
       head.appendChild(m);
     }
-    /* Feuille de style a11y (focus-visible, skip link, 44pt, motion). */
     if (!document.querySelector('link[href="/shared/a11y.css"]')) {
       var a = document.createElement('link');
       a.rel = 'stylesheet';
       a.href = '/shared/a11y.css';
       head.appendChild(a);
     }
-    /* Couleur de la barre d'adresse mobile, synchronisée avec le thème.
-       Ne peut être lue depuis theme.css — doit être une META déclarée. */
     if (!document.querySelector('meta[name="theme-color"]')) {
       var tc = document.createElement('meta');
       tc.name = 'theme-color';
       tc.content = getComputedStyle(document.documentElement).getPropertyValue('--ek-primary').trim() || '#059669';
       head.appendChild(tc);
     }
-    /* Lien « Aller au contenu » en premier de body, visible au focus. */
     if (!document.querySelector('.ek-skip-link')) {
       var skip = document.createElement('a');
       skip.className = 'ek-skip-link';
       skip.href = '#main-content';
       skip.textContent = 'Aller au contenu';
       document.body.insertBefore(skip, document.body.firstChild);
-      /* Pose un id sur le premier <main> ou <section> si pas déjà fait,
-         pour que la cible du skip link existe. */
       var cible = document.getElementById('main-content');
       if (!cible) {
         cible = document.querySelector('main') || document.querySelector('.container') || document.querySelector('section');
@@ -402,9 +391,6 @@
         }
       }
     }
-    /* Enregistre le service worker (et pose le bouton install). Script
-       autonome qui se protège lui-même du HTTP et des navigateurs qui ne
-       supportent pas beforeinstallprompt. */
     if (!document.querySelector('script[src="/shared/pwa.js"]')) {
       var s = document.createElement('script');
       s.src = '/shared/pwa.js';
@@ -413,14 +399,51 @@
     }
   }
 
-  /* Chargé avec `defer` : le document est entièrement analysé, on pose
-     immédiatement — donc AVANT que shared/aide.js ne passe, et avant le
-     DOMContentLoaded auquel site-config.js accroche son premier balayage.
-     La branche `loading` n'est là que pour un chargement sans `defer`. */
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { poserPwaEtA11y(); poser(); });
-  } else {
+  /* Pack 7 — i18n : charge shared/i18n.js AVANT poser(), pour que le
+     balayage initial du DOM puisse remplacer les [data-i18n] avant le
+     premier rendu visible. */
+  function initI18n(apres) {
+    if (window.EKI18n) {
+      var pref = null;
+      try {
+        var token = localStorage.getItem('ekbanking:token');
+        if (token) {
+          fetch('/api/client/me/language', { headers: { Authorization: 'Bearer ' + token } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) { if (d && d.preferredLanguage) pref = d.preferredLanguage; })
+            .finally(function () { window.EKI18n.init({ preferenceServeur: pref }).finally(apres); });
+          return;
+        }
+      } catch (_) {}
+      window.EKI18n.init().finally(apres);
+      return;
+    }
+    var s = document.createElement('script');
+    s.src = '/shared/i18n.js';
+    s.onload = function () { initI18n(apres); };
+    s.onerror = function () { apres(); };
+    document.head.appendChild(s);
+  }
+
+  /* Pack 8 — Charge aussi le module de formateurs localisés après i18n.
+     EKFmt est un simple wrapper autour d'Intl.NumberFormat / DateTimeFormat
+     avec un cache par langue. Idempotent : si déjà chargé, no-op. */
+  function initFmt() {
+    if (window.EKFmt) return;
+    var s = document.createElement('script');
+    s.src = '/shared/i18n-fmt.js';
+    s.defer = true;
+    document.head.appendChild(s);
+  }
+
+  function booter() {
     poserPwaEtA11y();
-    poser();
+    initI18n(function () { initFmt(); poser(); });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", booter);
+  } else {
+    booter();
   }
 })(window, document);

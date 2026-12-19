@@ -460,6 +460,12 @@ model User {
   /// cette colonne n'est qu'un raccourci d'affichage.
   closedByAdminId String?
 
+  /// Pack 7 — i18n : langue préférée du titulaire. Codes ISO 639-1 (fr, en,
+  /// de, ar, es, el). Null = suit la langue du navigateur ou du site. Posée
+  /// par le picker dans profile.html. Les e-mails et messages Telegram
+  /// liront cette valeur pour envoyer dans la bonne langue.
+  preferredLanguage String? @db.VarChar(5)
+
   accounts        Account[]
   beneficiaries   Beneficiary[]
   notifications   Notification[]
