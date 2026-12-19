@@ -1,41 +1,60 @@
-const TOKEN_KEY = "ek_client_token";
-const USER_KEY = "ek_client_user";
+/* ── Audit sécurité : session en cookie HttpOnly, plus en localStorage ──
+   Le JWT n'est plus stocké côté JS : le serveur le pose en cookie
+   `ek_session` HttpOnly, invisible à toute XSS. Le navigateur l'envoie
+   automatiquement à chaque fetch same-origin (credentials: "same-origin").
 
-/* Un navigateur ayant subi l'ancien bug porte encore la chaîne "undefined" dans
-   son stockage : elle est truthy, donc elle rouvrirait la boucle de redirection
-   à la première visite après correctif. On la traite comme une absence de jeton
-   — le client retombe simplement sur le formulaire de connexion. */
-function getToken() {
-  const brut = localStorage.getItem(TOKEN_KEY);
-  if (!brut || brut === "undefined" || brut === "null") return null;
-  return brut;
-}
+   Le PROFIL utilisateur reste en localStorage (c'est juste un affichage :
+   nom, email, numéro client — déjà visibles dans le DOM dès qu'on est
+   connecté). Le serveur reste la source de vérité ; `requireAuth()` dit
+   « probablement connecté », mais c'est le 401 d'une vraie requête qui
+   tranche — logique inchangée.
+
+   Contre le CSRF, le serveur pose en parallèle un cookie `ek_csrf`
+   NON-HttpOnly que ce fichier lit via document.cookie et renvoie dans
+   l'en-tête `X-CSRF-Token` sur chaque mutation. Un attaquant tiers ne
+   peut pas lire ce cookie depuis son origine, donc ne peut pas fabriquer
+   l'en-tête → les POST forgés depuis une page piégée sont rejetés 403
+   par le serveur. */
+const USER_KEY = "ek_client_user";
+const CSRF_COOKIE_NAME = "ek_csrf";
+
 function getUser() { try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); } catch { return null; } }
-/* Garde-fou : SANS jeton, on n'écrit RIEN.
-   localStorage.setItem convertit tout en chaîne : appelé avec `undefined` — ce
-   que renvoyait une réponse de connexion en deux temps (twoFactorRequired, sans
-   token) — il écrivait la chaîne littérale "undefined", que getToken() rendait
-   ensuite comme un jeton parfaitement truthy. requireAuth() laissait passer,
-   l'API répondait 401 sur `Bearer undefined`, clearSession() renvoyait à la
-   connexion : le client bouclait indéfiniment. Un appel sans jeton est un bug
-   d'appelant, jamais une session : on le refuse ici, une fois pour toutes. */
-function setSession(token, user) {
-  if (!token || typeof token !== "string") return false;
-  localStorage.setItem(TOKEN_KEY, token);
+
+/* Shims rétrocompatibles pour les pages qui n'ont pas encore été migrées.
+   Depuis la bascule cookie HttpOnly, JAMAIS de JWT côté JS :
+   - getToken() renvoie null. Les sites `Bearer ${getToken()}` n'ajouteront
+     donc PAS de header Authorization (le ternaire `getToken() ? … : {}`
+     retombe sur {}), et le navigateur enverra le cookie de session tout
+     seul. En conséquence il ne faut JAMAIS écrire `Authorization: "Bearer "
+     + getToken()` sans garde ternaire, sinon on produit "Bearer null".
+   - setToken() devient no-op : le serveur pose directement le nouveau
+     cookie dans sa réponse (Set-Cookie après un changement de mot de passe,
+     par exemple), le JS n'a plus rien à stocker.
+   - setSession(token, user) : si on reçoit deux arguments (ancien usage),
+     on IGNORE le premier et on garde le profil. Si un seul, c'est l'usage
+     moderne (profil seul). */
+function getToken() { return null; }
+function setToken(_token) { /* no-op : la session vit dans le cookie HttpOnly */ }
+function setSession(a, b) {
+  const user = (arguments.length >= 2) ? b : a;
   localStorage.setItem(USER_KEY, JSON.stringify(user ?? null));
   return true;
 }
-/* Remplace le jeton SANS toucher au profil mémorisé.
-   Sert après un changement de mot de passe : le serveur invalide toutes les
-   sessions ouvertes (y compris celle-ci) et renvoie un jeton frais — sans ce
-   remplacement, la page se déconnecterait juste après le changement réussi. */
-function setToken(token) {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-}
 function clearSession() {
-  localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
 }
+
+/* Lit le cookie CSRF posé par le serveur. document.cookie n'expose PAS
+   `ek_session` (HttpOnly), seulement `ek_csrf`. Renvoie null si absent :
+   une mutation sans CSRF partira sans en-tête et le serveur répondra 403. */
+function getCsrfToken() {
+  const match = (document.cookie || "").match(/(?:^|;\s*)ek_csrf=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+/* Les méthodes sûres (GET/HEAD/OPTIONS) ne portent pas de CSRF.
+   Pour tout le reste, on envoie l'en-tête quand on le trouve. */
+const METHODES_SURES = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /* =====================================================================
    UN 401 SUR UNE ROUTE DE SESSION = LA SESSION EST MORTE
@@ -60,19 +79,31 @@ function clearSession() {
    requête anonyme ne dit rien d'une session : il n'y en avait pas.
    ===================================================================== */
 async function api(path, options = {}) {
-  const jetonEnvoye = getToken();
+  const methode = (options.method || "GET").toUpperCase();
+  const csrf = METHODES_SURES.has(methode) ? null : getCsrfToken();
+  /* Signal qu'une session a probablement été ouverte dans ce navigateur.
+     Le cookie HttpOnly n'est pas lisible en JS, donc on s'appuie sur la
+     présence du profil en localStorage (posé au login) OU du cookie CSRF
+     (posé en parallèle du cookie session). L'un ou l'autre présent →
+     « on avait une session », donc un 401 veut dire qu'elle a expiré. */
+  const session_probable = !!(getUser() || getCsrfToken());
+
   const res = await fetch(path, {
     ...options,
+    /* Indispensable : sans credentials le navigateur n'envoie pas le
+       cookie HttpOnly. "same-origin" suffit — l'app, l'admin et l'API
+       sont servis par le même host. */
+    credentials: "same-origin",
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(jetonEnvoye ? { Authorization: `Bearer ${jetonEnvoye}` } : {}),
+      ...(csrf ? { "X-CSRF-Token": csrf } : {}),
       ...(options.headers || {}),
     },
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
 
-  if (res.status === 401 && jetonEnvoye && String(path).indexOf("/api/auth/") !== 0) {
+  if (res.status === 401 && session_probable && String(path).indexOf("/api/auth/") !== 0) {
     clearSession();
     /* replace() et non href : la page morte ne doit pas rester dans
        l'historique, sinon le bouton « précédent » y ramène. */
@@ -86,11 +117,21 @@ async function api(path, options = {}) {
   return data;
 }
 
+/* Le serveur reste la source de vérité : getUser() est un indicateur
+   local qu'une session A ÉTÉ ouverte dans ce navigateur. Si le cookie
+   HttpOnly a été nettoyé (logout ailleurs, suspension, expiration), api()
+   recevra 401 et redirigera — ici on évite juste un flash de page vide. */
 function requireAuth() {
-  if (!getToken()) window.location.href = "/app/login.html";
+  if (!getUser() && !getCsrfToken()) window.location.href = "/app/login.html";
 }
 
-function logout() {
+/* Logout propre : prévient le serveur pour qu'il expire les deux cookies
+   via Set-Cookie Max-Age=0. Sans cet aller-retour, le navigateur garderait
+   le cookie jusqu'à expiration naturelle du JWT (12 h). */
+async function logout() {
+  try {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+  } catch { /* même si le serveur est injoignable, on nettoie localement */ }
   clearSession();
   window.location.href = "/app/login.html";
 }
@@ -172,7 +213,8 @@ async function ekTelechargerFichier(url, nomParDefaut, statusEl, boutons, succes
   let res;
   try {
     res = await fetch(url, {
-      headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
+      /* Audit : session en cookie HttpOnly, voir en-tête du fichier. */
+      credentials: "same-origin",
       cache: "no-store",
     });
   } catch {

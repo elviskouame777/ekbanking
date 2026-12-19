@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -27,6 +28,27 @@ declare module "fastify" {
 }
 
 const TOKEN_TTL = "12h";
+/** Durée en secondes alignée sur TOKEN_TTL — utilisée par le cookie maxAge. */
+const TOKEN_TTL_SECONDES = 12 * 60 * 60;
+
+/* ─── Audit sécurité : JWT en cookie HttpOnly plutôt qu'en localStorage ───
+   Jusqu'à cette version, le JWT était renvoyé dans le body de /login et
+   stocké en localStorage côté client. Toute XSS (peu importe la page)
+   lisait alors `localStorage.getItem('ek_jwt')` et exfiltrait la session
+   complète. On passe à un cookie HttpOnly + Secure + SameSite=Lax qui
+   n'est PAS accessible au JS. Contre le CSRF, on pose en parallèle un
+   cookie non-HttpOnly `ek_csrf` que le front lit et renvoie dans un
+   en-tête `X-CSRF-Token` sur toute requête mutante ; un attaquant tiers
+   ne peut pas lire ce cookie depuis une autre origine, donc ne peut pas
+   fabriquer le header — c'est le motif « double-submit cookie ».
+
+   Le front n'envoie plus `Authorization: Bearer ...` ; le cookie part
+   automatiquement avec chaque fetch same-origin. Les anciens clients qui
+   enverraient encore Bearer continuent d'être acceptés (fallback de
+   lecture), mais cette tolérance disparaîtra dans un cycle de déploiement. */
+export const AUTH_COOKIE = "ek_session";
+export const CSRF_COOKIE = "ek_csrf";
+export const CSRF_HEADER = "x-csrf-token";
 
 export function hashPassword(plain: string): Promise<string> {
   return bcrypt.hash(plain, 12);
@@ -40,10 +62,89 @@ export function signToken(payload: AuthPayload): string {
   return jwt.sign(payload, env.jwtSecret, { expiresIn: TOKEN_TTL });
 }
 
+/**
+ * Pose les cookies de session (HttpOnly) et CSRF (lisible par le JS).
+ * Appelée par chaque route qui crée ou prolonge une session : login
+ * client, login admin, bascule client final en session complète, etc.
+ */
+export function setAuthCookies(reply: FastifyReply, token: string): string {
+  const csrfToken = randomBytes(32).toString("hex");
+  const base = {
+    path: "/",
+    secure: env.isProduction,
+    sameSite: "lax" as const,
+    maxAge: TOKEN_TTL_SECONDES,
+  };
+  reply.setCookie(AUTH_COOKIE, token, { ...base, httpOnly: true });
+  reply.setCookie(CSRF_COOKIE, csrfToken, { ...base, httpOnly: false });
+  return csrfToken;
+}
+
+/**
+ * Supprime les cookies de session. Appelée au logout, ou quand la session
+ * détectée est périmée côté serveur (compte suspendu, tokenVersion
+ * incrémentée par un reset de mot de passe), pour éviter que le
+ * navigateur continue d'envoyer un cookie qui ne vaut plus rien.
+ */
+export function clearAuthCookies(reply: FastifyReply): void {
+  const base = { path: "/", secure: env.isProduction, sameSite: "lax" as const };
+  reply.clearCookie(AUTH_COOKIE, base);
+  reply.clearCookie(CSRF_COOKIE, base);
+}
+
+/* Méthodes « sûres » au sens CSRF — pas de mutation. OPTIONS est un
+   préflight CORS, il ne porte jamais d'action utilisateur. */
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Vérifie la défense CSRF double-submit SUR LES MUTATIONS QUI ARRIVENT
+ * VIA COOKIE. Deux règles :
+ *
+ *  1. Si la requête s'authentifie par Bearer (ancien client, script
+ *     externe), on ne vérifie PAS : Bearer n'est pas vulnérable au CSRF
+ *     parce qu'un onglet tiers ne peut pas poser le header Authorization
+ *     cross-origin sans CORS explicite.
+ *  2. Si elle arrive via cookie `ek_session`, l'en-tête `X-CSRF-Token`
+ *     doit être présent ET égal au cookie `ek_csrf`. Un attaquant tiers
+ *     peut déclencher un POST depuis une page piégée (le navigateur
+ *     enverra le cookie de session), mais ne peut PAS lire le cookie
+ *     `ek_csrf` depuis son origine, donc ne peut pas fabriquer l'en-tête.
+ *
+ * Les GET ne sont jamais vérifiés : les mutations ne doivent pas passer
+ * en GET (bonne pratique REST déjà respectée dans ce code).
+ */
+function csrfOk(request: FastifyRequest): boolean {
+  if (SAFE_METHODS.has(request.method)) return true;
+  const sessionCookie = request.cookies?.[AUTH_COOKIE];
+  if (!sessionCookie) return true; // auth par Bearer → pas de CSRF à vérifier
+  const cookieVal = request.cookies?.[CSRF_COOKIE];
+  const headerVal = request.headers[CSRF_HEADER];
+  if (typeof cookieVal !== "string" || cookieVal.length === 0) return false;
+  if (typeof headerVal !== "string" || headerVal.length === 0) return false;
+  /* Comparaison à temps constant pour écarter les oracles de timing.
+     Buffer.from(string).equals(Buffer.from(other)) n'est PAS constant ;
+     on compare par longueur + XOR caractère par caractère. */
+  if (cookieVal.length !== headerVal.length) return false;
+  let diff = 0;
+  for (let i = 0; i < cookieVal.length; i++) {
+    diff |= cookieVal.charCodeAt(i) ^ headerVal.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 function extractPayload(request: FastifyRequest): AuthPayload | null {
-  const header = request.headers.authorization;
-  if (!header?.startsWith("Bearer ")) return null;
-  const token = header.slice("Bearer ".length);
+  /* Priorité au cookie (nouveau mécanisme). Fallback Bearer pour :
+     - les scripts/bots internes qui s'authentifient via jeton d'API,
+     - les clients web pas encore rechargés après déploiement. */
+  const cookieToken = request.cookies?.[AUTH_COOKIE];
+  let token: string | null = null;
+  if (typeof cookieToken === "string" && cookieToken.length > 0) {
+    token = cookieToken;
+  } else {
+    const header = request.headers.authorization;
+    if (header?.startsWith("Bearer ")) token = header.slice("Bearer ".length);
+  }
+  if (!token) return null;
   try {
     return jwt.verify(token, env.jwtSecret) as AuthPayload;
   } catch {
@@ -64,12 +165,18 @@ export async function requireClient(request: FastifyRequest, reply: FastifyReply
   if (!payload || payload.role !== "CLIENT") {
     return reply.code(401).send({ error: "Authentification client requise" });
   }
+  if (!csrfOk(request)) {
+    return reply.code(403).send({ error: "Jeton CSRF manquant ou invalide." });
+  }
 
   const user = await prisma.user.findUnique({
     where: { id: payload.sub },
     select: { status: true, tokenVersion: true },
   });
   if (!user || user.status !== "ACTIVE") {
+    /* Session périmée ET cookie encore présent → on nettoie le cookie
+       pour que le navigateur arrête de le présenter à chaque page. */
+    clearAuthCookies(reply);
     return reply.code(401).send({ error: "Session expirée ou compte inactif" });
   }
 
@@ -78,6 +185,7 @@ export async function requireClient(request: FastifyRequest, reply: FastifyReply
   // l'intrus au lieu de lui laisser jusqu'à 12 h d'accès aux soldes, aux PDF,
   // aux virements et au numéro de carte en clair.
   if ((payload.tv ?? 0) !== user.tokenVersion) {
+    clearAuthCookies(reply);
     return reply.code(401).send({ error: "Session expirée, veuillez vous reconnecter" });
   }
 
@@ -89,6 +197,9 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
   if (!payload || payload.role !== "ADMIN") {
     return reply.code(401).send({ error: "Authentification admin requise" });
   }
+  if (!csrfOk(request)) {
+    return reply.code(403).send({ error: "Jeton CSRF manquant ou invalide." });
+  }
 
   // Un administrateur supprimé ne doit pas continuer d'agir avec un jeton encore valide.
   const admin = await prisma.adminUser.findUnique({
@@ -96,6 +207,7 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
     select: { id: true },
   });
   if (!admin) {
+    clearAuthCookies(reply);
     return reply.code(401).send({ error: "Session expirée ou compte administrateur inconnu" });
   }
 

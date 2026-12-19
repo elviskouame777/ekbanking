@@ -240,7 +240,7 @@
         return;
       }
 
-      if (!getToken()) {
+      if (!getUser() && !getCsrfToken()) {
         intro.textContent = "";
         demanderConnexion();
         afficher(
@@ -277,9 +277,11 @@
       async function chargerContexte() {
         var res, data;
         try {
-          res = await fetch("/api/auth/qr/session/" + encodeURIComponent(sessionId) + "/contexte", {
-            headers: { Authorization: "Bearer " + getToken() },
-          });
+          /* Session en cookie HttpOnly depuis l'audit sécurité : le
+             navigateur envoie ek_session automatiquement en same-origin,
+             et getToken() retourne null — plus de header Authorization
+             à poser côté client. */
+          res = await fetch("/api/auth/qr/session/" + encodeURIComponent(sessionId) + "/contexte");
           data = await res.json().catch(function () { return {}; });
         } catch (e) {
           terminer(
@@ -385,9 +387,15 @@
 
         var res, data;
         try {
+          /* POST authentifié : le cookie session part automatiquement,
+             on ajoute X-CSRF-Token (lu depuis le cookie ek_csrf posé par
+             le serveur en parallèle) comme protection double-submit. */
           res = await fetch("/api/auth/qr/approve", {
             method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: "Bearer " + getToken() },
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": getCsrfToken() || "",
+            },
             body: JSON.stringify({ sessionId: sessionId, pin: pin }),
           });
           data = await res.json().catch(function () { return {}; });
@@ -444,7 +452,10 @@
         try {
           res = await fetch("/api/auth/qr/refuse", {
             method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: "Bearer " + getToken() },
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": getCsrfToken() || "",
+            },
             body: JSON.stringify({ sessionId: sessionId }),
           });
           data = await res.json().catch(function () { return {}; });

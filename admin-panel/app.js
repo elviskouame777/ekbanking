@@ -1,14 +1,23 @@
-const TOKEN_KEY = "ek_admin_token";
+/* ── Audit sécurité : session en cookie HttpOnly, plus en localStorage ──
+   Voir en-tête du même shim côté client-app/app.js. Le JWT admin est
+   désormais servi dans un cookie `ek_session` HttpOnly, invisible à
+   toute XSS. Le cookie non-HttpOnly `ek_csrf` posé en parallèle est lu
+   ici pour être renvoyé en en-tête X-CSRF-Token sur chaque mutation
+   (double-submit). getToken() et setSession(token, admin) deviennent des
+   shims no-op/rétrocompat pour les pages non encore migrées. */
 const ADMIN_KEY = "ek_admin_user";
 
-function getToken() { return localStorage.getItem(TOKEN_KEY); }
+function getToken() { return null; }
+function setToken(_token) { /* no-op : la session vit dans le cookie HttpOnly */ }
 function getAdmin() { try { return JSON.parse(localStorage.getItem(ADMIN_KEY) || "null"); } catch { return null; } }
-function setSession(token, admin) {
-  localStorage.setItem(TOKEN_KEY, token);
+function setSession(a, b) {
+  /* Signature rétro-compat : setSession(token, admin) → on garde admin ;
+     setSession(admin) → on l'utilise directement. */
+  const admin = (arguments.length >= 2) ? b : a;
   setAdmin(admin);
 }
 /**
- * Met à jour la copie locale de l'identité administrateur SANS toucher au jeton.
+ * Met à jour la copie locale de l'identité administrateur.
  *
  * Cette copie est posée à la connexion et n'est plus jamais relue du serveur :
  * après un renommage, elle garderait l'ancien nom jusqu'à la prochaine
@@ -23,16 +32,29 @@ function setAdmin(admin) {
   else localStorage.removeItem(ADMIN_KEY);
 }
 function clearSession() {
-  localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(ADMIN_KEY);
 }
 
+/* Lit le cookie CSRF posé par le serveur en parallèle de ek_session. */
+function getCsrfToken() {
+  const match = (document.cookie || "").match(/(?:^|;\s*)ek_csrf=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+const METHODES_SURES = new Set(["GET", "HEAD", "OPTIONS"]);
+
 async function api(path, options = {}) {
+  const methode = (options.method || "GET").toUpperCase();
+  const csrf = METHODES_SURES.has(methode) ? null : getCsrfToken();
   const res = await fetch(path, {
     ...options,
+    /* Le cookie HttpOnly part automatiquement en same-origin. credentials
+       explicite pour clarifier l'intention et préparer d'éventuels
+       déploiements cross-subdomain futurs. */
+    credentials: "same-origin",
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
+      ...(csrf ? { "X-CSRF-Token": csrf } : {}),
       ...(options.headers || {}),
     },
     body: options.body ? JSON.stringify(options.body) : undefined,
@@ -42,11 +64,19 @@ async function api(path, options = {}) {
   return data;
 }
 
+/* Le serveur reste la source de vérité. Comme le cookie HttpOnly est
+   invisible du JS, on s'appuie sur le profil local (posé au login) OU
+   le cookie CSRF (posé en parallèle) pour éviter un flash de connexion
+   vers une page qui va rendre 401 juste après — l'api() nettoiera alors
+   et redirigera. */
 function requireAuth() {
-  if (!getToken()) window.location.href = "/admin/login.html";
+  if (!getAdmin() && !getCsrfToken()) window.location.href = "/admin/login.html";
 }
 
-function logout() {
+async function logout() {
+  try {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+  } catch { /* nettoyage local obligatoire même si le serveur ne répond pas */ }
   clearSession();
   window.location.href = "/admin/login.html";
 }

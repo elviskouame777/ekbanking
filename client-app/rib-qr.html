@@ -149,12 +149,12 @@
       if (m) params.set("montant", m);
       if (mo) params.set("motif", mo);
       const qs = params.toString();
-      /* Pack 11 — on passe le token d'auth dans un header, impossible
-         depuis un <img>. On fetche le SVG puis on l'injecte via blob URL. */
-      const token = localStorage.getItem("ekbanking:token") || "";
-      fetch("/api/client/accounts/" + compteActif.id + "/rib-qr" + (qs ? "?" + qs : ""), {
-        headers: { Authorization: "Bearer " + token },
-      }).then((r) => r.text()).then((svg) => {
+      /* Pack 11 (audit) — on fetche le SVG via XHR plutôt que <img> parce
+         qu'un <img> ne porterait aucun cookie d'authentification. Session
+         en cookie HttpOnly depuis l'audit sécurité : le cookie part auto
+         en same-origin, aucun header à poser. */
+      fetch("/api/client/accounts/" + compteActif.id + "/rib-qr" + (qs ? "?" + qs : "")
+      ).then((r) => r.text()).then((svg) => {
         const blob = new Blob([svg], { type: "image/svg+xml" });
         $("qr").src = URL.createObjectURL(blob);
         $("qr").dataset.svg = svg;

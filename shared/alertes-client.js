@@ -182,7 +182,18 @@
      stockage de certains navigateurs, et elle est parfaitement truthy.
      ------------------------------------------------------------------ */
   function jeton() {
+    /* Audit sécurité : le JWT n'est plus stocké en JS depuis la bascule
+       cookie HttpOnly. Cette fonction ne renvoie plus un vrai jeton — on
+       la garde comme SIGNAL « une session est probablement ouverte dans
+       ce navigateur ». Le signal vient du cookie ek_csrf posé par le
+       serveur en parallèle de ek_session (lui HttpOnly, invisible ici).
+       Un signal false = pas de fetch, cohérent avec le comportement
+       précédent (sans jeton, pas d'appel réseau). */
     try {
+      if (/(?:^|;\s*)ek_csrf=/.test(document.cookie || "")) return "cookie";
+      /* Compat : ancien localStorage encore présent dans les navigateurs
+         pas rechargés depuis le déploiement — on l'accepte comme signal
+         (le cookie partira seul si effectivement posé). */
       var brut = window.localStorage.getItem("ek_client_token");
       if (!brut || brut === "undefined" || brut === "null") return null;
       return brut;
@@ -755,12 +766,15 @@
      ------------------------------------------------------------------ */
   function fermerAlerte(alerte) {
     noterFermetureLocale(alerte.id);
-    var jetonCourant = jeton();
-    if (!jetonCourant) return;
+    if (!jeton()) return; // signal « session probable »
+    /* Audit : session en cookie HttpOnly. On ajoute le header CSRF
+       double-submit lu depuis le cookie ek_csrf. */
+    var csrfMatch = (document.cookie || "").match(/(?:^|;\s*)ek_csrf=([^;]+)/);
+    var entetes = csrfMatch ? { "X-CSRF-Token": decodeURIComponent(csrfMatch[1]) } : {};
     try {
       fetch(urlFermeture(alerte.id), {
         method: "POST",
-        headers: { Authorization: "Bearer " + jetonCourant },
+        headers: entetes,
         cache: "no-store",
       }).catch(function () {
         /* Réseau coupé : le filet de session tient la visite en cours, et
@@ -826,9 +840,8 @@
     if (!jeton()) return;
     pose = true;
 
-    var jetonCourant = jeton();
+    /* Audit : session en cookie HttpOnly. GET → pas de CSRF requis. */
     fetch(URL_ALERTES, {
-      headers: { Authorization: "Bearer " + jetonCourant },
       cache: "no-store",
     })
       .then(function (res) {
