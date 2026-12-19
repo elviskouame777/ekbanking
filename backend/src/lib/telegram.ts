@@ -51,6 +51,8 @@ export const TELEGRAM_EVENEMENTS = [
   },
   { cle: "carte_demandee", libelle: "Demande de carte", emoji: "💳" },
   { cle: "carte_decision", libelle: "Décision sur une carte", emoji: "💳" },
+  { cle: "carte_opposition", libelle: "Opposition carte par le titulaire", emoji: "🛑" },
+  { cle: "carte_reemise", libelle: "Carte réémise après opposition", emoji: "🔄" },
   {
     cle: "beneficiaire_ajoute",
     libelle: "Carnet de bénéficiaires (ajout, déblocage, blocage)",

@@ -134,13 +134,80 @@
            quoi attendre. Un tel retour ne se replie jamais derrière le bouton
            « ? » de shared/aide.js. -->
       <p class="hint bank-card-note" data-slot="note" data-aide="non"></p>
+
+      <!-- Pack 2 — Actions de gestion par le titulaire :
+           · Régler les plafonds (ouvre un dialogue avec 4 champs)
+           · Bloquer ma carte (ouvre un dialogue de confirmation avec motif)
+           Les deux boutons sont masqués par défaut et affichés par
+           renderCard() selon l'état de la carte (jamais pour BLOCKED). -->
+      <div class="actions card-manage-actions" data-slot="manage" hidden>
+        <button type="button" class="btn secondary" data-slot="limits-btn" data-icon="sliders">Régler les plafonds</button>
+        <button type="button" class="btn secondary" data-slot="block-btn" data-icon="shield-off">Bloquer ma carte</button>
+      </div>
+
+      <!-- Bloc affiché pour les cartes déjà bloquées : motif, date, et lien
+           vers la carte de remplacement si elle existe. -->
+      <div class="card-blocked-info" data-slot="blocked-info" hidden>
+        <p data-slot="blocked-text"></p>
+        <p data-slot="replaced-text" hidden></p>
+      </div>
     </div>
   </template>
+
+  <!-- Dialogue des plafonds : 4 champs, Enregistrer / Annuler. Chaque champ
+       vide = plafond désactivé (null côté API). -->
+  <dialog id="limits-dialog" class="ek-dialog" aria-labelledby="limits-dialog-title">
+    <form method="dialog" id="limits-form">
+      <h2 id="limits-dialog-title">Plafonds de la carte</h2>
+      <p class="hint">Un plafond vide signifie « aucune limite applicative ». Les montants sont dans la devise du compte, en euros/XOF entiers.</p>
+      <label>Paiements / jour<input type="number" min="0" step="1" name="limitDailyPayment" inputmode="numeric" /></label>
+      <label>Retraits DAB / jour<input type="number" min="0" step="1" name="limitDailyWithdraw" inputmode="numeric" /></label>
+      <label>Achats en ligne / jour<input type="number" min="0" step="1" name="limitDailyOnline" inputmode="numeric" /></label>
+      <label>Paiements / mois<input type="number" min="0" step="1" name="limitMonthlyPayment" inputmode="numeric" /></label>
+      <div class="actions">
+        <button type="submit" value="save" class="btn" data-slot="limits-save">Enregistrer</button>
+        <button type="submit" value="cancel" class="btn secondary">Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialogue d'opposition : sélection du motif obligatoire. Les intitulés
+       sont explicites pour rendre la décision claire en situation de stress. -->
+  <dialog id="block-dialog" class="ek-dialog" aria-labelledby="block-dialog-title">
+    <form method="dialog" id="block-form">
+      <h2 id="block-dialog-title">Bloquer cette carte</h2>
+      <p class="hint">Une carte bloquée ne peut plus être utilisée. Si elle est perdue ou volée, votre conseiller vous en émettra une nouvelle sous peu.</p>
+      <label><input type="radio" name="reason" value="LOST" required /> Je l'ai perdue</label>
+      <label><input type="radio" name="reason" value="STOLEN" /> Elle m'a été volée</label>
+      <label><input type="radio" name="reason" value="FRAUD" /> J'ai vu une opération suspecte</label>
+      <label><input type="radio" name="reason" value="CLIENT_REQUEST" /> Simple précaution</label>
+      <div class="actions">
+        <button type="submit" value="confirm" class="btn" data-slot="block-save">Bloquer définitivement</button>
+        <button type="submit" value="cancel" class="btn secondary">Annuler</button>
+      </div>
+    </form>
+  </dialog>
+  <style>
+    .card-manage-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .card-blocked-info { background: rgba(220,38,38,.06); border: 1px solid rgba(220,38,38,.2); border-radius: 10px; padding: 12px 16px; margin-top: 10px; font-size: 14px; color: #991b1b; }
+    .card-blocked-info p { margin: 0; line-height: 1.5; }
+    .card-blocked-info p + p { margin-top: 6px; }
+    .ek-dialog { border: 0; border-radius: 16px; padding: 28px; max-width: 480px; width: calc(100vw - 32px); box-shadow: 0 24px 60px rgba(0,0,0,.2); }
+    .ek-dialog::backdrop { background: rgba(0,0,0,.4); backdrop-filter: blur(4px); }
+    .ek-dialog h2 { margin: 0 0 8px; font-size: 1.3em; }
+    .ek-dialog .hint { margin-bottom: 20px; }
+    .ek-dialog label { display: block; margin-bottom: 14px; font-size: 14px; }
+    .ek-dialog label input[type="number"] { display: block; width: 100%; margin-top: 4px; padding: 10px 12px; border: 1px solid var(--ek-cream-line,#e4e8ec); border-radius: 8px; font-size: 15px; }
+    .ek-dialog label input[type="radio"] { margin-right: 8px; }
+    .ek-dialog .actions { display: flex; gap: 10px; margin-top: 20px; }
+    .ek-dialog .actions .btn { flex: 1; }
+  </style>
 
   <!-- Marque dynamique (data-ek). Sans defer : EKSite doit exister avant les
        scripts inline. Si l'API tombe, le HTML écrit en dur reste affiché. -->
   <script src="/shared/site-config.js"></script>
   <script src="/shared/icons.js"></script>
+  <script src="/shared/toast.js" defer></script>
   <!-- Le dessin de la carte, ses listes blanches et ses libellés. Partagé avec
        le tableau de bord. Sans defer : le script en ligne l'appelle. -->
   <script src="/shared/carte.js"></script>
@@ -447,8 +514,102 @@
         slot(item, "reveal-btn").addEventListener("click", () => doReveal(item, c.id));
         slot(item, "copy-btn").addEventListener("click", () => copyNumber(item));
         slot(item, "hide-btn").addEventListener("click", () => hideReveal());
+
+        /* Pack 2 — Boutons Plafonds + Opposition. Affichés uniquement sur
+           les cartes ACTIVE : une carte BLOCKED ne se re-bloque plus et
+           ne change plus de plafonds (l'API le refuse aussi, mais l'UI
+           doit déjà rendre ça clair). */
+        const manage = slot(item, "manage");
+        manage.hidden = false;
+        slot(item, "limits-btn").addEventListener("click", () => openLimitsDialog(c));
+        slot(item, "block-btn").addEventListener("click", () => openBlockDialog(c));
+      }
+
+      /* Carte bloquée : on explique pourquoi et quand, et on relie à la
+         carte remplaçante si l'admin en a déjà émis une (replacedById). */
+      if (c.status === "BLOCKED") {
+        const info = slot(item, "blocked-info");
+        info.hidden = false;
+        const motifLib = {
+          LOST: "perte déclarée",
+          STOLEN: "vol déclaré",
+          FRAUD: "opération suspecte signalée",
+          CLIENT_REQUEST: "à votre demande",
+          ADMIN: "décision administrative",
+        };
+        const motif = c.blockedReason ? (motifLib[c.blockedReason] || c.blockedReason) : "motif non précisé";
+        const quand = c.blockedAt ? ("le " + formatDate(c.blockedAt)) : "récemment";
+        slot(item, "blocked-text").textContent = `Carte bloquée ${quand} (${motif}).`;
+        if (c.replacedById) {
+          slot(item, "replaced-text").textContent = "Une nouvelle carte a été émise en remplacement — retrouvez-la plus haut dans cette liste.";
+          slot(item, "replaced-text").hidden = false;
+        }
       }
       return item;
+    }
+
+    /* ──────────────────────────────────────────────────────────────────
+       Pack 2 — Dialogues plafonds + opposition
+       ────────────────────────────────────────────────────────────────── */
+
+    function openLimitsDialog(card) {
+      const dlg = document.getElementById("limits-dialog");
+      const form = document.getElementById("limits-form");
+      /* On pré-remplit avec les valeurs actuelles, en euros/XOF entiers
+         (division par 100 depuis les centimes du schéma). Un champ vide
+         signifie « pas de plafond » — c'est aussi ce qu'on enverra. */
+      const fmt = (c) => c == null ? "" : String(Math.round(c / 100));
+      form.limitDailyPayment.value = fmt(card.limitDailyPaymentCents);
+      form.limitDailyWithdraw.value = fmt(card.limitDailyWithdrawCents);
+      form.limitDailyOnline.value = fmt(card.limitDailyOnlineCents);
+      form.limitMonthlyPayment.value = fmt(card.limitMonthlyPaymentCents);
+      dlg.returnValue = "";
+      dlg.showModal();
+      dlg.onclose = async () => {
+        if (dlg.returnValue !== "save") return;
+        const cents = (name) => {
+          const v = form[name].value.trim();
+          if (v === "") return null;
+          const n = parseInt(v, 10);
+          return isNaN(n) ? null : n * 100;
+        };
+        const payload = {
+          limitDailyPaymentCents: cents("limitDailyPayment"),
+          limitDailyWithdrawCents: cents("limitDailyWithdraw"),
+          limitDailyOnlineCents: cents("limitDailyOnline"),
+          limitMonthlyPaymentCents: cents("limitMonthlyPayment"),
+        };
+        try {
+          await api(`/api/client/cards/${card.id}/limits`, { method: "PATCH", body: JSON.stringify(payload), headers: { "Content-Type": "application/json" } });
+          if (window.EKToast) EKToast.ok("Plafonds enregistrés."); else alert("Plafonds enregistrés.");
+          loadCards();
+        } catch (err) {
+          if (window.EKToast) EKToast.error(err.message || "Impossible d'enregistrer."); else alert(err.message || "Impossible d'enregistrer.");
+        }
+      };
+    }
+
+    function openBlockDialog(card) {
+      const dlg = document.getElementById("block-dialog");
+      const form = document.getElementById("block-form");
+      form.reset();
+      dlg.returnValue = "";
+      dlg.showModal();
+      dlg.onclose = async () => {
+        if (dlg.returnValue !== "confirm") return;
+        const reason = (form.reason.value || "").trim();
+        if (!reason) {
+          if (window.EKToast) EKToast.warn("Choisissez un motif avant de valider."); else alert("Choisissez un motif avant de valider.");
+          return;
+        }
+        try {
+          const r = await api(`/api/client/cards/${card.id}/block`, { method: "POST", body: JSON.stringify({ reason }), headers: { "Content-Type": "application/json" } });
+          if (window.EKToast) EKToast.ok(r.message || "Opposition enregistrée."); else alert(r.message || "Opposition enregistrée.");
+          loadCards();
+        } catch (err) {
+          if (window.EKToast) EKToast.error(err.message || "Impossible de bloquer la carte."); else alert(err.message || "Impossible de bloquer la carte.");
+        }
+      };
     }
 
     async function loadCards() {

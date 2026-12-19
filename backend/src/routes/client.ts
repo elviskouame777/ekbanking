@@ -204,17 +204,136 @@ export async function clientRoutes(app: FastifyInstance) {
         expiryMonth: true,
         expiryYear: true,
         status: true,
-        // Gamme : pilote la COULEUR du visuel de la carte, rien d'autre.
         tier: true,
-        // Format : VIRTUAL | PHYSICAL. Contrairement à la gamme, il porte une
-        // information réelle pour le titulaire — c'est le seul endroit où la
-        // banque lui dit s'il détient un objet ou un numéro.
         format: true,
         requestedAt: true,
         decidedAt: true,
         decisionNote: true,
+        /* Plafonds pour que l'écran puisse les afficher et permettre la
+           modification. Null = plafond désactivé, interprété côté UI comme
+           « Aucune limite applicative ». */
+        limitDailyPaymentCents: true,
+        limitDailyWithdrawCents: true,
+        limitDailyOnlineCents: true,
+        limitMonthlyPaymentCents: true,
+        /* Opposition : contexte (date + motif) pour afficher un badge clair
+           sur la carte bloquée + lien vers la carte remplaçante si existe
+           (parcours « carte perdue → nouvelle carte »). */
+        blockedAt: true,
+        blockedReason: true,
+        replacedById: true,
       },
     });
+  });
+
+  /* ----------------------------------------------------------------------
+     Opposition carte par le titulaire (Pack 2)
+     ----------------------------------------------------------------------
+     Un clic client → carte BLOCKED immédiatement. Le motif est capturé (list
+     blanche pour que le titulaire ne puisse pas injecter du texte libre qui
+     remonterait dans les écrans admin), la date est horodatée, et une alerte
+     admin part sur Telegram pour qu'une nouvelle carte soit émise.
+
+     NE PRÉTEND PAS COUPER L'AUTORISATION INTERBANCAIRE : EKBANKING est un
+     mock, aucune autorisation réelle n'y passe. Mais le statut BLOCKED est
+     observé par /api/client/cards/:id/reveal (refus) et par les routes
+     admin : le client récupère tout de suite le sentiment de contrôle qui
+     fait toute la valeur de ce bouton. */
+  const MOTIFS_OPPOSITION = ["LOST", "STOLEN", "FRAUD", "CLIENT_REQUEST"] as const;
+  const blockSchema = z.object({
+    reason: z.enum(MOTIFS_OPPOSITION, {
+      errorMap: () => ({
+        message: `Motif inconnu. Valeurs admises : ${MOTIFS_OPPOSITION.join(", ")}.`,
+      }),
+    }),
+  });
+  app.post("/api/client/cards/:id/block", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = blockSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const card = await prisma.card.findFirst({
+      where: { id, account: { userId: request.auth!.sub } },
+      include: { account: { select: { accountNumber: true } } },
+    });
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    if (card.status === "BLOCKED") {
+      return reply.code(409).send({ error: "Cette carte est déjà bloquée." });
+    }
+
+    const updated = await prisma.card.update({
+      where: { id },
+      data: {
+        status: "BLOCKED",
+        blockedAt: new Date(),
+        blockedReason: parsed.data.reason,
+      },
+    });
+
+    notifierTelegram("carte_opposition", "Opposition carte par le titulaire", async () => [
+      { label: "Client", valeur: await nomClient(request.auth!.sub) },
+      { label: "Compte", valeur: card.account.accountNumber },
+      { label: "Motif", valeur: parsed.data.reason },
+      "À ré-émettre dans Admin → Cartes.",
+    ]);
+
+    return reply.send({
+      id: updated.id,
+      status: updated.status,
+      blockedAt: updated.blockedAt,
+      blockedReason: updated.blockedReason,
+      message:
+        parsed.data.reason === "LOST" || parsed.data.reason === "STOLEN"
+          ? "Opposition enregistrée. Votre conseiller va émettre une nouvelle carte sous peu."
+          : "Opposition enregistrée. Cette carte est désormais bloquée.",
+    });
+  });
+
+  /* ----------------------------------------------------------------------
+     Plafonds client : modification depuis l'espace client (Pack 2)
+     ----------------------------------------------------------------------
+     Chaque plafond est en centimes de la devise du compte. Null = pas de
+     limite (désactivé). Bornes : 0 (verrouille) à 10 000 000 cents soit
+     100 000.00 — au-delà la valeur n'a plus de sens pour un plafond grand
+     public, et borner évite un overflow Integer PostgreSQL. */
+  const PLAFOND_MAX = 10_000_000;
+  const plafondSchema = z.object({
+    limitDailyPaymentCents: z.number().int().min(0).max(PLAFOND_MAX).nullable().optional(),
+    limitDailyWithdrawCents: z.number().int().min(0).max(PLAFOND_MAX).nullable().optional(),
+    limitDailyOnlineCents: z.number().int().min(0).max(PLAFOND_MAX).nullable().optional(),
+    limitMonthlyPaymentCents: z.number().int().min(0).max(PLAFOND_MAX).nullable().optional(),
+  });
+  app.patch("/api/client/cards/:id/limits", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = plafondSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const card = await prisma.card.findFirst({
+      where: { id, account: { userId: request.auth!.sub } },
+      select: { id: true, status: true },
+    });
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    /* Une carte bloquée garde ses plafonds en consultation mais n'en accepte
+       plus de nouveaux : modifier les plafonds d'une carte opposée n'a
+       aucun sens pour le titulaire. */
+    if (card.status === "BLOCKED") {
+      return reply.code(409).send({
+        error: "Cette carte est bloquée : ses plafonds ne peuvent plus être modifiés.",
+      });
+    }
+
+    const updated = await prisma.card.update({
+      where: { id },
+      data: parsed.data,
+      select: {
+        id: true,
+        limitDailyPaymentCents: true,
+        limitDailyWithdrawCents: true,
+        limitDailyOnlineCents: true,
+        limitMonthlyPaymentCents: true,
+      },
+    });
+    return reply.send({ ...updated, message: "Plafonds enregistrés." });
   });
 
   app.post("/api/client/cards", async (request, reply) => {
