@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Page introuvable — EKBANKING</title>
+<meta name="description" content="Cette page n'existe pas ou a été déplacée. Retournez à l'accueil ou à votre espace client." />
+<meta name="robots" content="noindex" />
+<link rel="icon" href="/shared/img/logo.svg" />
+<link rel="stylesheet" href="/shared/theme.css" />
+<style>
+  main.ek-404 {
+    min-height: calc(100vh - 160px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 20px;
+    text-align: center;
+  }
+  .ek-404 .inner { max-width: 560px; }
+  .ek-404 .code {
+    font-size: clamp(120px, 20vw, 180px);
+    line-height: 1;
+    font-weight: 900;
+    color: var(--ek-green);
+    letter-spacing: -0.04em;
+    opacity: 0.9;
+    margin: 0 0 8px;
+  }
+  .ek-404 h1 {
+    font-size: clamp(1.5em, 3vw, 2em);
+    margin: 0 0 12px;
+  }
+  .ek-404 p {
+    color: var(--ek-ink-muted, #555);
+    margin: 0 0 32px;
+    line-height: 1.6;
+  }
+  .ek-404 .actions {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .ek-404 .btn-sec {
+    background: transparent;
+    border: 1.5px solid var(--ek-green, #213A38);
+    color: var(--ek-green, #213A38);
+    padding: 12px 24px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-weight: 500;
+    transition: all 0.15s ease;
+  }
+  .ek-404 .btn-sec:hover { background: var(--ek-green, #213A38); color: #fff; }
+</style>
+</head>
+<body>
+<header class="topbar" data-ek="topbar">
+  <div class="ek-wrap">
+    <a href="/" class="brand" data-ek="brand">EKBANKING</a>
+  </div>
+</header>
+
+<main class="ek-404">
+  <div class="inner">
+    <div class="code">404</div>
+    <h1>Cette page n'existe pas ou a été déplacée.</h1>
+    <p>L'adresse que vous avez suivie est peut-être cassée, ou la page a été renommée depuis. Retournez à l'accueil, ou connectez-vous à votre espace client pour continuer.</p>
+    <div class="actions">
+      <a href="/" class="btn" data-ek="back-home">Retour à l'accueil</a>
+      <a href="/app/login.html" class="btn-sec">Mon espace client</a>
+    </div>
+  </div>
+</main>
+
+<script src="/shared/site-config.js"></script>
+</body>
+</html>

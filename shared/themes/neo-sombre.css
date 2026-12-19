@@ -1,0 +1,217 @@
+/* ==========================================================================
+   EKBANKING — PRESET DE THÈME « neo-sombre »
+
+   Inspiration : Revolut, N26, Lydia. Interface sombre, gradient violet/
+   magenta, typographie Space Grotesk, animations de data, cartes glass.
+   Positionne EKBANKING sur une cible 20-35 ans urbaine.
+
+   CHARGÉE EN PLUS de shared/theme.css (voir commentaire pro-banque.css).
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  --ek-green:        #8B5CF6;  /* violet signature */
+  --ek-green-hover:  #7C3AED;
+  --ek-green-press:  #6D28D9;
+  --ek-green-soft:   rgba(139, 92, 246, 0.14);
+  --ek-green-050:    rgba(139, 92, 246, 0.06);
+  --ek-mint:         #EC4899;  /* magenta accent */
+  --ek-mint-hover:   #DB2777;
+  --ek-mint-ink:     #BE185D;
+  --ek-cream:        #0A0A0F;  /* noir bleu profond */
+  --ek-cream-soft:   #11111A;
+  --ek-cream-line:   rgba(255, 255, 255, 0.08);
+  --ek-font:         'Space Grotesk', 'Inter', system-ui, sans-serif;
+}
+
+body {
+  background: linear-gradient(180deg, #0A0A0F 0%, #11111A 100%);
+  color: #E4E4EA;
+  min-height: 100vh;
+}
+
+/* ─── Topbar : fond semi-transparent, blur, bordure néon ─────────────────── */
+.topbar,
+header.topbar {
+  background: rgba(10, 10, 15, 0.75);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  color: #FFFFFF;
+  border-bottom: 1px solid rgba(139, 92, 246, 0.18);
+  padding-top: 14px;
+  padding-bottom: 14px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+.topbar .brand,
+header.topbar .brand,
+.topbar a.brand {
+  background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.topbar .brand span { color: #A1A1AA; font-weight: 400; -webkit-text-fill-color: #A1A1AA; }
+.topbar nav a, .topbar .nav a { color: #D4D4DC; font-weight: 500; }
+.topbar nav a:hover, .topbar .nav a:hover { color: #FFFFFF; }
+
+/* ─── Hero : gradient dramatique violet → magenta avec effet holographique ─ */
+.hero, section.hero {
+  background: radial-gradient(ellipse at top left, rgba(139, 92, 246, 0.25) 0%, transparent 50%),
+              radial-gradient(ellipse at bottom right, rgba(236, 72, 153, 0.22) 0%, transparent 50%),
+              linear-gradient(135deg, #1A1A2E 0%, #0A0A0F 100%);
+  color: #FFFFFF;
+  border-bottom: 1px solid rgba(139, 92, 246, 0.2);
+}
+.hero h1, section.hero h1 {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  background: linear-gradient(135deg, #FFFFFF 0%, #A78BFA 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.hero p, section.hero p { color: #B5B5C0; font-weight: 300; }
+
+/* ─── Boutons : gradient animé, glow au hover ────────────────────────────── */
+.btn, button.btn, a.btn {
+  background: linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%);
+  color: #FFFFFF;
+  border: 0;
+  border-radius: 999px;
+  padding: 12px 28px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition: all 0.2s ease;
+  box-shadow: 0 4px 14px rgba(139, 92, 246, 0.3);
+}
+.btn:hover, button.btn:hover, a.btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(139, 92, 246, 0.5), 0 0 40px rgba(236, 72, 153, 0.2);
+}
+.btn.secondary, button.btn.secondary {
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  box-shadow: none;
+}
+
+/* ─── Cartes : glass morphism violet ─────────────────────────────────────── */
+.card, .tile, article.card, .ek-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #E4E4EA;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  transition: all 0.25s ease;
+}
+.card:hover, .tile:hover {
+  border-color: rgba(139, 92, 246, 0.3);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 40px rgba(139, 92, 246, 0.2);
+}
+
+/* ─── Titres ─────────────────────────────────────────────────────────────── */
+h1, h2, h3, h4 {
+  color: #FFFFFF;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* ─── Inputs : fond sombre, bordure violet au focus ──────────────────────── */
+input, textarea, select {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
+  border-radius: 12px;
+  padding: 12px 16px;
+  transition: all 0.15s ease;
+}
+input:focus, textarea:focus, select:focus {
+  outline: 0;
+  border-color: #8B5CF6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15);
+  background: rgba(255, 255, 255, 0.06);
+}
+input::placeholder { color: rgba(255, 255, 255, 0.35); }
+
+/* ─── Staff band (admin) ─────────────────────────────────────────────────── */
+.staff-band {
+  background: linear-gradient(90deg, rgba(139, 92, 246, 0.15) 0%, rgba(236, 72, 153, 0.15) 100%);
+  border-bottom: 1px solid rgba(139, 92, 246, 0.25);
+  color: #D4D4DC;
+}
+
+/* ─── Login (client + admin) : fond sombre centré, gradient radial ───────── */
+.auth-container {
+  background: radial-gradient(ellipse at center top, rgba(139, 92, 246, 0.2) 0%, transparent 60%), #0A0A0F;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.auth-container aside, .auth-container .auth-side { display: none; }
+.auth-container form, .auth-container .auth-form, .auth-container main {
+  background: rgba(17, 17, 26, 0.85);
+  border: 1px solid rgba(139, 92, 246, 0.2);
+  border-radius: 24px;
+  backdrop-filter: blur(20px);
+  padding: 48px 40px;
+  max-width: 460px;
+  width: 100%;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+.auth-container h1, .auth-container [data-ek="login-title"] {
+  color: #FFFFFF;
+  font-size: 28px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  letter-spacing: -0.02em;
+}
+.auth-container [data-ek="brand"] {
+  background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* ─── Bande « Devenir client » : gradient violet subtil ──────────────────── */
+.devenir-client-band {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.12) 0%, rgba(236, 72, 153, 0.08) 100%);
+  border: 1px solid rgba(139, 92, 246, 0.2);
+  border-radius: 16px;
+  padding: 20px 24px;
+  margin-top: 24px;
+  color: #D4D4DC;
+}
+.devenir-client-band a {
+  background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%);
+  color: #FFFFFF;
+  padding: 10px 24px;
+  border-radius: 999px;
+  text-decoration: none;
+  font-weight: 600;
+  display: inline-block;
+  margin-top: 8px;
+}
+
+body.admin.auth-page .staff-band { display: none; }
+body.admin.auth-page .auth-container h1 { color: #FFFFFF; }
+
+/* ─── Micro-animation : solde / montants pulsent légèrement ──────────────── */
+.ek-amount, [data-ek="amount"] {
+  background: linear-gradient(135deg, #FFFFFF 0%, #A78BFA 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}

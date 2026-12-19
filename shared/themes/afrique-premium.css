@@ -1,0 +1,263 @@
+/* ==========================================================================
+   EKBANKING — PRESET DE THÈME « afrique-premium »
+
+   Inspiration : Wave, Orange Money Premium, BOA, Equity Bank. Terracotta,
+   ocre, vert bronze, motifs géométriques wax discrets en fond, typographie
+   afrofuturiste légère (Poppins). Colle à la devise XOF par défaut du
+   schéma — cible Afrique de l'Ouest francophone (CI, SN, ML, BF, BJ, TG).
+
+   CHARGÉE EN PLUS de shared/theme.css (voir commentaire pro-banque.css).
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&family=Fraunces:wght@400;500;600&display=swap');
+
+:root {
+  --ek-green:        #C2410C;  /* terracotta chaud */
+  --ek-green-hover:  #9A2F0A;
+  --ek-green-press:  #7C2608;
+  --ek-green-soft:   #FEEADD;
+  --ek-green-050:    #FEF5EE;
+  --ek-mint:         #15803D;  /* vert bronze baobab */
+  --ek-mint-hover:   #166534;
+  --ek-mint-ink:     #14532D;
+  --ek-cream:        #FFFBF5;  /* sable très clair */
+  --ek-cream-soft:   #FEFDFA;
+  --ek-cream-line:   #F5E6CC;  /* ocre pâle filet */
+  --ek-font:         'Poppins', 'Segoe UI', system-ui, sans-serif;
+  --ek-font-display: 'Fraunces', 'Playfair Display', serif;
+}
+
+body {
+  background: #FFFBF5;
+  color: #1C1917;
+  background-image:
+    radial-gradient(circle at 15% 50%, rgba(194, 65, 12, 0.03) 0%, transparent 25%),
+    radial-gradient(circle at 85% 30%, rgba(21, 128, 61, 0.03) 0%, transparent 25%);
+}
+
+/* ─── Topbar : fond chaud, logo terracotta ──────────────────────────────── */
+.topbar,
+header.topbar {
+  background: #FFFBF5;
+  color: #1C1917;
+  border-bottom: 2px solid #F5E6CC;
+  padding-top: 16px;
+  padding-bottom: 16px;
+}
+.topbar .brand,
+header.topbar .brand,
+.topbar a.brand {
+  font-family: var(--ek-font-display);
+  color: #C2410C;
+  font-weight: 600;
+  font-size: 1.15em;
+  letter-spacing: -0.01em;
+}
+.topbar .brand span { color: #15803D; font-weight: 500; }
+.topbar nav a, .topbar .nav a {
+  color: #44403C;
+  font-weight: 500;
+  font-size: 15px;
+}
+.topbar nav a:hover, .topbar .nav a:hover { color: #C2410C; }
+
+/* ─── Hero : gradient terracotta → ocre, motifs géométriques en fond ─────── */
+.hero, section.hero {
+  background:
+    radial-gradient(circle at 20% 80%, rgba(234, 88, 12, 0.08) 0%, transparent 50%),
+    radial-gradient(circle at 80% 20%, rgba(21, 128, 61, 0.08) 0%, transparent 50%),
+    linear-gradient(135deg, #FFFBF5 0%, #FEF3E7 100%);
+  color: #1C1917;
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid #F5E6CC;
+}
+/* Motif wax géométrique discret en fond (losanges) */
+.hero::before, section.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(45deg, transparent 0 24px, rgba(194, 65, 12, 0.025) 24px 25px),
+    repeating-linear-gradient(-45deg, transparent 0 24px, rgba(21, 128, 61, 0.025) 24px 25px);
+  pointer-events: none;
+}
+.hero > *, section.hero > * { position: relative; z-index: 1; }
+.hero h1, section.hero h1 {
+  font-family: var(--ek-font-display);
+  font-weight: 600;
+  font-size: clamp(2.2em, 5vw, 3.6em);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: #1C1917;
+}
+.hero h1 em, section.hero h1 em { color: #C2410C; font-style: normal; font-weight: 700; }
+.hero p, section.hero p {
+  color: #57534E;
+  font-weight: 400;
+  font-size: 1.1em;
+  line-height: 1.65;
+}
+
+/* ─── Boutons : radius chaud, légèrement bombés, ombre terracotta ───────── */
+.btn, button.btn, a.btn {
+  background: #C2410C;
+  color: #FFFBF5;
+  border: 0;
+  border-radius: 12px;
+  padding: 14px 32px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  font-size: 15px;
+  box-shadow: 0 4px 14px rgba(194, 65, 12, 0.22), inset 0 -2px 0 rgba(0, 0, 0, 0.1);
+  transition: all 0.2s ease;
+}
+.btn:hover, button.btn:hover, a.btn:hover {
+  background: #9A2F0A;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(194, 65, 12, 0.35), inset 0 -2px 0 rgba(0, 0, 0, 0.12);
+}
+.btn.secondary, button.btn.secondary {
+  background: #15803D;
+  color: #FFFBF5;
+  box-shadow: 0 4px 14px rgba(21, 128, 61, 0.22), inset 0 -2px 0 rgba(0, 0, 0, 0.1);
+}
+
+/* ─── Cartes : fond crème chaud, radius généreux, bordure ocre ───────────── */
+.card, .tile, article.card, .ek-card {
+  background: #FFFBF5;
+  border: 1px solid #F5E6CC;
+  border-radius: 20px;
+  color: #1C1917;
+  box-shadow: 0 2px 8px rgba(194, 65, 12, 0.04), 0 1px 2px rgba(0, 0, 0, 0.03);
+  padding: 28px;
+  transition: all 0.2s ease;
+}
+.card:hover, .tile:hover {
+  border-color: #E8C98A;
+  box-shadow: 0 8px 24px rgba(194, 65, 12, 0.08);
+  transform: translateY(-2px);
+}
+.card h3, .tile h3 { font-family: var(--ek-font-display); font-weight: 600; color: #1C1917; }
+
+/* ─── Titres ─────────────────────────────────────────────────────────────── */
+h1, h2, h3 {
+  font-family: var(--ek-font-display);
+  font-weight: 600;
+  color: #1C1917;
+  letter-spacing: -0.015em;
+}
+h2 { font-size: clamp(1.75em, 3vw, 2.4em); }
+h3 { font-size: 1.3em; color: #C2410C; }
+
+/* ─── Inputs : fond crème, bordure chaude, radius doux ──────────────────── */
+input, textarea, select {
+  background: #FFFFFF;
+  border: 1.5px solid #E7D9C0;
+  color: #1C1917;
+  border-radius: 10px;
+  padding: 13px 16px;
+  font-size: 15px;
+  font-family: var(--ek-font);
+  transition: all 0.15s ease;
+}
+input:focus, textarea:focus, select:focus {
+  outline: 0;
+  border-color: #C2410C;
+  box-shadow: 0 0 0 3px rgba(194, 65, 12, 0.12);
+}
+label {
+  font-weight: 500;
+  color: #44403C;
+  font-size: 14px;
+}
+
+/* ─── Staff band (admin) ─────────────────────────────────────────────────── */
+.staff-band {
+  background: linear-gradient(90deg, #FEEADD 0%, #FEF5EE 100%);
+  border-bottom: 1px solid #F5E6CC;
+  color: #7C2608;
+  font-weight: 500;
+}
+
+/* ─── Login (client + admin) : fond crème, motif wax en fond ─────────────── */
+.auth-container {
+  background:
+    radial-gradient(circle at 30% 30%, rgba(194, 65, 12, 0.04) 0%, transparent 40%),
+    radial-gradient(circle at 70% 70%, rgba(21, 128, 61, 0.04) 0%, transparent 40%),
+    #FFFBF5;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  position: relative;
+}
+.auth-container::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(45deg, transparent 0 20px, rgba(194, 65, 12, 0.02) 20px 21px);
+  pointer-events: none;
+}
+.auth-container aside, .auth-container .auth-side { display: none; }
+.auth-container form, .auth-container .auth-form, .auth-container main {
+  background: #FFFBF5;
+  border: 2px solid #F5E6CC;
+  border-radius: 24px;
+  padding: 48px 40px;
+  max-width: 460px;
+  width: 100%;
+  box-shadow: 0 20px 48px rgba(194, 65, 12, 0.1), 0 2px 8px rgba(0, 0, 0, 0.04);
+  position: relative;
+  z-index: 1;
+}
+.auth-container h1, .auth-container [data-ek="login-title"] {
+  font-family: var(--ek-font-display);
+  color: #1C1917;
+  font-size: 28px;
+  font-weight: 600;
+  margin-bottom: 10px;
+  letter-spacing: -0.02em;
+}
+.auth-container [data-ek="brand"] {
+  font-family: var(--ek-font-display);
+  color: #C2410C;
+  font-weight: 700;
+}
+
+/* ─── Bande « Devenir client » : terracotta chaud ────────────────────────── */
+.devenir-client-band {
+  background: linear-gradient(135deg, #FEEADD 0%, #FEF5EE 100%);
+  border: 1px solid #F5CFA0;
+  border-left: 4px solid #C2410C;
+  border-radius: 14px;
+  padding: 22px 26px;
+  margin-top: 26px;
+  color: #44403C;
+}
+.devenir-client-band a {
+  background: #C2410C;
+  color: #FFFBF5;
+  padding: 10px 24px;
+  border-radius: 999px;
+  text-decoration: none;
+  font-weight: 600;
+  display: inline-block;
+  margin-top: 10px;
+  box-shadow: 0 3px 10px rgba(194, 65, 12, 0.3);
+}
+
+body.admin.auth-page .staff-band { display: none; }
+body.admin.auth-page .auth-container h1 { color: #1C1917; }
+
+/* ─── Montants : chiffres tabulaires, couleur chaude ─────────────────────── */
+.ek-amount, [data-ek="amount"] {
+  color: #1C1917;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
+}
+.ek-amount.ek-amount-positive, [data-ek="amount"][data-sign="+"] { color: #15803D; }
+.ek-amount.ek-amount-negative, [data-ek="amount"][data-sign="-"] { color: #C2410C; }
