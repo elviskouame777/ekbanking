@@ -1816,6 +1816,112 @@ export async function adminRoutes(app: FastifyInstance) {
      régénérés — c'est toute la différence avec « Approuver ».
   */
 
+  /**
+   * Pack 2 — RÉÉMETTRE une carte opposée.
+   * Crée une NOUVELLE carte ACTIVE pour le même compte, recopiant holderName /
+   * tier / format de l'ancienne ; régénère un nouveau PAN + CVV ; marque
+   * l'ancienne comme remplacée (replacedById → nouvelle). L'ancienne reste
+   * BLOCKED, son histoire est conservée, le client voit dans son espace
+   * « Ancienne carte **** 1234 — remplacée par **** 5678 ».
+   *
+   * Exige que la carte soit BLOCKED : réémettre une carte active sans la
+   * bloquer d'abord n'a pas de sens. L'ancienne carte perd aussi ses
+   * panEncrypted / cvvEncrypted : un numéro opposé ne doit plus pouvoir
+   * sortir, même par la révélation admin.
+   */
+  app.post("/api/admin/cards/:id/reissue", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const card = await prisma.card.findUnique({
+      where: { id },
+      include: {
+        account: { include: { user: true } },
+      },
+    });
+    if (!card) return reply.code(404).send({ error: "Carte introuvable" });
+    if (card.status !== "BLOCKED") {
+      return reply.code(409).send({
+        error: "Seule une carte BLOQUÉE peut être réémise. Bloquez-la d'abord.",
+      });
+    }
+    if (card.replacedById) {
+      return reply.code(409).send({
+        error: "Cette carte a déjà été remplacée. Voir la carte remplaçante.",
+      });
+    }
+
+    const cardNumber = generateCardNumber();
+    const cvv = generateCvv();
+    const now = new Date();
+    const expiry = new Date(now.getFullYear() + 3, now.getMonth());
+    const holder = card.holderName ||
+      `${card.account.user.firstName} ${card.account.user.lastName}`.toUpperCase();
+
+    /* Transaction : la création de la nouvelle carte, le lien replacedById et
+       l'effacement du numéro chiffré de l'ancienne doivent être atomiques.
+       Sinon on pourrait avoir une carte remplaçante sans lien, ou pire une
+       vieille carte dont le numéro reste déchiffrable. */
+    const nouvelle = await prisma.$transaction(async (tx) => {
+      const neuve = await tx.card.create({
+        data: {
+          accountId: card.accountId,
+          status: "ACTIVE",
+          last4: cardNumber.slice(-4),
+          panEncrypted: encryptSecret(cardNumber),
+          cvvEncrypted: encryptSecret(cvv),
+          holderName: holder,
+          expiryMonth: expiry.getMonth() + 1,
+          expiryYear: expiry.getFullYear(),
+          tier: card.tier,
+          format: card.format,
+          decidedAt: now,
+          decidedById: request.auth!.sub,
+          /* Plafonds repris à l'identique : si le client avait réglé 500 € de
+             paiement/jour sur la carte perdue, sa nouvelle carte doit arriver
+             avec la même configuration. */
+          limitDailyPaymentCents: card.limitDailyPaymentCents,
+          limitDailyWithdrawCents: card.limitDailyWithdrawCents,
+          limitDailyOnlineCents: card.limitDailyOnlineCents,
+          limitMonthlyPaymentCents: card.limitMonthlyPaymentCents,
+        },
+      });
+      await tx.card.update({
+        where: { id: card.id },
+        data: {
+          replacedById: neuve.id,
+          /* Numéro et CVV effacés : une carte opposée ne doit plus pouvoir
+             sortir par /api/admin/cards/:id/reveal ni par aucun autre canal. */
+          panEncrypted: null,
+          cvvEncrypted: null,
+        },
+      });
+      return neuve;
+    });
+
+    await logAdminAction(request.auth!.sub, "REISSUE_CARD", "Card", nouvelle.id, {
+      remplaceCarteId: card.id,
+      derniers4Avant: card.last4 || null,
+      derniers4Apres: cardNumber.slice(-4),
+    });
+
+    notifierTelegram("carte_reemise", "Carte réémise après opposition", async () => [
+      { label: "Admin", valeur: await nomAdmin(request.auth!.sub) },
+      { label: "Titulaire", valeur: holder },
+      { label: "Ancienne", valeur: `•••• ${card.last4 || "????"}` },
+      { label: "Nouvelle", valeur: `•••• ${cardNumber.slice(-4)}` },
+    ]);
+
+    return reply.send({
+      message: "Nouvelle carte émise. Le titulaire peut consulter son numéro et son CVV depuis son espace client.",
+      newCardId: nouvelle.id,
+      last4: cardNumber.slice(-4),
+      cardNumber: groupPan(cardNumber),
+      cvv,
+      holderName: holder,
+      expiryMonth: expiry.getMonth() + 1,
+      expiryYear: expiry.getFullYear(),
+    });
+  });
+
   /** Marque une carte ACTIVE comme « non activée » : émise, pas encore en service. */
   app.post("/api/admin/cards/:id/deactivate", async (request, reply) => {
     const { id } = request.params as { id: string };

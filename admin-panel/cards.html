@@ -551,6 +551,25 @@
         actions.appendChild(toggle);
       }
 
+      /* Pack 2 — RÉÉMETTRE une carte bloquée. Crée une carte neuve au même
+         compte avec un nouveau PAN+CVV, en reprenant gamme/format/plafonds,
+         et marque l'ancienne comme remplacée (replacedById). Visible seulement
+         pour les cartes BLOCKED non-déjà-remplacées. */
+      if (c.status === "BLOCKED" && !c.replacedById) {
+        var reemettre = el("button", { class: "primary", text: "Réémettre une carte neuve" });
+        reemettre.addEventListener("click", function () {
+          if (!confirm("Émettre une nouvelle carte pour ce compte, en remplacement de celle-ci ? L'ancienne restera bloquée et visible dans l'historique.")) return;
+          clearFlash();
+          withBusy(reemettre, "…", function () {
+            return api("/api/admin/cards/" + c.id + "/reissue", { method: "POST" });
+          }).then(function (r) {
+            flash("Nouvelle carte émise (**** " + (r && r.last4 ? r.last4 : "????") + "). Le titulaire peut la consulter depuis son espace client.", "ok");
+            load();
+          }).catch(function (e) { flash(errText(e), "error"); });
+        });
+        actions.appendChild(reemettre);
+      }
+
       /* ── « NON ACTIVÉE » / « ACTIVER » ────────────────────────────────────
          Une carte peut être ÉMISE sans être en service : c'est la vie normale
          d'une carte physique qu'on reçoit par la poste et qu'on active.

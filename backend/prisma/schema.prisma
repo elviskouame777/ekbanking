@@ -1261,6 +1261,36 @@ model Card {
   decidedBy    AdminUser? @relation(fields: [decidedById], references: [id])
   decisionNote String?
 
+  /// PLAFONDS côté client, exprimés en CENTIMES de la devise du compte (comme
+  /// Account.balance). Null = plafond désactivé (aucune limite applicative,
+  /// comme aujourd'hui). Modifiables par le titulaire depuis l'espace client.
+  /// La mise en vigueur reste à la charge de l'admin : EKBANKING est une
+  /// banque mock, aucune autorisation interbancaire ne passe vraiment par ici,
+  /// mais ces valeurs servent à (a) rassurer le client, (b) borner la saisie
+  /// côté UI (un virement « par carte » sera refusé au-delà), (c) rendre la
+  /// démonstration crédible.
+  limitDailyPaymentCents Int?
+  limitDailyWithdrawCents Int?
+  limitDailyOnlineCents Int?
+  limitMonthlyPaymentCents Int?
+
+  /// OPPOSITION : quand status passe à BLOCKED à la demande du client, on
+  /// garde pourquoi (perdue, volée, à sa demande sans motif) et quand, pour
+  /// que l'admin voie le contexte dans la file de validation et pour pouvoir
+  /// ré-émettre une carte neuve en un clic (copie des mêmes champs
+  /// holderName/tier/format, panEncrypted régénéré).
+  blockedAt    DateTime?
+  /// Valeurs admises (liste blanche côté route) : LOST, STOLEN, FRAUD,
+  /// CLIENT_REQUEST, ADMIN. Null = carte jamais bloquée, ou bloquée sans
+  /// motif capturé (anciennes installs).
+  blockedReason String?
+  /// Quand l'admin réémet une carte neuve suite à une opposition, pointe sur
+  /// la carte remplaçante — pratique pour voir l'historique côté client
+  /// (« votre ancienne carte **** 1234 a été remplacée par **** 5678 »).
+  replacedById String?  @unique
+  replacedBy   Card?    @relation("CardReplacement", fields: [replacedById], references: [id])
+  replaces     Card?    @relation("CardReplacement")
+
   @@index([accountId])
 }
 
