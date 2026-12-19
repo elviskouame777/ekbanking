@@ -465,7 +465,23 @@ const transferCreateSchema = z
 
 /* Pack 3 — Décalage temporel en avant selon la fréquence. Ne touche pas au
    fuseau horaire : setMonth/setDate/setFullYear restent en heure locale de la
-   base, ce qui est le comportement Postgres attendu pour « dans 1 mois ». */
+   base, ce qui est le comportement Postgres attendu pour « dans 1 mois ».
+
+   PIÈGE JS corrigé ici : `new Date(2027-01-31).setMonth(+1)` donne le 3 mars
+   (février n'a pas de 31 → report sur le mois d'après, puis drift définitif
+   sur le 3 chaque mois). Un virement de loyer programmé le 31 sautait février
+   PUIS se décalait au 3 pour toujours. Idem QUARTERLY avec le 31. On clamp
+   désormais sur le dernier jour du mois cible. */
+function ajouterMoisClampe(d: Date, n: number): Date {
+  const jour = d.getDate();
+  const h = d.getHours(), m = d.getMinutes(), s = d.getSeconds(), ms = d.getMilliseconds();
+  /* On pose d'abord le jour 1 pour éviter l'overflow pendant le setMonth. */
+  const base = new Date(d.getFullYear(), d.getMonth() + n, 1, h, m, s, ms);
+  const dernierJour = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+  base.setDate(Math.min(jour, dernierJour));
+  return base;
+}
+
 export function prochaineDateRecurrence(from: Date, freq: FrequenceRecurrence): Date {
   const d = new Date(from.getTime());
   switch (freq) {
@@ -473,14 +489,14 @@ export function prochaineDateRecurrence(from: Date, freq: FrequenceRecurrence): 
       d.setDate(d.getDate() + 7);
       return d;
     case "MONTHLY":
-      d.setMonth(d.getMonth() + 1);
-      return d;
+      return ajouterMoisClampe(d, 1);
     case "QUARTERLY":
-      d.setMonth(d.getMonth() + 3);
-      return d;
-    case "YEARLY":
-      d.setFullYear(d.getFullYear() + 1);
-      return d;
+      return ajouterMoisClampe(d, 3);
+    case "YEARLY": {
+      /* YEARLY : même piège sur le 29 février d'une année bissextile → 1er mars.
+         On clamp via la même mécanique en passant 12 mois. */
+      return ajouterMoisClampe(d, 12);
+    }
   }
 }
 

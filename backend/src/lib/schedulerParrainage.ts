@@ -29,8 +29,29 @@
 import type { FastifyBaseLogger } from "fastify";
 import { prisma } from "./prisma.js";
 
-/** Montant de la prime en unités majeures. 5 000 XOF ≈ 7,60 EUR. */
-const PRIME_UNITES_MAJEURES = 5_000;
+/**
+ * Montant de la prime en UNITÉS MAJEURES, par devise du compte crédité.
+ * Les équivalents visent ≈ 7,60 € / 8 USD / etc. et sont RÉVISABLES par
+ * l'admin : si le compte du parrain est en EUR, lui créditer 5 000 EUR
+ * (≈ 3 M XOF) ferait sauter la banque — c'est le bug d'audit corrigé ici.
+ *
+ * Fallback : devise non listée → PRIME_FALLBACK, valeur très prudente,
+ * convertible hors-ligne par un admin plus tard.
+ */
+const PRIMES_PAR_DEVISE: Record<string, number> = {
+  XOF: 5_000,  // ≈ 7,60 €
+  XAF: 5_000,  // ≈ 7,60 €
+  EUR: 8,      // 8 €
+  USD: 9,      // 9 $
+  GBP: 7,      // 7 £
+  CAD: 11,     // 11 CAD
+  CHF: 8,      // 8 CHF
+};
+const PRIME_FALLBACK = 1; // 1 unité majeure dans la devise du compte
+
+function montantPrime(devise: string): number {
+  return PRIMES_PAR_DEVISE[devise] ?? PRIME_FALLBACK;
+}
 
 export async function distribuerPrimesParrainage(
   log: FastifyBaseLogger,
@@ -67,7 +88,14 @@ export async function distribuerPrimesParrainage(
         /* Verrouille le compte du parrain à créditer : SELECT ... FOR
            UPDATE empêche qu'un virement sortant simultané ne lise un
            ancien solde. */
-        const compteParrain = await tx.account.findFirst({
+        /* Priorité au CHECKING (comportement historique). Si le parrain
+           n'a QUE des livrets ou des comptes-chèques enfants, on retombe
+           sur le plus ancien compte actif — sinon la prime serait perdue
+           à jamais pour les clients qui ont ouvert un livret en premier
+           (depuis Pack 5). referralBonusAt n'est écrit que si on crédite,
+           donc un parrain sans aucun compte actif voit sa prime rejouée
+           au prochain tick dès qu'il en ouvre un. */
+        let compteParrain = await tx.account.findFirst({
           where: {
             userId: f.referredByUserId!,
             type: "CHECKING",
@@ -76,10 +104,18 @@ export async function distribuerPrimesParrainage(
           orderBy: { createdAt: "asc" },
         });
         if (!compteParrain) {
+          compteParrain = await tx.account.findFirst({
+            where: { userId: f.referredByUserId!, status: "ACTIVE" },
+            orderBy: { createdAt: "asc" },
+          });
+        }
+        if (!compteParrain) {
           log.warn({ parrainId: f.referredByUserId, filleulId: f.id },
-            "Parrain sans compte CHECKING actif — prime non versée.");
+            "Parrain sans compte actif — prime différée au prochain tick.");
           return;
         }
+
+        const montant = montantPrime(compteParrain.currency);
 
         /* Double-check atomique : on marque le filleul AVANT de créditer,
            avec un WHERE qui échoue si un autre tick a déjà cliqué (la
@@ -96,14 +132,14 @@ export async function distribuerPrimesParrainage(
 
         const nouveauSolde = await tx.account.update({
           where: { id: compteParrain.id },
-          data: { balance: { increment: PRIME_UNITES_MAJEURES } },
+          data: { balance: { increment: montant } },
           select: { balance: true },
         });
         await tx.ledgerEntry.create({
           data: {
             accountId: compteParrain.id,
             type: "CREDIT",
-            amount: PRIME_UNITES_MAJEURES,
+            amount: montant,
             balanceAfter: nouveauSolde.balance,
             note: `Prime de parrainage de ${f.firstName}`,
             createdAt: now,
@@ -112,7 +148,7 @@ export async function distribuerPrimesParrainage(
         versees++;
         log.info({
           parrainId: f.referredByUserId, filleulId: f.id,
-          montant: PRIME_UNITES_MAJEURES, devise: compteParrain.currency,
+          montant, devise: compteParrain.currency,
         }, "Prime de parrainage versée.");
       });
     } catch (err) {
