@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Budget — EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* ───────────────────────────────────────────────────────────────────
+     Mise en page de la page Budget. On privilégie la lisibilité : trois
+     blocs empilés (mois en cours, répartition, historique), tous les
+     graphiques en SVG pur pour éviter une dépendance.
+     ─────────────────────────────────────────────────────────────────── */
+
+  .page-head { margin-bottom: var(--ek-sp-6); }
+  .page-head h1 { margin-bottom: var(--ek-sp-3); }
+  .page-head p { margin: 0; max-width: 62ch; color: var(--ek-gray); }
+
+  .budget-section {
+    margin-top: var(--ek-sp-6);
+    padding: var(--ek-sp-5);
+    background: var(--ek-paper, #fff);
+    border: 1px solid var(--ek-cream-line, #e4e8ec);
+    border-radius: var(--ek-r-card, 12px);
+  }
+  .budget-section h2 { margin: 0 0 var(--ek-sp-4); font-size: 1.1em; }
+  .budget-section .hint { margin: 0 0 var(--ek-sp-3); }
+
+  /* ──────────── Pie / barres : même palette que la liste ──────────── */
+  .pie-wrap { display: flex; gap: var(--ek-sp-5); align-items: flex-start; flex-wrap: wrap; }
+  .pie-wrap svg { flex: 0 0 auto; }
+  .pie-legend { flex: 1 1 260px; min-width: 240px; }
+  .pie-legend ul { list-style: none; margin: 0; padding: 0; }
+  .pie-legend li {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 0; border-bottom: 1px solid var(--ek-cream-line, #eef1f3);
+    font-variant-numeric: tabular-nums;
+  }
+  .pie-legend li:last-child { border-bottom: 0; }
+  .pie-legend .swatch { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+  .pie-legend .lbl { flex: 1; }
+  .pie-legend .amt { font-weight: 600; }
+  .pie-legend .cap { color: var(--ek-gray); font-size: 13px; margin-left: 8px; }
+
+  /* Bar chart 12 mois */
+  .bars { display: flex; align-items: flex-end; gap: 4px; height: 160px; margin-top: var(--ek-sp-2); }
+  .bars .bar {
+    flex: 1; min-width: 12px; background: var(--ek-primary, #6366f1); border-radius: 4px 4px 0 0;
+    display: flex; align-items: flex-end; justify-content: center;
+    position: relative;
+  }
+  .bars .bar[data-value="0"] { background: var(--ek-cream-line, #e4e8ec); }
+  .bars .bar-label {
+    position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+    font-size: 11px; color: var(--ek-gray); white-space: nowrap;
+  }
+
+  /* Overflow badge pour catégorie en dépassement */
+  .over-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 10px;
+    background: rgba(220,38,38,.1); color: #991b1b; font-size: 11px; font-weight: 600;
+    margin-left: 6px;
+  }
+
+  /* Formulaires inline (catégorie, règle, plafond) */
+  .inline-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin-top: var(--ek-sp-3); }
+  .inline-form input, .inline-form select {
+    padding: 8px 12px; border: 1px solid var(--ek-cream-line, #e4e8ec); border-radius: 6px;
+  }
+  .inline-form input[type="color"] { padding: 2px; width: 44px; height: 38px; }
+  .inline-form label { font-size: 12px; color: var(--ek-gray); margin-bottom: 2px; display: block; }
+
+  /* Catégories en cartes */
+  .cat-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--ek-sp-3); }
+  .cat-card {
+    padding: 12px 14px; border: 1px solid var(--ek-cream-line, #e4e8ec); border-radius: 10px;
+    background: #fff; display: flex; flex-direction: column; gap: 6px;
+  }
+  .cat-card .title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .cat-card .swatch { width: 14px; height: 14px; border-radius: 3px; }
+  .cat-card .actions { display: flex; gap: 6px; margin-top: 4px; }
+  .cat-card .btn-sm { font-size: 12px; padding: 4px 10px; }
+
+  .month-picker { margin-bottom: var(--ek-sp-4); }
+  .month-picker input { padding: 8px 12px; border: 1px solid var(--ek-cream-line, #e4e8ec); border-radius: 6px; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <main class="container">
+    <div class="page-head">
+      <h1>Budget</h1>
+      <p>Classez vos dépenses, posez des plafonds mensuels et exportez vos opérations. Vos catégories restent personnelles et ne sont jamais partagées.</p>
+    </div>
+
+    <!-- ─── Résumé du mois : pie + barres 12 mois ─────────────────── -->
+    <section class="budget-section">
+      <div class="month-picker">
+        <label for="month-input">Mois affiché</label>
+        <input type="month" id="month-input" />
+      </div>
+
+      <h2>Répartition des dépenses du mois</h2>
+      <div id="pie-area">
+        <p class="hint" id="pie-empty" hidden>Aucune dépense catégorisée pour ce mois.</p>
+        <div class="pie-wrap" id="pie-wrap" hidden>
+          <svg id="pie-svg" width="220" height="220" viewBox="-110 -110 220 220" role="img" aria-label="Répartition des dépenses"></svg>
+          <div class="pie-legend">
+            <ul id="pie-legend"></ul>
+          </div>
+        </div>
+      </div>
+
+      <h2 style="margin-top: var(--ek-sp-6);">Dépenses des 12 derniers mois</h2>
+      <div class="bars" id="bars"></div>
+      <p class="hint" style="margin-top: 20px;">Total par mois, toutes catégories confondues.</p>
+    </section>
+
+    <!-- ─── Mes catégories ────────────────────────────────────────── -->
+    <section class="budget-section">
+      <h2>Mes catégories</h2>
+      <p class="hint">Créez les catégories qui ont du sens pour vous : « Loyer », « Courses », « Salaire »...</p>
+
+      <form class="inline-form" id="cat-form">
+        <div>
+          <label for="cat-name">Nom</label>
+          <input type="text" id="cat-name" maxlength="80" placeholder="Courses" required />
+        </div>
+        <div>
+          <label for="cat-color">Couleur</label>
+          <input type="color" id="cat-color" value="#6366f1" />
+        </div>
+        <div>
+          <label for="cat-kind">Type</label>
+          <select id="cat-kind">
+            <option value="EXPENSE">Dépense</option>
+            <option value="INCOME">Revenu</option>
+          </select>
+        </div>
+        <button type="submit" class="btn">Ajouter</button>
+      </form>
+
+      <div class="cat-list" id="cat-list" style="margin-top: var(--ek-sp-4);"></div>
+    </section>
+
+    <!-- ─── Règles d'auto-classement ─────────────────────────────── -->
+    <section class="budget-section">
+      <h2>Classer automatiquement</h2>
+      <p class="hint">Un mot-clé trouvé dans la description d'une opération la place automatiquement dans la catégorie. Par exemple, « carrefour » → Courses.</p>
+
+      <form class="inline-form" id="rule-form">
+        <div>
+          <label for="rule-keyword">Mot-clé (insensible à la casse)</label>
+          <input type="text" id="rule-keyword" maxlength="80" placeholder="carrefour" required />
+        </div>
+        <div>
+          <label for="rule-cat">Catégorie</label>
+          <select id="rule-cat" required></select>
+        </div>
+        <button type="submit" class="btn">Ajouter la règle</button>
+      </form>
+
+      <ul id="rule-list" style="list-style: none; padding: 0; margin: var(--ek-sp-4) 0 0;"></ul>
+    </section>
+
+    <!-- ─── Export CSV ────────────────────────────────────────────── -->
+    <section class="budget-section">
+      <h2>Exporter mes opérations</h2>
+      <p class="hint">Téléchargez toutes vos opérations au format CSV (ouvrable dans Excel, Numbers, Google Sheets).</p>
+      <button type="button" id="export-btn" class="btn" data-icon="download">Télécharger le CSV</button>
+    </section>
+  </main>
+
+  <script src="/shared/site-config.js"></script>
+  <script src="/shared/icons.js"></script>
+  <script src="/shared/toast.js" defer></script>
+  <script src="app.js"></script>
+  <script src="/shared/mobile-nav.js" defer></script>
+  <script src="/shared/pied-client.js" defer></script>
+  <script>
+    // Nav + session
+    if (window.EKSite && typeof EKSite.apply === "function") EKSite.apply();
+    if (typeof renderNav === "function") renderNav("budget.html");
+
+    /* ======================================================
+       Utilitaires
+       ====================================================== */
+    const $ = (id) => document.getElementById(id);
+    function money(cents) {
+      return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "XOF", maximumFractionDigits: 0 }).format((cents || 0) / 100);
+    }
+    /* L'API renvoie les montants en Decimal (string) et en centimes selon le
+       champ. La répartition par catégorie est en unités majeures de la
+       devise ; les plafonds en centimes. On normalise ici. */
+    function formatMonth(iso) {
+      const [y, m] = iso.split("-");
+      return new Date(+y, +m - 1).toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
+    }
+
+    let state = {
+      categories: [],
+      rules: [],
+      budgets: [],
+      summary: null,
+      month: null,
+    };
+
+    function nowMonth() {
+      const d = new Date();
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    }
+
+    /* ======================================================
+       Chargement des données
+       ====================================================== */
+
+    async function reload() {
+      try {
+        const month = $("month-input").value || nowMonth();
+        state.month = month;
+        const [cats, rules, budgets, summary] = await Promise.all([
+          api("/api/client/categories"),
+          api("/api/client/category-rules"),
+          api("/api/client/monthly-budgets"),
+          api("/api/client/budget/summary?month=" + encodeURIComponent(month)),
+        ]);
+        state.categories = cats;
+        state.rules = rules;
+        state.budgets = budgets;
+        state.summary = summary;
+        renderAll();
+      } catch (err) {
+        if (window.EKToast) EKToast.error(err.message || "Erreur de chargement.");
+      }
+    }
+
+    /* ======================================================
+       Render
+       ====================================================== */
+
+    function renderAll() {
+      renderPie();
+      renderBars();
+      renderCategories();
+      renderRules();
+    }
+
+    function renderPie() {
+      const svg = $("pie-svg");
+      const legend = $("pie-legend");
+      const wrap = $("pie-wrap");
+      const empty = $("pie-empty");
+      const items = (state.summary?.items || []).filter((i) => i.depenseTotal > 0);
+      if (items.length === 0) {
+        wrap.hidden = true;
+        empty.hidden = false;
+        return;
+      }
+      wrap.hidden = false;
+      empty.hidden = true;
+      const total = items.reduce((s, i) => s + i.depenseTotal, 0);
+
+      /* Arcs SVG en coordonnées polaires. Chaque arc = chemin M 0 0 L x1 y1
+         A r r 0 largeArc 1 x2 y2 Z. Rayon 100 centré sur (0,0). */
+      svg.innerHTML = "";
+      let a0 = -Math.PI / 2;
+      items.forEach((it) => {
+        const frac = it.depenseTotal / total;
+        const a1 = a0 + frac * Math.PI * 2;
+        const r = 100;
+        const x1 = Math.cos(a0) * r;
+        const y1 = Math.sin(a0) * r;
+        const x2 = Math.cos(a1) * r;
+        const y2 = Math.sin(a1) * r;
+        const large = frac > 0.5 ? 1 : 0;
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", `M 0 0 L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z`);
+        path.setAttribute("fill", it.color || "#6366f1");
+        path.setAttribute("stroke", "#fff");
+        path.setAttribute("stroke-width", "2");
+        svg.appendChild(path);
+        a0 = a1;
+      });
+
+      legend.innerHTML = "";
+      items.forEach((it) => {
+        const li = document.createElement("li");
+        li.innerHTML = `
+          <span class="swatch" style="background:${it.color}"></span>
+          <span class="lbl">${escapeHtml(it.name)}${it.utilisationPct != null && it.utilisationPct > 100 ? '<span class="over-badge">Dépassé</span>' : ''}</span>
+          <span class="amt">${money(it.depenseTotal * 100)}</span>
+          ${it.capCents ? `<span class="cap">/ ${money(it.capCents)}</span>` : ""}
+        `;
+        legend.appendChild(li);
+      });
+    }
+
+    function renderBars() {
+      const bars = $("bars");
+      const serie = state.summary?.serieMensuelle || [];
+      bars.innerHTML = "";
+      if (serie.length === 0) {
+        bars.innerHTML = '<p class="hint" style="margin:auto;">Pas encore d\'historique de dépenses.</p>';
+        return;
+      }
+      const max = Math.max(...serie.map((s) => s.total), 1);
+      serie.forEach((s) => {
+        const bar = document.createElement("div");
+        bar.className = "bar";
+        const h = Math.round((s.total / max) * 100);
+        bar.style.height = h + "%";
+        bar.setAttribute("data-value", s.total);
+        bar.setAttribute("title", formatMonth(s.month) + " : " + money(s.total * 100));
+        const lbl = document.createElement("span");
+        lbl.className = "bar-label";
+        lbl.textContent = formatMonth(s.month);
+        bar.appendChild(lbl);
+        bars.appendChild(bar);
+      });
+    }
+
+    function renderCategories() {
+      const list = $("cat-list");
+      list.innerHTML = "";
+      if (state.categories.length === 0) {
+        list.innerHTML = '<p class="hint">Aucune catégorie pour le moment.</p>';
+      }
+      state.categories.forEach((c) => {
+        const card = document.createElement("div");
+        card.className = "cat-card";
+        /* Plafond permanent ou mois en cours. Priorité au spécifique. */
+        const budgetSpec = state.budgets.find((b) => b.categoryId === c.id && b.month === state.month);
+        const budgetPerm = state.budgets.find((b) => b.categoryId === c.id && b.month === null);
+        const cap = budgetSpec?.capCents ?? budgetPerm?.capCents ?? null;
+        card.innerHTML = `
+          <div class="title">
+            <span class="swatch" style="background:${c.color}"></span>
+            <span>${escapeHtml(c.name)}</span>
+            <span style="color:var(--ek-gray);font-size:12px;">${c.kind === "INCOME" ? "Revenu" : "Dépense"}</span>
+          </div>
+          <div class="hint">${cap != null ? "Plafond : " + money(cap) : "Sans plafond"}</div>
+          <div class="actions">
+            <button type="button" class="btn secondary btn-sm" data-cap="${c.id}">Plafond</button>
+            <button type="button" class="btn secondary btn-sm" data-del-cat="${c.id}">Supprimer</button>
+          </div>
+        `;
+        list.appendChild(card);
+      });
+
+      /* Sélecteur de catégorie dans le formulaire règle : on repeuple. */
+      const sel = $("rule-cat");
+      sel.innerHTML = "";
+      state.categories.forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c.id;
+        opt.textContent = c.name;
+        sel.appendChild(opt);
+      });
+    }
+
+    function renderRules() {
+      const list = $("rule-list");
+      list.innerHTML = "";
+      if (state.rules.length === 0) {
+        list.innerHTML = '<p class="hint">Aucune règle pour le moment.</p>';
+        return;
+      }
+      state.rules.forEach((r) => {
+        const li = document.createElement("li");
+        li.style.cssText = "display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--ek-cream-line,#eef1f3);";
+        li.innerHTML = `
+          <span class="swatch" style="background:${r.category.color};width:12px;height:12px;border-radius:3px;"></span>
+          <span><strong>${escapeHtml(r.keyword)}</strong> → ${escapeHtml(r.category.name)}</span>
+          <span style="flex:1"></span>
+          <button type="button" class="btn secondary btn-sm" data-del-rule="${r.id}">Supprimer</button>
+        `;
+        list.appendChild(li);
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    /* ======================================================
+       Actions
+       ====================================================== */
+
+    $("cat-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/client/categories", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: $("cat-name").value.trim(),
+            color: $("cat-color").value,
+            kind: $("cat-kind").value,
+          }),
+        });
+        if (window.EKToast) EKToast.ok("Catégorie créée.");
+        $("cat-name").value = "";
+        reload();
+      } catch (err) {
+        if (window.EKToast) EKToast.error(err.message || "Erreur.");
+      }
+    });
+
+    $("rule-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/client/category-rules", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            keyword: $("rule-keyword").value.trim(),
+            categoryId: $("rule-cat").value,
+          }),
+        });
+        if (window.EKToast) EKToast.ok("Règle ajoutée.");
+        $("rule-keyword").value = "";
+        reload();
+      } catch (err) {
+        if (window.EKToast) EKToast.error(err.message || "Erreur.");
+      }
+    });
+
+    document.addEventListener("click", async (e) => {
+      const t = e.target.closest("[data-del-cat],[data-del-rule],[data-cap]");
+      if (!t) return;
+      if (t.dataset.delCat) {
+        if (!confirm("Supprimer cette catégorie ? Vos opérations déjà classées perdront leur étiquette.")) return;
+        try {
+          await api("/api/client/categories/" + t.dataset.delCat, { method: "DELETE" });
+          if (window.EKToast) EKToast.ok("Catégorie supprimée.");
+          reload();
+        } catch (err) {
+          if (window.EKToast) EKToast.error(err.message || "Erreur.");
+        }
+      } else if (t.dataset.delRule) {
+        try {
+          await api("/api/client/category-rules/" + t.dataset.delRule, { method: "DELETE" });
+          if (window.EKToast) EKToast.ok("Règle supprimée.");
+          reload();
+        } catch (err) {
+          if (window.EKToast) EKToast.error(err.message || "Erreur.");
+        }
+      } else if (t.dataset.cap) {
+        const cat = state.categories.find((c) => c.id === t.dataset.cap);
+        if (!cat) return;
+        const existing = state.budgets.find((b) => b.categoryId === cat.id && b.month === null);
+        const value = prompt(`Plafond mensuel permanent pour « ${cat.name} » (en unité, 0 pour désactiver)`, existing ? String(Math.round(existing.capCents / 100)) : "");
+        if (value === null) return;
+        const n = parseInt(value, 10);
+        if (isNaN(n) || n < 0) {
+          if (window.EKToast) EKToast.error("Montant invalide.");
+          return;
+        }
+        try {
+          await api("/api/client/monthly-budgets", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ categoryId: cat.id, capCents: n * 100, month: null }),
+          });
+          if (window.EKToast) EKToast.ok("Plafond enregistré.");
+          reload();
+        } catch (err) {
+          if (window.EKToast) EKToast.error(err.message || "Erreur.");
+        }
+      }
+    });
+
+    $("export-btn").addEventListener("click", async () => {
+      /* Pour que l'auth cookie passe : on crée un <a> avec la bonne URL. L'API
+         répond Content-Disposition: attachment ; le navigateur sauve le CSV. */
+      try {
+        const r = await fetch("/api/client/ledger-entries.csv", { credentials: "include" });
+        if (!r.ok) throw new Error("Export impossible (" + r.status + ").");
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "ekbanking-operations-" + new Date().toISOString().slice(0, 10) + ".csv";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        if (window.EKToast) EKToast.ok("Téléchargement lancé.");
+      } catch (err) {
+        if (window.EKToast) EKToast.error(err.message || "Erreur.");
+      }
+    });
+
+    $("month-input").addEventListener("change", reload);
+
+    /* ======================================================
+       Démarrage
+       ====================================================== */
+    $("month-input").value = nowMonth();
+    reload();
+  </script>
+  <script src="/shared/aide.js" defer></script>
+</body>
+</html>

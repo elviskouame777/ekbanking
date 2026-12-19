@@ -463,6 +463,11 @@ model User {
   accounts        Account[]
   beneficiaries   Beneficiary[]
   notifications   Notification[]
+  /// Pack 4 — Budget : catégories personnelles du titulaire + règles de
+  /// catégorisation automatique + plafonds mensuels.
+  categories      Category[]
+  categoryRules   CategoryRule[]
+  monthlyBudgets  MonthlyBudget[]
   /// Dossier client : pièces justificatives déposées par le titulaire.
   documents       ClientDocument[]
   /// Messagerie sécurisée : UNE conversation par titulaire, avec la banque.
@@ -1150,8 +1155,82 @@ model LedgerEntry {
   note         String?
   createdAt    DateTime        @default(now())
 
+  /// Pack 4 — Catégorie attribuée à cette ligne du grand livre, pour les
+  /// graphiques de dépenses et budgets. Null = non catégorisée (le client
+  /// peut la classer a posteriori depuis l'écran Budget).
+  categoryId   String?
+  category     Category?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
   @@index([accountId])
   @@index([transferId])
+  @@index([categoryId])
+}
+
+/// Pack 4 — Catégorie de dépense/recette personnelle du titulaire.
+/// Pas de catalogue imposé : chacun crée les siennes (« Loyer », « Courses »,
+/// « Salaire », etc.). Un même libellé est autorisé entre titulaires.
+model Category {
+  id          String  @id @default(uuid())
+  userId      String
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String  @db.VarChar(80)
+  /// Couleur hex (#RRGGBB) ou nom de token CSS. Affichée dans les graphiques.
+  color       String  @default("#64748b") @db.VarChar(32)
+  /// Icône clé libre (nom ISLY ou texte court). L'UI mappe sur ses propres SVG.
+  icon        String? @db.VarChar(40)
+  /// Type principal : EXPENSE (débits) ou INCOME (crédits). Guide
+  /// l'affectation automatique : un salaire n'est pas proposé comme catégorie
+  /// de dépense dans le pie des dépenses du mois.
+  kind        String  @default("EXPENSE") @db.VarChar(16)
+  /// Ordre d'affichage dans la liste client (petit entier non négatif).
+  sortOrder   Int     @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  rules            CategoryRule[]
+  ledgerEntries    LedgerEntry[]
+  monthlyBudgets   MonthlyBudget[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+/// Règle d'auto-catégorisation : si le `note` d'une ligne du grand livre
+/// contient le keyword (comparaison insensible à la casse), elle est
+/// classée dans la catégorie associée à la création.
+model CategoryRule {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  /// Mot-clé à chercher. Short : « carrefour », « uber », « spotify »...
+  keyword     String   @db.VarChar(80)
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([categoryId])
+}
+
+/// Plafond mensuel optionnel par catégorie. Un dépassement émet simplement
+/// une bannière rouge dans l'écran Budget — pas de blocage de transaction.
+model MonthlyBudget {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  /// Montant en centimes de la devise du compte principal.
+  capCents    Int
+  /// Mois d'application au format AAAA-MM. Null = plafond permanent
+  /// (s'applique à tous les mois jusqu'à modification). La paire (user, cat,
+  /// month) est unique.
+  month       String?  @db.VarChar(7)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, categoryId, month])
+  @@index([userId])
 }
 
 model Transfer {
