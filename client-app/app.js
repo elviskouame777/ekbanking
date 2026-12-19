@@ -232,7 +232,9 @@ const NAV_ITEMS = [
   { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users", i18nKey: "nav.beneficiaries" },
   { href: "transfer.html", label: "Virements", icon: "transfer", i18nKey: "nav.transfers" },
   { href: "cards.html", label: "Cartes", icon: "card", i18nKey: "nav.cards" },
-  /* Pack 5 — Simulateur de prêt : outil purement local. */
+  /* Pack 10 — Gestion des membres du compte. */
+  { href: "membres.html", label: "Membres", icon: "users" },
+  /* Pack 5 — Simulateur de prêt. */
   { href: "simulateur.html", label: "Simulateur prêt", icon: "calculator", i18nKey: "nav.simulator" },
   /* Pack 4 — Budget. */
   { href: "budget.html", label: "Budget", icon: "chart", i18nKey: "nav.budget" },

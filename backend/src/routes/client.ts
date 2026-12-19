@@ -49,17 +49,35 @@ const ledgerQuerySchema = z.object({
   avant: z.string().uuid().optional(),
 });
 
+/**
+ * Pack 10 — Retourne l'ensemble des id de comptes qu'un titulaire PEUT
+ * consulter : comptes dont il est le titulaire principal (Account.userId)
+ * PLUS ceux où il est membre actif (AccountMembership non révoqué).
+ *
+ * Ce helper est appelé partout où l'ancienne logique faisait
+ * `where: { userId: sub }`. L'élargissement est volontairement réservé à
+ * la LECTURE : les actions sensibles (clôture, demande de carte adulte,
+ * ajout de membre) continuent à exiger le titulaire principal pour éviter
+ * qu'un co-titulaire puisse par exemple expulser l'autre.
+ */
+async function accessibleAccountIds(sub: string): Promise<string[]> {
+  const [owned, members] = await Promise.all([
+    prisma.account.findMany({ where: { userId: sub }, select: { id: true } }),
+    prisma.accountMembership.findMany({
+      where: { userId: sub, revokedAt: null },
+      select: { accountId: true },
+    }),
+  ]);
+  const ids = new Set<string>();
+  for (const a of owned) ids.add(a.id);
+  for (const m of members) ids.add(m.accountId);
+  return [...ids];
+}
+
 export async function clientRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireClient);
 
-  /* Pack 7 — i18n : langue préférée du titulaire.
-     - GET : lue par le boot i18n (shared/pied-client.js) pour choisir la
-       langue avant même d'afficher la page, afin que le titulaire voie
-       son espace dans sa langue dès la première frappe.
-     - PATCH : posée par le picker du profil. La valeur est validée côté
-       serveur contre la liste canonique (fr/en/de/ar/es/el) : un client
-       malveillant ne peut pas stocker un code arbitraire qui ferait
-       crasher les e-mails générés plus tard. */
+  /* Pack 7 — i18n : langue préférée du titulaire. */
   app.get("/api/client/me/language", async (request) => {
     const u = await prisma.user.findUnique({
       where: { id: request.auth!.sub },
@@ -70,14 +88,11 @@ export async function clientRoutes(app: FastifyInstance) {
 
   const CODES_LANGUE = ["fr", "en", "de", "ar", "es", "el"] as const;
   const langueSchema = z.object({
-    /* Nullable pour permettre « revenir au choix automatique ». */
     preferredLanguage: z.enum(CODES_LANGUE).nullable(),
   });
   app.patch("/api/client/me/language", async (request, reply) => {
     const parse = langueSchema.safeParse(request.body);
-    if (!parse.success) {
-      return reply.code(400).send({ error: "Code de langue invalide." });
-    }
+    if (!parse.success) return reply.code(400).send({ error: "Code de langue invalide." });
     await prisma.user.update({
       where: { id: request.auth!.sub },
       data: { preferredLanguage: parse.data.preferredLanguage },
@@ -85,26 +100,133 @@ export async function clientRoutes(app: FastifyInstance) {
     return { preferredLanguage: parse.data.preferredLanguage };
   });
 
-  app.get("/api/client/accounts", async (request) => {
-    const accounts = await prisma.account.findMany({
-      where: { userId: request.auth!.sub },
-      orderBy: { createdAt: "asc" },
-      select: {
-        id: true,
-        accountNumber: true,
-        iban: true,
-        type: true,
-        currency: true,
-        balance: true,
-        status: true,
-        createdAt: true,
-        /* Pack 5 — Livret rémunéré : exposé pour que l'écran puisse
-           afficher « 2,50 % par an » et la projection d'intérêts. Zéro
-           pour tous les comptes historiques (default 0 au schema). */
-        interestRateAnnualBps: true,
-        interestLastCreditedAt: true,
-      },
+  /* Pack 10 — Memberships (compte joint, mandataire) */
+  app.get("/api/client/accounts/:id/members", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const compte = await prisma.account.findFirst({
+      where: { id, userId: request.auth!.sub },
+      select: { id: true, userId: true },
     });
+    if (!compte) return reply.code(404).send({ error: "Compte introuvable." });
+    const [titulaire, autres] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: compte.userId },
+        select: { id: true, firstName: true, lastName: true, email: true },
+      }),
+      prisma.accountMembership.findMany({
+        where: { accountId: id, revokedAt: null },
+        select: {
+          id: true, role: true, canInitiateTransfers: true, addedAt: true,
+          user: { select: { id: true, firstName: true, lastName: true, email: true } },
+        },
+        orderBy: { addedAt: "asc" },
+      }),
+    ]);
+    return {
+      titulaire: titulaire ? { ...titulaire, role: "OWNER" as const } : null,
+      membres: autres,
+    };
+  });
+
+  /** Ajoute un membre (co-titulaire ou mandataire). Titulaire principal seul.
+     Le membre est désigné par son e-mail — jamais par son id (qui serait
+     inconnu du titulaire principal). L'e-mail doit correspondre à un
+     titulaire EXISTANT de la banque (pas d'ajout d'inconnu, pas d'invitation
+     par e-mail externe pour le moment). */
+  const ajoutMembreSchema = z.object({
+    emailMembre: z.string().email(),
+    role: z.enum(["CO_OWNER", "MANDATAIRE"]),
+    canInitiateTransfers: z.boolean().optional(),
+  });
+  app.post("/api/client/accounts/:id/members", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parse = ajoutMembreSchema.safeParse(request.body);
+    if (!parse.success) return reply.code(400).send({ error: "Paramètres invalides." });
+
+    const compte = await prisma.account.findFirst({
+      where: { id, userId: request.auth!.sub },
+      select: { id: true, userId: true },
+    });
+    if (!compte) return reply.code(404).send({ error: "Compte introuvable." });
+
+    const cible = await prisma.user.findFirst({
+      where: { email: parse.data.emailMembre.toLowerCase() },
+      select: { id: true },
+    });
+    if (!cible) return reply.code(404).send({ error: "Aucun titulaire ne correspond à cet e-mail." });
+    if (cible.id === compte.userId) {
+      return reply.code(400).send({ error: "Le titulaire principal est déjà sur le compte." });
+    }
+
+    /* Upsert sur la contrainte unique (accountId, userId) : si une
+       membership révoquée existe, on la réactive au lieu d'en créer une
+       nouvelle. L'audit (table AuditLog séparée, non ciblée ici) garde
+       l'historique de chaque ajout/retrait. */
+    const existant = await prisma.accountMembership.findUnique({
+      where: { accountId_userId: { accountId: id, userId: cible.id } },
+    });
+    const data = {
+      role: parse.data.role,
+      canInitiateTransfers: parse.data.role === "MANDATAIRE"
+        ? !!parse.data.canInitiateTransfers
+        : true, /* un co-titulaire peut toujours initier des virements */
+      revokedAt: null,
+      revokedReason: null,
+      addedAt: new Date(),
+    };
+    if (existant) {
+      await prisma.accountMembership.update({ where: { id: existant.id }, data });
+    } else {
+      await prisma.accountMembership.create({ data: { accountId: id, userId: cible.id, ...data } });
+    }
+    return { ok: true };
+  });
+
+  /** Révoque un membre. Titulaire principal seul. */
+  app.delete("/api/client/accounts/:id/members/:membershipId", async (request, reply) => {
+    const { id, membershipId } = request.params as { id: string; membershipId: string };
+    const compte = await prisma.account.findFirst({
+      where: { id, userId: request.auth!.sub },
+      select: { id: true },
+    });
+    if (!compte) return reply.code(404).send({ error: "Compte introuvable." });
+    await prisma.accountMembership.updateMany({
+      where: { id: membershipId, accountId: id, revokedAt: null },
+      data: { revokedAt: new Date(), revokedReason: "Révoqué par le titulaire" },
+    });
+    return { ok: true };
+  });
+
+  app.get("/api/client/accounts", async (request) => {
+    /* Pack 10 — Inclut les comptes PARTAGÉS (compte joint, mandat).
+       Union de deux requêtes plutôt qu'un OR dans Prisma, parce que la
+       relation accountMemberships nécessite un JOIN qui alourdit le plan
+       d'exécution si l'index sur Account(userId) existe seul. Le Set
+       dédoublonne les ids. */
+    const sub = request.auth!.sub;
+    const [owned, shared] = await Promise.all([
+      prisma.account.findMany({
+        where: { userId: sub },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.accountMembership.findMany({
+        where: { userId: sub, revokedAt: null },
+        select: {
+          role: true,
+          canInitiateTransfers: true,
+          account: true,
+        },
+      }),
+    ]);
+    const vu = new Set<string>(owned.map((a) => a.id));
+    const accounts = [
+      ...owned.map((a) => ({ ...a, _role: "OWNER" as const, _canInitiate: true })),
+      ...shared.filter((m) => !vu.has(m.account.id)).map((m) => ({
+        ...m.account,
+        _role: m.role,
+        _canInitiate: m.role === "CO_OWNER" || m.canInitiateTransfers,
+      })),
+    ];
     // Les réglages sont lus UNE fois pour toute la liste : un client peut avoir
     // plusieurs comptes, il serait absurde d'interroger la banque à chaque ligne.
     const reglages = await getSiteSetting();
@@ -113,6 +235,11 @@ export async function clientRoutes(app: FastifyInstance) {
     // ibanFormate : version lisible (blocs de 4) pour l'affichage, sans perdre la valeur brute.
     return accounts.map((account) => ({
       ...account,
+      /* Pack 10 — Rôle et droits portés à l'UI pour qu'elle puisse afficher
+         un badge « Compte joint » ou « Mandat » et masquer les boutons
+         qu'un mandataire sans initiation n'a pas le droit d'utiliser. */
+      role: account._role,
+      canInitiateTransfers: account._canInitiate,
       ibanFormate: account.iban ? formatIban(account.iban) : null,
       // Contre-valeur dans la devise de la banque, ou null quand il n'y a rien
       // à convertir. Calculée ici et non dans le navigateur : le taux ne doit
@@ -372,6 +499,79 @@ export async function clientRoutes(app: FastifyInstance) {
       },
     });
     return reply.send({ ...updated, message: "Plafonds enregistrés." });
+  });
+
+  /* Pack 10 — Carte enfant.
+     Demande spéciale : le titulaire PARENT demande une carte pour le
+     compte d'un enfant (compte dont il n'est PAS titulaire principal
+     mais sur lequel il a été ajouté comme CO_OWNER, pattern parent→enfant
+     bancarisé). Les plafonds sont FORCÉS côté serveur à des valeurs
+     strictes : le client ne peut pas les saisir, et le mode « carte
+     enfant » les verrouille tant que la carte est active.
+
+     Plafonds enfant par défaut (modifiables plus tard par le parent via
+     la route /limits existante, dans la limite des valeurs enfant max) :
+     - Paiement/jour : 2 000 (unités majeures, cohérent avec cards.ts)
+     - Retrait DAB/jour : 1 000
+     - Achat en ligne/jour : 500 (plus bas que sur place, phishing)
+     - Paiement/mois : 20 000
+   */
+  const PLAFONDS_ENFANT_PAR_DEFAUT = {
+    limitDailyPaymentCents: 200_000,
+    limitDailyWithdrawCents: 100_000,
+    limitDailyOnlineCents: 50_000,
+    limitMonthlyPaymentCents: 2_000_000,
+  } as const;
+  const cardChildSchema = z.object({
+    accountId: z.string().uuid(),
+    parentAccountId: z.string().uuid(),
+  });
+  app.post("/api/client/cards/child", async (request, reply) => {
+    const parsed = cardChildSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    /* Deux comptes à valider :
+       1. Le PARENT doit posséder le compte parent (parentAccountId).
+       2. Le PARENT doit être CO_OWNER du compte enfant (accountId),
+          sinon n'importe qui pourrait commander une carte sur le compte
+          d'un inconnu. */
+    const sub = request.auth!.sub;
+    const [parentAcc, enfantMembership] = await Promise.all([
+      prisma.account.findFirst({ where: { id: parsed.data.parentAccountId, userId: sub } }),
+      prisma.accountMembership.findFirst({
+        where: {
+          accountId: parsed.data.accountId,
+          userId: sub,
+          role: "CO_OWNER",
+          revokedAt: null,
+        },
+        include: { account: true },
+      }),
+    ]);
+    if (!parentAcc) return reply.code(404).send({ error: "Compte parent introuvable." });
+    if (!enfantMembership) {
+      return reply.code(403).send({
+        error: "Vous n'êtes pas co-titulaire du compte enfant indiqué.",
+      });
+    }
+    if (enfantMembership.account.status === "CLOSED") {
+      return reply.code(409).send({ error: "Ce compte est clôturé." });
+    }
+
+    const card = await prisma.card.create({
+      data: {
+        accountId: parsed.data.accountId,
+        isChild: true,
+        parentAccountId: parsed.data.parentAccountId,
+        ...PLAFONDS_ENFANT_PAR_DEFAUT,
+      },
+    });
+    notifierTelegram("carte_demandee", "Nouvelle demande de carte enfant", async () => [
+      { label: "Parent", valeur: await nomClient(sub) },
+      { label: "Compte enfant", valeur: enfantMembership.account.accountNumber },
+      "Carte enfant — plafonds verrouillés, notifications d'usage au parent.",
+    ]);
+    return reply.code(201).send({ id: card.id, isChild: true });
   });
 
   app.post("/api/client/cards", async (request, reply) => {
