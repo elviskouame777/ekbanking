@@ -1106,6 +1106,27 @@ model AdminUser {
   role         AdminRole @default(ADMIN)
   createdAt    DateTime  @default(now())
 
+  // ── Double authentification (TOTP) OPT-IN ───────────────────────────────
+  // Mêmes règles qu'User : trois colonnes nullables, aucune dispense (côté
+  // admin la dispense n'a pas de sens — on NE réduit PAS la protection d'un
+  // compte qui peut virer 10 000 000 XOF d'un clic). Un admin qui n'enrôle
+  // pas la 2FA se connecte en un facteur comme avant la migration : zéro
+  // rupture pour les comptes existants, chaque admin la poussera à son
+  // rythme depuis admin-panel/security.html.
+  //
+  // DÈS LORS QU'UN ADMIN A `totpEnabledAt`, DEUX CHANGEMENTS :
+  //   1. /api/auth/admin/login renvoie `{ step: "totp", challenge }` à la
+  //      place du token — la session n'est délivrée qu'après /login/totp.
+  //   2. Les actions sensibles (crédit/débit manuel, suspension/déblocage,
+  //      suppression) exigent en plus un sudo-token obtenu via
+  //      /api/admin/me/security/sudo — un code TOTP frais. Ça empêche
+  //      qu'une session admin volée (CSRF défaite ou cookie exfiltré par
+  //      un supply-chain compromise sur une dépendance front) puisse faire
+  //      autre chose que consulter.
+  totpSecretEncrypted   String?
+  totpEnabledAt         DateTime?
+  totpBackupCodesHashed String?
+
   decidedUsers            User[]
   decidedTransfers        Transfer[]
   decidedCards            Card[]

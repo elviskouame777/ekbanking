@@ -29,6 +29,19 @@
       <button type="submit">Accéder au back-office</button>
     </form>
 
+    <!-- Étape 2 — 2FA. Masquée par défaut ; affichée uniquement si le
+         serveur a répondu step:"totp" à la première étape. -->
+    <form id="totp-form" style="display:none;">
+      <label for="totp-code">Code à six chiffres ou code de secours</label>
+      <input type="text" id="totp-code" required autocomplete="one-time-code"
+             inputmode="numeric" placeholder="123 456" />
+      <button type="submit">Valider</button>
+      <p class="hint">
+        Depuis votre application d'authentification. Si vous l'avez perdue,
+        saisissez l'un des codes de secours (XXXXX-XXXXX) remis à l'activation.
+      </p>
+    </form>
+
     <p class="hint staff-note">
       Espace réservé au personnel autorisé d'EKBANKING.<br />
       Chaque connexion et chaque décision de validation sont enregistrées.
@@ -194,6 +207,37 @@
 
         if (!res.ok) {
           showMsg(msg, messageErreur(data, res.status), "error");
+          return;
+        }
+
+        /* Audit sécurité : la 2FA admin est opt-in. Si elle est activée
+           sur ce compte, le serveur ne nous rend PAS encore de token ; il
+           nous renvoie un « challenge » à rejouer sur /login/totp avec
+           le code à six chiffres. Tant que ce second facteur n'est pas
+           validé, aucune session n'est posée. */
+        if (data.step === "totp" && data.challenge) {
+          form.style.display = "none";
+          var totpForm = document.getElementById("totp-form");
+          totpForm.style.display = "";
+          var totpInput = document.getElementById("totp-code");
+          totpInput.focus();
+          totpForm.addEventListener("submit", async function (e2) {
+            e2.preventDefault();
+            var code = totpInput.value.trim();
+            if (!code) return;
+            var r2 = await fetch("/api/auth/admin/login/totp", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ challenge: data.challenge, code: code }),
+            });
+            var d2 = await r2.json().catch(function () { return {}; });
+            if (!r2.ok) {
+              showMsg(msg, d2.error || "Code invalide.", "error");
+              return;
+            }
+            setSession(d2.token, d2.admin);
+            window.location.href = "/admin/dashboard.html";
+          }, { once: false });
           return;
         }
 

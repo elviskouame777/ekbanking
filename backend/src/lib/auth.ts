@@ -218,3 +218,123 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
 
   request.auth = payload;
 }
+
+/* ─── MODE « SUDO » POUR LES ACTIONS SENSIBLES ADMIN ───────────────────
+   Quand un admin a activé la 2FA, les actions à fort impact (crédit ou
+   débit manuel d'un compte, suspension / blocage, suppression) exigent
+   EN PLUS de la session un sudo-token obtenu en resaisissant un code
+   TOTP frais. Durée courte (5 min), lié à l'adminId, remis en header
+   `X-Admin-Sudo`. Pensée comme la commande `sudo` d'Unix : « tu as déjà
+   prouvé que tu es admin au login, prouve-le encore MAINTENANT pour
+   cette action-ci ».
+
+   Pourquoi ce mécanisme et pas « toujours redemander le mot de passe » :
+   le mdp admin se retape souvent (sessions longues) et a tendance à être
+   plus faible en mémoire musculaire ; le TOTP est un code frais, 6
+   chiffres, non rejouable au-delà de 30 s. C'est aussi la défense qui
+   tient quand une XSS a volé le cookie de session : sans le téléphone
+   de l'admin, l'attaquant peut lister des clients mais pas en vider un.
+
+   Les admins SANS 2FA active ne sont pas concernés : requireAdminSudo
+   laisse passer, le logging audit garde la trace. On ne force pas la
+   bascule — voir schema.prisma : la 2FA admin est opt-in. */
+const SUDO_TTL_SECONDES = 5 * 60;
+const SUDO_HEADER = "x-admin-sudo";
+
+interface SudoPayload {
+  sub: string; // adminId
+  kind: "sudo";
+}
+
+/* ─── Challenge 2FA entre /admin/login (étape 1) et /admin/login/totp (étape 2) ───
+   On ne pose pas de cookie de session tant que le second facteur n'est
+   pas validé — mais il faut malgré tout un identifiant d'étape pour que
+   /login/totp sache à QUEL admin le code s'applique. Ce challenge est un
+   JWT court (5 min) signé avec le secret serveur, kind "admin-2fa-challenge",
+   lié à l'adminId. Ni cookie ni localStorage : il transite dans le body
+   de la réponse de l'étape 1 et le corps de l'étape 2 (résistant à l'XSS
+   de la page de login, puisque la page est réduite au minimum). */
+const CHALLENGE_TTL_SECONDES = 5 * 60;
+
+interface AdminChallengePayload {
+  sub: string;
+  kind: "admin-2fa-challenge";
+}
+
+export function signAdminChallenge(adminId: string): string {
+  const payload: AdminChallengePayload = { sub: adminId, kind: "admin-2fa-challenge" };
+  return jwt.sign(payload, env.jwtSecret, { expiresIn: CHALLENGE_TTL_SECONDES });
+}
+
+export function verifyAdminChallenge(token: string): string | null {
+  try {
+    const payload = jwt.verify(token, env.jwtSecret) as AdminChallengePayload;
+    if (payload.kind !== "admin-2fa-challenge") return null;
+    return payload.sub;
+  } catch {
+    return null;
+  }
+}
+
+export function signSudoToken(adminId: string): string {
+  const payload: SudoPayload = { sub: adminId, kind: "sudo" };
+  return jwt.sign(payload, env.jwtSecret, { expiresIn: SUDO_TTL_SECONDES });
+}
+
+/** Rendu à titre informatif pour l'UI (compte à rebours côté admin). */
+export function sudoTokenTtlSecondes(): number {
+  return SUDO_TTL_SECONDES;
+}
+
+/**
+ * Vérifie le sudo-token admin EN PLUS de la session. À brancher en
+ * preHandler sur chaque route qui modifie un compte client sans qu'un
+ * virement en PENDING ait déjà été demandé par le client lui-même.
+ *
+ * Ordre : requireAdmin d'abord (vérifie session + CSRF), PUIS
+ * requireAdminSudo. requireAdminSudo s'appuie sur request.auth posé par
+ * requireAdmin — sans ça, retour 500 (bug de câblage).
+ */
+export async function requireAdminSudo(request: FastifyRequest, reply: FastifyReply) {
+  const auth = request.auth;
+  if (!auth || auth.role !== "ADMIN") {
+    return reply.code(401).send({ error: "Authentification admin requise" });
+  }
+
+  /* Admin SANS 2FA active → sudo non exigé. On ne bloque pas les admins
+     historiques qui n'ont pas encore enrôlé la 2FA ; l'exigence ne se
+     déclenche que pour ceux qui l'ont activée. */
+  const admin = await prisma.adminUser.findUnique({
+    where: { id: auth.sub },
+    select: { totpEnabledAt: true },
+  });
+  if (!admin) {
+    return reply.code(401).send({ error: "Compte administrateur inconnu" });
+  }
+  if (!admin.totpEnabledAt) {
+    return; // opt-in : pas de 2FA → pas de sudo
+  }
+
+  const header = request.headers[SUDO_HEADER];
+  const token = typeof header === "string" ? header : null;
+  if (!token) {
+    return reply.code(401).send({
+      error: "Cette action demande une revérification 2FA.",
+      code: "SUDO_REQUIRED",
+    });
+  }
+  try {
+    const payload = jwt.verify(token, env.jwtSecret) as SudoPayload;
+    if (payload.kind !== "sudo" || payload.sub !== auth.sub) {
+      return reply.code(401).send({
+        error: "Revérification 2FA invalide.",
+        code: "SUDO_INVALID",
+      });
+    }
+  } catch {
+    return reply.code(401).send({
+      error: "Revérification 2FA expirée. Resaisissez votre code.",
+      code: "SUDO_EXPIRED",
+    });
+  }
+}

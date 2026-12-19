@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sécurité — Admin EKBANKING</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />EK<span>BANKING</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <div>
+        <h1>Sécurité de mon compte</h1>
+        <p class="lead">
+          La double authentification est optionnelle. Activée, elle ajoute
+          un second facteur à votre connexion <strong>et</strong> demande une
+          revérification avant chaque action sensible (crédit / débit
+          manuel, suspension, suppression).
+        </p>
+      </div>
+    </div>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+    <section class="card" id="section-etat">
+      <h2>État</h2>
+      <p id="etat-resume">Chargement…</p>
+    </section>
+
+    <section class="card" id="section-setup" style="display:none;">
+      <h2>Activer la double authentification</h2>
+      <p>
+        Scannez ce QR code avec votre application d'authentification
+        (Google Authenticator, Authy, FreeOTP…) puis saisissez le code à
+        six chiffres qu'elle affiche.
+      </p>
+      <div id="qr-zone"></div>
+      <p class="hint">
+        Code secret si votre application n'a pas de scanner :
+        <code id="secret-affichage"></code>
+      </p>
+      <form id="form-enable">
+        <label for="code-enable">Code à six chiffres</label>
+        <input type="text" id="code-enable" inputmode="numeric"
+               autocomplete="one-time-code" placeholder="123 456" required />
+        <button type="submit">Activer</button>
+      </form>
+    </section>
+
+    <section class="card" id="section-codes" style="display:none;">
+      <h2>Codes de secours</h2>
+      <p>
+        <strong>Notez-les maintenant.</strong> Ils ne réapparaîtront
+        jamais : seule une régénération (en resaisissant un code TOTP
+        frais) peut en poser de nouveaux, et elle invalidera ceux-ci.
+      </p>
+      <ol id="liste-codes" class="backup-codes"></ol>
+      <p class="hint">Chaque code de secours ne vaut qu'une fois.</p>
+    </section>
+
+    <section class="card" id="section-gestion" style="display:none;">
+      <h2>Gérer la double authentification</h2>
+
+      <h3>Régénérer les codes de secours</h3>
+      <p>
+        Invalide tous les codes de secours actuels. Il vous reste
+        <strong id="codes-restants">—</strong> code(s) de secours.
+      </p>
+      <form id="form-regenerate">
+        <label for="code-regenerate">Code TOTP ou de secours</label>
+        <input type="text" id="code-regenerate" inputmode="numeric"
+               autocomplete="one-time-code" placeholder="123 456" required />
+        <button type="submit" class="secondary">Régénérer</button>
+      </form>
+
+      <hr />
+
+      <h3>Désactiver la double authentification</h3>
+      <p>
+        Retire le second facteur de ce compte. Vous reviendrez au seul
+        mot de passe pour la connexion, et les actions sensibles ne
+        demanderont plus de revérification.
+      </p>
+      <form id="form-disable">
+        <label for="disable-mdp">Mot de passe</label>
+        <input type="password" id="disable-mdp" required autocomplete="current-password" />
+        <label for="disable-code">Code TOTP ou de secours</label>
+        <input type="text" id="disable-code" inputmode="numeric"
+               autocomplete="one-time-code" required />
+        <button type="submit" class="danger">Désactiver</button>
+      </form>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      requireAuth();
+      renderNav("security.html");
+
+      const msg = document.getElementById("msg");
+      const etatResume = document.getElementById("etat-resume");
+      const secSetup = document.getElementById("section-setup");
+      const secCodes = document.getElementById("section-codes");
+      const secGestion = document.getElementById("section-gestion");
+      const qrZone = document.getElementById("qr-zone");
+      const secretAff = document.getElementById("secret-affichage");
+      const listeCodes = document.getElementById("liste-codes");
+      const codesRestants = document.getElementById("codes-restants");
+
+      async function rafraichirEtat() {
+        const etat = await api("/api/admin/me/security");
+        if (etat.active) {
+          etatResume.textContent =
+            "Double authentification ACTIVE. Vous saisirez un code à la connexion et avant chaque action sensible.";
+          secSetup.style.display = "none";
+          secGestion.style.display = "";
+          codesRestants.textContent = etat.backupCodesRestants;
+          return;
+        }
+        secGestion.style.display = "none";
+        if (etat.enAttenteConfirmation) {
+          etatResume.textContent =
+            "Secret posé mais pas encore confirmé. Terminez l'activation ci-dessous.";
+        } else {
+          etatResume.textContent = "Double authentification INACTIVE. Activez-la pour renforcer votre compte.";
+          secSetup.style.display = "";
+          /* Secret NON confirmé : on demande un nouveau /setup. */
+          const setup = await api("/api/admin/me/security/totp/setup", { method: "POST" });
+          qrZone.innerHTML = "";
+          const img = document.createElement("img");
+          img.src = setup.qr;
+          img.alt = "QR code — scannez avec votre application d'authentification";
+          img.style.maxWidth = "240px";
+          qrZone.appendChild(img);
+          secretAff.textContent = setup.secret;
+        }
+      }
+
+      function showMsg(texte, type) {
+        msg.textContent = texte;
+        msg.className = "msg " + (type || "info");
+        msg.style.display = "";
+      }
+
+      document.getElementById("form-enable").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const code = document.getElementById("code-enable").value.trim();
+        try {
+          const r = await api("/api/admin/me/security/totp/enable", {
+            method: "POST",
+            body: { code },
+          });
+          secSetup.style.display = "none";
+          secCodes.style.display = "";
+          listeCodes.innerHTML = "";
+          r.backupCodes.forEach(function (c) {
+            const li = document.createElement("li");
+            li.textContent = c;
+            listeCodes.appendChild(li);
+          });
+          showMsg("Double authentification activée. Notez vos codes de secours.", "success");
+          await rafraichirEtat();
+        } catch (err) {
+          showMsg(err.message || "Activation refusée.", "error");
+        }
+      });
+
+      document.getElementById("form-regenerate").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const code = document.getElementById("code-regenerate").value.trim();
+        try {
+          const r = await api("/api/admin/me/security/totp/backup-codes/regenerate", {
+            method: "POST",
+            body: { code },
+          });
+          secCodes.style.display = "";
+          listeCodes.innerHTML = "";
+          r.backupCodes.forEach(function (c) {
+            const li = document.createElement("li");
+            li.textContent = c;
+            listeCodes.appendChild(li);
+          });
+          document.getElementById("code-regenerate").value = "";
+          showMsg("Nouveaux codes de secours générés. Les anciens ne sont plus valables.", "success");
+          await rafraichirEtat();
+        } catch (err) {
+          showMsg(err.message || "Régénération refusée.", "error");
+        }
+      });
+
+      document.getElementById("form-disable").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const motDePasse = document.getElementById("disable-mdp").value;
+        const code = document.getElementById("disable-code").value.trim();
+        try {
+          await api("/api/admin/me/security/totp/disable", {
+            method: "POST",
+            body: { motDePasse, code },
+          });
+          document.getElementById("disable-mdp").value = "";
+          document.getElementById("disable-code").value = "";
+          secCodes.style.display = "none";
+          showMsg("Double authentification désactivée.", "success");
+          await rafraichirEtat();
+        } catch (err) {
+          showMsg(err.message || "Désactivation refusée.", "error");
+        }
+      });
+
+      rafraichirEtat().catch(function (err) {
+        etatResume.textContent = "Impossible de charger l'état : " + (err.message || err);
+      });
+    })();
+  </script>
+</body>
+</html>

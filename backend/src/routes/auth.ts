@@ -6,7 +6,16 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
-import { clearAuthCookies, hashPassword, requireClient, setAuthCookies, signToken, verifyPassword } from "../lib/auth.js";
+import {
+  clearAuthCookies,
+  hashPassword,
+  requireClient,
+  setAuthCookies,
+  signAdminChallenge,
+  signToken,
+  verifyAdminChallenge,
+  verifyPassword,
+} from "../lib/auth.js";
 import {
   codeEstDansLeNumeroClient,
   codeEstUneDateDeNaissance,
@@ -2379,6 +2388,15 @@ export async function authRoutes(app: FastifyInstance) {
     // Mot de passe correct : l'ardoise de cet email repart de zéro.
     effacerEchecsAdmin(email);
 
+    /* Étape 1 → 2 quand la 2FA est activée sur ce compte. On NE POSE PAS
+       encore les cookies : tant que le second facteur n'est pas validé,
+       il n'y a pas de session. Le challenge est un JWT court (5 min) qui
+       indique à /login/totp de quel admin il s'agit. */
+    if (admin.totpEnabledAt) {
+      const challenge = signAdminChallenge(admin.id);
+      return reply.send({ step: "totp", challenge });
+    }
+
     const token = signToken({ sub: admin.id, role: "ADMIN", adminRole: admin.role });
     setAuthCookies(reply, token);
     notifierTelegram("connexion_admin", "Connexion au back-office", [
@@ -2386,6 +2404,71 @@ export async function authRoutes(app: FastifyInstance) {
       { label: "Rôle", valeur: admin.role },
       { label: "Adresse IP", valeur: request.ip },
       { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+    ]);
+    return reply.send({
+      token,
+      admin: { id: admin.id, email: admin.email, name: admin.name, role: admin.role },
+    });
+  });
+
+  /* Étape 2 du login admin lorsque la 2FA est activée. Le challenge sort
+     de l'étape 1 ; `code` est soit un TOTP soit un code de secours.
+     Rate-limit : voir lib/authRateLimit.ts, règle « admin-totp ». */
+  app.post("/api/auth/admin/login/totp", async (request, reply) => {
+    const parsed = z
+      .object({
+        challenge: z.string().min(1),
+        code: z.string().trim().min(1).max(32),
+      })
+      .safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+
+    const adminId = verifyAdminChallenge(parsed.data.challenge);
+    if (!adminId) {
+      return reply.code(401).send({ error: "Session de connexion expirée. Reprenez au mot de passe." });
+    }
+
+    const admin = await prisma.adminUser.findUnique({
+      where: { id: adminId },
+      select: {
+        id: true, email: true, name: true, role: true,
+        totpEnabledAt: true, totpSecretEncrypted: true, totpBackupCodesHashed: true,
+      },
+    });
+    if (!admin || !admin.totpEnabledAt) {
+      return reply.code(401).send({ error: "Compte invalide pour la revérification 2FA." });
+    }
+
+    /* On réutilise la vérification TOTP + bascule sur backup code déjà
+       éprouvée côté client. decryptSecret peut rendre null si le secret
+       est corrompu — on refuse plutôt que d'ignorer. */
+    let okTotp = false;
+    const secret = decryptSecret(admin.totpSecretEncrypted);
+    if (secret) okTotp = await verifierCodeTotp(secret, parsed.data.code);
+
+    let nouveauxBackupsJson: string | null = null;
+    if (!okTotp) {
+      nouveauxBackupsJson = consommerCodeSecours(admin.totpBackupCodesHashed, parsed.data.code);
+    }
+    if (!okTotp && !nouveauxBackupsJson) {
+      return reply.code(401).send({ error: "Code invalide." });
+    }
+
+    if (nouveauxBackupsJson) {
+      await prisma.adminUser.update({
+        where: { id: admin.id },
+        data: { totpBackupCodesHashed: nouveauxBackupsJson },
+      });
+    }
+
+    const token = signToken({ sub: admin.id, role: "ADMIN", adminRole: admin.role });
+    setAuthCookies(reply, token);
+    notifierTelegram("connexion_admin", "Connexion au back-office (2FA validée)", [
+      { label: "Administrateur", valeur: admin.name || admin.email },
+      { label: "Rôle", valeur: admin.role },
+      { label: "Adresse IP", valeur: request.ip },
+      { label: "Heure", valeur: new Date().toLocaleString("fr-FR") },
+      { label: "Code", valeur: okTotp ? "TOTP" : "Code de secours" },
     ]);
     return reply.send({
       token,
