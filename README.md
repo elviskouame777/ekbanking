@@ -58,6 +58,22 @@ npm run dev
 
 **Windows (PowerShell)** — `./start-db.ps1` à la place de `./start-db.sh`.
 
+## Tests
+
+```bash
+cd backend
+npm test           # une passe, exit code pour CI
+npm run test:watch # mode veille, relance sur chaque modification
+```
+
+Les tests vivent dans `backend/test/` (hors de `src/`, exclus du build
+de production). Ils sont posés par la PR « setup vitest » et couvrent
+pour l'instant les fonctions pures des correctifs de l'audit sécurité :
+récurrence de virement sur le 31 du mois, montant de parrainage par
+devise, défense CSRF double-submit. Les tests d'intégration (Fastify +
+Prisma + DB réelle) viendront quand le besoin se présentera — ils
+nécessiteront un `test/setup.ts` qui bootstrappe une DB de test.
+
 ## Flux principal
 
 1. Un client s'inscrit (`/app/register.html`) → statut `PENDING`, aucun compte créé.

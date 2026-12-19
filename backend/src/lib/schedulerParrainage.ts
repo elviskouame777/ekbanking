@@ -49,9 +49,14 @@ const PRIMES_PAR_DEVISE: Record<string, number> = {
 };
 const PRIME_FALLBACK = 1; // 1 unité majeure dans la devise du compte
 
-function montantPrime(devise: string): number {
+export function montantPrime(devise: string): number {
   return PRIMES_PAR_DEVISE[devise] ?? PRIME_FALLBACK;
 }
+/* Exportés pour permettre aux tests d'affirmer la table sans dupliquer
+   les valeurs : si on change la prime XOF à 4 000, le test qui compare
+   contre `PRIMES_PAR_DEVISE.XOF` suivra, celui qui compare contre 5000
+   en dur se cassera — c'est ce qu'on veut. */
+export { PRIMES_PAR_DEVISE, PRIME_FALLBACK };
 
 export async function distribuerPrimesParrainage(
   log: FastifyBaseLogger,
