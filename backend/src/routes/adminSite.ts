@@ -12,6 +12,7 @@ import {
   POLICES_AUTORISEES,
   LOGIN_MODES_FOND,
   THEME_PRESETS_AUTORISES,
+  THEME_PRESET_DEFAUT,
   LOGIN_LAYOUTS_AUTORISES,
 } from "../lib/siteConfig.js";
 import { storeUpload, deleteUploadFile, UploadError, MAX_UPLOAD_BYTES } from "../lib/uploads.js";
@@ -426,6 +427,62 @@ export async function adminSiteRoutes(app: FastifyInstance) {
   app.get("/api/admin/site/settings", async () => {
     const setting = await getSiteSetting();
     return { ...sansSecrets(setting), diagnosticVisuels: await diagnosticVisuels(setting) };
+  });
+
+  /* ─────────────────── API THÈME — pour orchestrateurs externes ─────────────────
+     EKPanel (ou tout autre orchestrateur : Ansible, Terraform, un wizard) peut
+     avoir besoin de poser UNIQUEMENT le preset de thème, sans toucher aux 50
+     autres réglages de /settings. Cette route dédiée :
+       · N'accepte qu'UN seul champ (preset)
+       · Est la cible publiée de l'API, stable, versionnable
+       · Est auditée comme UPDATE_SITE_THEME, isolable d'un UPDATE_SITE_SETTINGS
+     Le preset est validé contre THEME_PRESETS_AUTORISES (bornerPreset filtre
+     en lecture mais ici on refuse en écriture : un preset inconnu est un bug
+     côté orchestrateur, mieux vaut un 400 qu'un « défaut silencieux »).
+
+     Pas de requireAdminSudo : ce n'est pas une opération sensible (aucune
+     fuite, aucun verrouillage), et l'exiger forcerait EKPanel à présenter
+     un formulaire TOTP à l'utilisateur rien que pour changer de thème.
+     Le SUPERADMIN connecté suffit, comme pour PUT /settings sur themePreset. */
+  app.get("/api/admin/site/theme", async () => {
+    const setting = await getSiteSetting();
+    return {
+      preset: setting.themePreset ?? THEME_PRESET_DEFAUT,
+      presetsDisponibles: THEME_PRESETS_AUTORISES,
+    };
+  });
+
+  app.post("/api/admin/site/theme", async (request, reply) => {
+    const schema = z.object({
+      preset: z.enum(THEME_PRESETS_AUTORISES as unknown as [string, ...string[]]),
+    });
+    const parsed = schema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: "Preset inconnu.",
+        details: parsed.error.flatten(),
+        presetsDisponibles: THEME_PRESETS_AUTORISES,
+      });
+    }
+
+    const avant = await getSiteSetting();
+    if (avant.themePreset === parsed.data.preset) {
+      /* Idempotent : poser la même valeur n'est pas une erreur, c'est l'intention
+         même d'un orchestrateur qui réapplique une config déclarative. On ne
+         réécrit rien (pas de bruit dans l'AuditLog) et on sort. */
+      return { preset: avant.themePreset, inchange: true };
+    }
+
+    const apres = await prisma.siteSetting.update({
+      where: { id: SINGLETON_ID },
+      data: { themePreset: parsed.data.preset },
+      select: { themePreset: true },
+    });
+    await logAdminAction(request.auth!.sub, "UPDATE_SITE_THEME", "SiteSetting", SINGLETON_ID, {
+      from: avant.themePreset,
+      to: apres.themePreset,
+    });
+    return { preset: apres.themePreset, inchange: false };
   });
 
   /** Référentiel pour les listes déroulantes de l'admin (devises + pays d'IBAN). */

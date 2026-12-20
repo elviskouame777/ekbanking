@@ -197,4 +197,37 @@ export const env = {
    * exploitant qui veut un autre libellé n'a rien à contourner.
    */
   seedAdminName: (process.env.SEED_ADMIN_NAME ?? "").trim(),
+
+  /**
+   * SEED D'INSTALLATION « 1-CLIC » (vient d'EKPanel / docker-compose)
+   *
+   * Ces variables permettent à un orchestrateur (EKPanel, Ansible, Terraform)
+   * de poser la **banque initiale** + son **thème** au tout premier boot,
+   * sans que le SUPERADMIN ait à ouvrir le back-office. Toutes OPTIONNELLES
+   * et traitées par seed.ts, strictement :
+   *   · ne touchent RIEN en base déjà peuplée (seed idempotent)
+   *   · ne verrouillent rien pour la suite : le SUPERADMIN garde la main
+   *
+   * SEED_BANK_SLUG      Identifiant technique (ex: « saham »). Vide ⇒ aucune
+   *                     banque n'est créée (installation mono-banque classique).
+   * SEED_BANK_NAME      Nom lisible (« Banque Saham »). Requis si SLUG donné.
+   * SEED_BANK_PRIMARY_COLOR, SEED_BANK_SECONDARY_COLOR : couleurs #RRGGBB,
+   *                     défauts posés par Prisma si vides.
+   *
+   * Quand SEED_BANK_SLUG est posé ET que le seed crée l'admin initial, l'admin
+   * est AFFILIÉ à cette banque. Sur une base déjà peuplée, le seed ne retouche
+   * jamais l'affiliation (voir seed.ts).
+   */
+  seedBankSlug: (process.env.SEED_BANK_SLUG ?? "").trim().toLowerCase(),
+  seedBankName: (process.env.SEED_BANK_NAME ?? "").trim(),
+  seedBankPrimaryColor: (process.env.SEED_BANK_PRIMARY_COLOR ?? "").trim(),
+  seedBankSecondaryColor: (process.env.SEED_BANK_SECONDARY_COLOR ?? "").trim(),
+
+  /**
+   * SEED_SITE_THEME_PRESET : preset de thème (voir THEME_PRESETS_AUTORISES
+   * dans lib/siteConfig.ts) posé dans SiteSetting au premier boot si la ligne
+   * n'existe pas encore. Valeur inconnue ⇒ ignorée silencieusement (fallback
+   * sur 'defaut' côté siteConfig). Ne réécrit jamais un thème déjà choisi.
+   */
+  seedSiteThemePreset: (process.env.SEED_SITE_THEME_PRESET ?? "").trim(),
 };
