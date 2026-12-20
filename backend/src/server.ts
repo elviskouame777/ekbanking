@@ -29,6 +29,7 @@ import { clientDocumentRoutesPlugin } from "./routes/clientDocuments.js";
 import { securityRoutes } from "./routes/security.js";
 import { adminSecurityRoutes } from "./routes/adminSecurity.js";
 import { adminMeRoutes } from "./routes/adminMe.js";
+import { adminSystemSecurityRoutes } from "./routes/adminSystemSecurity.js";
 import { qrLoginRoutes } from "./routes/qrLogin.js";
 import { closureRoutes } from "./routes/closure.js";
 import { alertRoutes } from "./routes/alerts.js";
@@ -270,6 +271,7 @@ await app.register(securityRoutes);
 // a perdu son téléphone et ses codes de secours (motif écrit obligatoire).
 await app.register(adminSecurityRoutes);
 await app.register(adminMeRoutes);
+await app.register(adminSystemSecurityRoutes);
 
 // Connexion par QR code : l'ordinateur affiche un QR éphémère, le téléphone déjà
 // connecté le scanne et confirme avec le code PIN défini ci-dessus.

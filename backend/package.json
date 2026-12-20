@@ -20,7 +20,8 @@
     "seed": "tsx src/seed.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "jwt:generate": "node scripts/generate-jwt-secret.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.6",
