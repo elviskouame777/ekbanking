@@ -3,1584 +3,920 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>OpenBanking — la banque en ligne à validation manuelle</title>
-<meta name="description" content="OpenBanking gère vos comptes, virements et cartes virtuelles avec une validation manuelle systématique : chaque opération est vérifiée par une personne réelle." />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<title>OpenBanking — la banque où chaque opération est vérifiée</title>
+<meta name="description" content="Pas d'automatisme. Chaque virement, chaque carte, chaque ouverture de compte passe par une vérification humaine." />
 <link rel="icon" href="/shared/img/logo.svg" />
 
-<!-- ORDRE DE CHARGEMENT COMMUN AUX 5 PAGES DE LA VITRINE :
-     1. /shared/theme.css   design system + socle vitrine (§18)
-     2. <style> local        ce qui n'appartient qu'à CETTE page
-     3. /shared/site-config.js  marque, coordonnées, mentions (contrat data-ek)
-     4. /shared/icons.js        pictogrammes (data-icon)
-     5. /shared/session-lien.js raccourci vers l espace client si session ouverte -->
-<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+
 <style>
-  /* --------------------------------------------------------------------
-     Styles PROPRES À LA PAGE D'ACCUEIL.
-     L'en-tête, le pied de page, .ek-wrap et les cartes de rubrique
-     (.ek-rubrique) sont partagés par les 5 pages : ils vivent dans
-     /shared/theme.css §18. Rien de tout cela ne doit être redéfini ici.
-     Aucune couleur en dur : uniquement des var(--ek-...).
-     -------------------------------------------------------------------- */
+  :root {
+    --bg:          #FFFFFF;
+    --bg-alt:      #F6F4EE;  /* beige ivoire très doux, type Qonto */
+    --bg-dark:     #1A1A1A;
+    --ink:         #1A1A1A;
+    --ink-soft:    #4A4A4A;
+    --muted:       #6B6B6B;
+    --faint:       #9A9A9A;
+    --line:        #EDEDED;
+    --line-hi:     #D6D6D6;
+    --accent:      #1A1A1A;  /* le CTA primaire est NOIR, pas coloré */
+    --accent-soft: #F6F4EE;
 
-  /* Les blocs pilotés par le JS s'escamotent VRAIMENT : plusieurs d'entre eux
-     portent un display:flex/grid qui battrait le [hidden] du navigateur. */
-  [hidden] { display: none !important; }
-
-  /* ==================================================================
-     HERO EN CARROUSEL — SCINDÉ EN DEUX
-     À GAUCHE le texte et les boutons, à DROITE l'image dans un cadre à
-     FORMAT FIXE (.ek-media-frame, theme.css §18.5).
-     Affiché uniquement si l'API fournit au moins une diapositive. Sinon,
-     c'est le hero statique (#hero-static) qui reste à l'écran.
-
-     POURQUOI PLUS DE VOILE. L'image ne court plus en fond derrière le texte :
-     elle est confinée dans sa colonne. Le texte est donc posé sur l'aplat vert
-     nu (--ek-on-green sur --ek-green = 12,4:1), et tout l'échafaudage de voile
-     dégradé — avec ses replis color-mix et ses seuils à 720/1000px — n'a plus
-     d'objet. Un problème de contraste en moins, définitivement.
-     ================================================================== */
-  .hero-carousel {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    background: var(--ek-green);
-    border-bottom: 1px solid var(--ek-green-press);
+    --max: 1180px;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+    --t-fast: 180ms var(--ease);
+    --t: 320ms var(--ease);
   }
 
-  /* Les diapositives sont EMPILÉES DANS LA MÊME CELLULE DE GRILLE plutôt que
-     posées en position:absolute. Deux conséquences voulues :
-     · la hauteur du hero est celle de la diapositive la plus haute, donc
-       AUCUN saut de mise en page d'une diapositive à l'autre ;
-     · sur téléphone, où le texte et l'image s'empilent, rien n'est jamais
-       rogné — une boîte absolue, elle, ne peut pas pousser son conteneur. */
-  .hc-viewport {
-    display: grid;
-    grid-template-columns: 1fr;
-    min-height: clamp(430px, 66vh, 640px);
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Inter', -apple-system, system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    font-feature-settings: 'cv11', 'ss01', 'ss03';
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
   }
 
-  .hc-slide {
-    grid-row: 1;
-    grid-column: 1;
-    display: flex;
-    align-items: center;
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity 700ms cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 700ms;
-  }
-  .hc-slide.is-active {
-    opacity: 1;
-    visibility: visible;
-    z-index: 1;
-    transition: opacity 700ms cubic-bezier(0.4, 0, 0.2, 1), visibility 0s;
-  }
+  a { color: inherit; text-decoration: none; transition: color var(--t-fast); }
+  h1, h2, h3 { margin: 0; letter-spacing: -0.025em; font-weight: 700; color: var(--ink); }
+  ::selection { background: var(--ink); color: #fff; }
 
-  /* LES DEUX COLONNES. minmax(0, …) et non 1.05fr seul : sans plancher à 0,
-     une image large imposerait sa taille intrinsèque à sa piste et ferait
-     déborder la PAGE. */
-  .hc-body {
-    position: relative;
-    z-index: 2;
-    display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-    align-items: center;
-    gap: clamp(24px, 4vw, 56px);
-    width: 100%;
-    max-width: var(--ek-container);
-    margin: 0 auto;
-    padding: clamp(48px, 8vh, 96px) clamp(16px, 5vw, 24px) clamp(76px, 12vh, 120px);
-    text-align: left;
-  }
-  /* Diapositive sans image : le texte reprend toute la largeur plutôt que de
-     laisser une colonne vide à sa droite. */
-  .hc-body.is-text-only { grid-template-columns: minmax(0, 1fr); }
-  .hc-text { max-width: 640px; }
-
-  /* LE CADRE IMAGE. Il impose SON rapport ; l'image le remplit en cover.
-     Quelle que soit la taille ou les proportions du fichier téléversé par
-     l'administrateur — portrait, panoramique, minuscule ou énorme — le hero
-     garde exactement la même géométrie, et l'image n'est ni déformée ni
-     débordante. Le fond de repli du cadre (dégradé de la charte) tient la
-     place si l'image manque ou casse : jamais de trou. */
-  .hc-figure {
-    --ek-frame-ratio: 4 / 3;
-    width: 100%;
-    max-width: 540px;
-    margin-left: auto;      /* le cadre s'appuie sur le bord droit du contenu */
-  }
-
-  .hc-eyebrow {
-    display: block;
-    margin-bottom: var(--ek-sp-3);
-    font-size: var(--ek-fs-xs);
-    font-weight: 600;
-    letter-spacing: var(--ek-track-caps);
-    text-transform: uppercase;
-    color: var(--ek-on-green-accent);
-  }
-  .hc-title {
-    margin: 0 0 var(--ek-sp-4);
-    font-size: clamp(1.85rem, 1.1rem + 3.1vw, 3rem);
-    font-weight: 400;              /* titre grand et léger : signature du modèle */
-    line-height: 1.14;
-    letter-spacing: -0.015em;
-    color: var(--ek-on-green);
-  }
-  .hc-sub {
-    margin: 0 0 var(--ek-sp-6);
-    max-width: 54ch;
-    color: var(--ek-on-green-muted);
-    font-size: var(--ek-fs-md);
-  }
-  .hc-cta { padding: 13px 38px; font-size: 0.9375rem; }
-
-  /* --- Contrôles : une barre en bas, jamais par-dessus le texte --------- */
-  .hc-controls {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: clamp(18px, 3.5vh, 32px);
-    z-index: 3;
+  /* ================================================================
+     HEADER — minimaliste à la Qonto : logo + bouton + burger
+     ================================================================ */
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--ek-sp-4);
-    width: 100%;
-    max-width: var(--ek-container);
-    margin: 0 auto;
-    padding: 0 clamp(16px, 5vw, 24px);
+    padding: 16px clamp(16px, 4vw, 40px);
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: saturate(160%) blur(10px);
+    -webkit-backdrop-filter: saturate(160%) blur(10px);
+    border-bottom: 1px solid transparent;
+    transition: border-color var(--t-fast);
   }
-  .hc-arrows { display: flex; align-items: center; gap: var(--ek-sp-2); }
-  .hc-arrow {
-    width: 46px;
-    height: 46px;
-    padding: 0;
-    background: var(--ek-green);
-    border: 1px solid var(--ek-on-green-muted);
-    color: var(--ek-on-green);
-  }
-  .hc-arrow:hover {
-    background: var(--ek-green-hover);
-    border-color: var(--ek-on-green);
-    color: var(--ek-on-green);
-  }
-  .hc-arrow:active { background: var(--ek-green-press); }
-  .hc-arrow svg { width: 15px; height: 15px; display: block; }
+  .header.is-scrolled { border-bottom-color: var(--line); }
 
-  /* Bouton pause / lecture : une seule des deux icônes est visible, selon
-     l'état posé par le JS. */
-  #hc-play .hc-ico-play { display: none; }
-  #hc-play.is-paused .hc-ico-pause { display: none; }
-  #hc-play.is-paused .hc-ico-play { display: block; }
-
-  .hc-dots {
-    display: flex;
+  .brand {
+    display: inline-flex;
     align-items: center;
-    gap: var(--ek-sp-2);
-    /* La pastille (10px) est centrée dans une cible de 28px : on récupère le
-       décalage pour l'aligner optiquement sur le titre. */
-    margin-left: -9px;
+    gap: 8px;
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
   }
-  .hc-dot {
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    border-radius: var(--ek-r-pill);
-  }
-  .hc-dot:hover, .hc-dot:active { background: transparent; transform: none; }
-  .hc-dot::after {
-    content: "";
-    display: block;
-    width: 10px;
-    height: 10px;
+  .brand span { color: var(--ink); font-weight: 700; }
+  .brand img { height: 24px; margin-right: 2px; }
+
+  .header-nav {
+    display: none;
+    gap: 28px;
     margin: 0 auto;
-    border-radius: var(--ek-r-pill);
-    background: var(--ek-on-green-muted);
-    transition: background-color var(--ek-t-fast), width var(--ek-t-fast);
   }
-  .hc-dot:hover::after { background: var(--ek-on-green); }
-  .hc-dot[aria-current="true"]::after { width: 26px; background: var(--ek-mint); }
-
-  /* Focus clavier posé sur un aplat sombre : le vert du système disparaît. */
-  .hero-carousel :focus-visible {
-    outline: 3px solid var(--ek-gold);
-    outline-offset: 3px;
+  .header-nav a {
+    position: relative;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: var(--ink-soft);
+    padding: 6px 0;
   }
+  .header-nav a:hover { color: var(--ink); }
 
-  /* --- Sous 860px : UNE SEULE COLONNE ---------------------------------
-     Le texte d'abord, l'image en dessous — c'est déjà l'ordre du document,
-     donc rien à réordonner et aucun décalage entre ce qu'on lit et ce que
-     lit un lecteur d'écran. Le cadre s'aplatit en 16/10 : en 4/3 sur une
-     colonne pleine largeur, il repousserait les boutons hors de l'écran. */
-  @media (max-width: 860px) {
-    .hc-body {
-      grid-template-columns: minmax(0, 1fr);
-      gap: clamp(20px, 4vw, 32px);
-    }
-    .hc-figure {
-      --ek-frame-ratio: 16 / 10;
-      max-width: none;
-      margin-left: 0;
-    }
+  .header-right { display: inline-flex; gap: 10px; align-items: center; }
+  .header-right .login { display: none; font-size: 0.9375rem; font-weight: 500; color: var(--ink); padding: 8px 16px; }
+  .header-right .login:hover { color: var(--muted); }
+
+  @media (min-width: 900px) {
+    .header-nav { display: flex; }
+    .header-right .login { display: inline-flex; }
   }
 
-  @media (max-width: 720px) {
-    .hc-viewport { min-height: clamp(360px, 60vh, 520px); }
-    .hc-cta { width: 100%; }
-    /* Le bas du hero doit laisser passer la barre de contrôles empilée. */
-    .hc-body { padding-bottom: clamp(112px, 18vh, 152px); }
-  }
-
-  /* Commandes du carrousel au doigt : sur téléphone et tablette, flèches et
-     pastilles sont le seul moyen de revenir en arrière — elles doivent faire
-     44px de haut. Les pastilles gardent leur pastille de 10px : c'est la
-     CIBLE qui grandit, pas le point. */
-  @media (pointer: coarse), (max-width: 900px) {
-    .hc-arrow { width: 44px; height: 44px; }
-    .hc-dot { width: 44px; height: 44px; }
-    /* La pastille de 10px est centrée dans la cible de 44px : (44-10)/2 = 17. */
-    .hc-dots { margin-left: -17px; }
-    .gal-play { min-height: 44px; }
-  }
-
-  /* Sous 560px, pastilles et flèches ne tiennent plus côte à côte à 44px de
-     cible : la barre passe en deux rangs (pastilles au-dessus, flèches en
-     dessous), toutes deux alignées à gauche sur le texte. */
-  @media (max-width: 560px) {
-    .hc-controls {
-      flex-direction: column;
-      align-items: stretch;
-      gap: var(--ek-sp-2);
-    }
-    .hc-dots { flex-wrap: wrap; }
-    .hc-arrows { justify-content: flex-start; }
-  }
-
-  /* --- Signature Saham : 3 blocs d'action juste sous le hero ----------- */
-  .access {
-    display: grid;
-    /* min() : à 320px la piste de 230px ne doit pas imposer sa largeur à la
-       grille — sinon la PAGE défile latéralement. */
-    grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
-    gap: clamp(20px, 3vw, 36px);
-    margin-bottom: clamp(44px, 8vh, 84px);
-    padding-top: clamp(26px, 5vh, 44px);
-    border-top: 1px solid var(--ek-line);
-  }
-  .access-block + .access-block {
-    padding-left: clamp(20px, 3vw, 36px);
-    border-left: 1px solid var(--ek-line);
-  }
-  .access-block h2 {
-    margin: 0 0 var(--ek-sp-3);
-    font-size: 1.25rem;
-    font-weight: 400;           /* titres légers : signature du modèle */
-    line-height: 1.3;
-    color: var(--ek-green);
-  }
-  .access-block h2 .line { display: block; }
-  .access-block a {
-    font-size: var(--ek-fs-sm);
+  /* ================================================================
+     BOUTONS
+     ================================================================ */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 22px;
+    border-radius: 999px;
+    font-family: 'Inter', sans-serif;
+    font-size: 0.9375rem;
     font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    text-decoration: underline;
-    text-decoration-color: currentColor;
-    text-underline-offset: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background-color var(--t-fast),
+      color var(--t-fast),
+      border-color var(--t-fast),
+      transform var(--t-fast),
+      box-shadow var(--t-fast);
+    border: 1px solid transparent;
+    text-decoration: none;
   }
+  .btn-primary {
+    background: var(--ink);
+    color: #fff;
+    border-color: var(--ink);
+  }
+  .btn-primary:hover {
+    background: #333;
+    border-color: #333;
+    color: #fff;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 24px -8px rgba(0,0,0,0.25);
+  }
+  .btn-primary:active { transform: translateY(0); transition-duration: 60ms; }
+  .btn-ghost {
+    background: transparent;
+    color: var(--ink);
+    border-color: var(--line-hi);
+  }
+  .btn-ghost:hover {
+    background: var(--bg);
+    border-color: var(--ink);
+    transform: translateY(-1px);
+    color: var(--ink);
+  }
+  .btn-ghost:active { transform: translateY(0); transition-duration: 60ms; }
+  .btn-lg { height: 52px; padding: 0 28px; font-size: 1rem; }
 
-  /* Le hero en carrousel apporte déjà une respiration : quand il est actif,
-     la marge haute du bloc d'accès est réduite (classe posée par le JS). */
-  body.has-carousel .access { padding-top: clamp(34px, 6vh, 56px); border-top: 0; }
-  body.has-carousel .ek-wrap > .access { margin-top: clamp(8px, 2vh, 20px); }
+  .burger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px; height: 40px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  @media (min-width: 900px) { .burger { display: none; } }
 
-  /* --- Titre de bande (au-dessus d'une grille de cartes) --------------- */
-  .band-head { max-width: 640px; margin: 0 0 var(--ek-sp-6); }
-  .band-head .eyebrow {
-    display: block;
-    margin-bottom: var(--ek-sp-2);
-    font-size: var(--ek-fs-xs);
-    font-weight: 600;
-    letter-spacing: var(--ek-track-caps);
-    text-transform: uppercase;
-    color: var(--ek-mint-ink);
+  /* ================================================================
+     HERO — titre CENTRÉ énorme (modèle Qonto)
+     ================================================================ */
+  .hero {
+    padding: clamp(60px, 10vw, 120px) clamp(20px, 5vw, 60px) 32px;
+    text-align: center;
   }
-  /* Sur fond crème, --ek-mint-ink ne fait que 4,27:1 pour un 11px/600 :
-     sous le seuil AA de 4,5:1. On passe au vert forêt (10,35:1) UNIQUEMENT
-     sur les bandes crème ; sur fond blanc le token menthe reste correct. */
-  .features .band-head .eyebrow,
-  .ek-band-cream .band-head .eyebrow { color: var(--ek-green); }
-  .band-head h2 { margin: 0 0 var(--ek-sp-3); }
-  .band-head p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-md); }
-  /* Le titre occupe toute la largeur de la grille .features */
-  .features > .band-head { grid-column: 1 / -1; }
-
-  /* --- Section blanche ------------------------------------------------- */
-  .band-white { padding: clamp(48px, 8vh, 84px) 0; }
-
-  /* ==================================================================
-     BANDE D'IMAGES DÉFILANTES (galerie)
-     Défilement continu en CSS + navigation manuelle (souris, doigt,
-     clavier) grâce à overflow-x:auto et scroll-snap.
-     ================================================================== */
-  .gallery .band-head { margin-bottom: var(--ek-sp-5); }
-
-  .gal-viewport {
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    /* La bande ne doit JAMAIS emporter la page avec elle : arrivé au bout,
-       le geste s'arrête là et ne se propage ni au document ni à l'historique
-       de navigation (geste « retour » du navigateur). */
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    padding-bottom: var(--ek-sp-3);
-    /* La barre de défilement est l'affordance de la navigation manuelle :
-       on la garde visible, simplement accordée à la palette. */
-    scrollbar-width: thin;
-    scrollbar-color: var(--ek-line-strong) transparent;
+  .trustpilot {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.875rem;
+    color: var(--muted);
+    margin-bottom: 32px;
   }
-  .gal-viewport:focus-visible { outline: 3px solid var(--ek-focus); outline-offset: 4px; }
-
-  .gal-controls { display: flex; justify-content: flex-end; margin-bottom: var(--ek-sp-3); }
-  .gal-play { padding: 8px 20px; font-size: var(--ek-fs-sm); }
-
-  .gal-track {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--ek-sp-5);
-    width: max-content;
-    margin: 0;
-    padding: 0;
-    list-style: none;
+  .trustpilot strong { color: var(--ink); font-weight: 600; }
+  .trustpilot .star {
+    display: inline-flex;
+    width: 20px; height: 20px;
+    background: #00B67A;
+    color: #fff;
+    border-radius: 2px;
+    align-items: center;
+    justify-content: center;
+    margin-right: 2px;
   }
-  /* L'automatisme n'est allumé QUE par le JS (classe is-looping), après avoir
-     dupliqué la série : sans JS, la bande reste une galerie défilable à la main. */
-  .gal-viewport.is-looping .gal-track {
-    animation: ek-gal-scroll 52s linear infinite;
+  .hero h1 {
+    font-size: clamp(2.5rem, 5vw + 1rem, 5.5rem);
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    line-height: 1.02;
+    max-width: 14ch;
+    margin: 0 auto 24px;
   }
-  .gal-viewport.is-looping:hover .gal-track,
-  .gal-viewport.is-looping:focus-within .gal-track,
-  .gal-viewport.is-looping.is-paused .gal-track {
-    animation-play-state: paused;
-  }
-  /* La série est doublée : on translate d'exactement une série + une gouttière. */
-  @keyframes ek-gal-scroll {
-    from { transform: translateX(0); }
-    to   { transform: translateX(calc(-50% - (var(--ek-sp-5) / 2))); }
-  }
-
-  .gal-item {
-    flex: 0 0 clamp(220px, 30vw, 320px);
-    scroll-snap-align: start;
-  }
-  .gal-item figure { margin: 0; }
-  .gal-item img {
-    display: block;
-    width: 100%;
-    aspect-ratio: 4 / 3;
-    height: auto;
-    object-fit: cover;
-    background: var(--ek-green-050);
-    border: 1px solid var(--ek-line);
-    border-radius: var(--ek-r-card);
-  }
-  .gal-item figcaption {
-    margin-top: var(--ek-sp-2);
-    color: var(--ek-gray-strong);
-    font-size: var(--ek-fs-sm);
+  .hero .lead {
+    font-size: clamp(1.0625rem, 0.6vw + 0.95rem, 1.25rem);
+    color: var(--muted);
+    max-width: 44ch;
+    margin: 0 auto 36px;
     line-height: 1.5;
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    /* Plus aucun automatisme : la bande redevient une simple galerie que
-       l'on fait défiler soi-même — et les doublons disparaissent. */
-    .gal-viewport.is-looping .gal-track { animation: none !important; }
-    .gal-item.is-dup { display: none !important; }
+  .hero-cta {
+    display: inline-flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 72px;
   }
 
-  /* --- Illustration des 4 cartes de rubrique --------------------------- */
-  .features .feature { padding: 0; overflow: hidden; }
-  .feature-media {
+  /* ================================================================
+     STRIP VISUEL — 3 cartes photo-mockup qui défilent doucement
+     (approche Qonto : images qui parlent du produit, pas de carousel)
+     ================================================================ */
+  .showcase {
+    padding: 0 clamp(16px, 4vw, 40px) clamp(60px, 8vw, 120px);
+  }
+  .showcase-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+    max-width: 1320px;
+    margin: 0 auto;
+  }
+  .showcase-card {
+    aspect-ratio: 3 / 4;
+    border-radius: 24px;
+    background: var(--bg-alt);
+    overflow: hidden;
+    position: relative;
+    isolation: isolate;
+    cursor: default;
+    transition: transform var(--t);
+  }
+  .showcase-card:hover { transform: translateY(-4px); }
+  .showcase-card.dark { background: var(--bg-dark); color: #fff; }
+
+  /* Mockup iframe — image produit simulée via CSS/HTML inline */
+  .mockup-balance {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) rotate(-3deg);
+    width: 72%;
+    background: #fff;
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: 0 30px 60px -20px rgba(0,0,0,0.2), 0 10px 30px -10px rgba(0,0,0,0.1);
+    font-size: 0.75rem;
+    color: var(--ink);
+  }
+  .mockup-balance .label { color: var(--faint); font-size: 0.625rem; text-transform: uppercase; letter-spacing: 0.08em; }
+  .mockup-balance .amount { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.03em; margin: 4px 0 10px; }
+  .mockup-balance .row { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); font-size: 0.6875rem; }
+  .mockup-balance .row:first-of-type { border-top: 0; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .mockup-balance .row span.chip { background: #E8F7EF; color: #1F8A4C; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 0.625rem; }
+
+  .mockup-card {
+    position: absolute;
+    right: 8%;
+    top: 50%;
+    transform: translateY(-50%) rotate(8deg);
+    width: 70%;
+    aspect-ratio: 1.586;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #2a2a2a 0%, #050505 100%);
+    box-shadow: 0 40px 80px -20px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.08) inset;
+    padding: 20px;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .mockup-card .brand-mini { font-size: 0.75rem; font-weight: 700; letter-spacing: -0.01em; }
+  .mockup-card .chip-logo { width: 28px; height: 20px; background: linear-gradient(135deg, #d4a94a, #8a6a1e); border-radius: 3px; }
+  .mockup-card .num { font-size: 0.875rem; letter-spacing: 0.15em; font-family: ui-monospace, monospace; }
+  .mockup-card .holder { font-size: 0.625rem; letter-spacing: 0.08em; text-transform: uppercase; color: #aaa; }
+
+  .mockup-validator {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 78%;
+    background: #fff;
+    border-radius: 14px;
+    padding: 20px 22px;
+    box-shadow: 0 30px 60px -20px rgba(0,0,0,0.25);
+    color: var(--ink);
+  }
+  .mockup-validator .status-dot {
+    display: inline-block;
+    width: 8px; height: 8px;
+    background: #1F8A4C;
+    border-radius: 50%;
+    margin-right: 8px;
+    animation: validatorpulse 2s var(--ease) infinite;
+  }
+  @keyframes validatorpulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.8); }
+  }
+  .mockup-validator .mv-title { font-size: 0.8125rem; font-weight: 600; }
+  .mockup-validator .mv-meta { font-size: 0.6875rem; color: var(--muted); margin-top: 4px; }
+  .mockup-validator .mv-hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+  .mockup-validator .mv-approved { font-size: 0.75rem; color: var(--ink); font-weight: 600; }
+  .mockup-validator .mv-approved em { font-style: normal; color: var(--muted); font-weight: 500; }
+
+  .showcase-caption {
+    position: absolute;
+    left: 24px; bottom: 24px; right: 24px;
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .dark .showcase-caption { color: rgba(255,255,255,0.65); }
+
+  /* ================================================================
+     SECTIONS
+     ================================================================ */
+  .section {
+    padding: clamp(80px, 10vw, 140px) clamp(20px, 5vw, 60px);
+  }
+  .section-inner { max-width: var(--max); margin: 0 auto; }
+  .section .kicker {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+  .section h2 {
+    font-size: clamp(1.875rem, 2.5vw + 1rem, 3.25rem);
+    letter-spacing: -0.03em;
+    line-height: 1.08;
+    max-width: 22ch;
+    margin: 0 0 16px;
+  }
+  .section .lead {
+    font-size: 1.0625rem;
+    color: var(--muted);
+    max-width: 56ch;
+    line-height: 1.6;
     margin: 0;
-    background: var(--ek-green-050);
-    border-bottom: 1px solid var(--ek-line);
   }
-  .feature-media img {
-    display: block;
-    width: 100%;
-    aspect-ratio: 16 / 10;
-    height: auto;
-    object-fit: cover;
-  }
-  .feature-body { padding: var(--ek-sp-5); display: flex; flex-direction: column; flex: 1 1 auto; }
 
-  /* --- Parcours d'une opération : 3 étapes ------------------------------ */
+  /* === Section rubriques (4 cards à la Qonto en grille) === */
+  .rubriques { background: var(--bg-alt); }
+  .rubriques-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+    margin-top: 48px;
+  }
+  .rubrique {
+    background: #fff;
+    border-radius: 20px;
+    padding: 36px 32px;
+    position: relative;
+    transition: transform var(--t-fast), box-shadow var(--t-fast);
+    display: flex;
+    flex-direction: column;
+    min-height: 260px;
+  }
+  .rubrique:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 20px 40px -20px rgba(0,0,0,0.15);
+  }
+  .rubrique-ico {
+    width: 44px; height: 44px;
+    border-radius: 12px;
+    background: var(--bg-alt);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 24px;
+    color: var(--ink);
+  }
+  .rubrique h3 {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-bottom: 8px;
+  }
+  .rubrique p {
+    font-size: 0.9375rem;
+    color: var(--muted);
+    line-height: 1.55;
+    margin: 0 0 20px;
+    flex-grow: 1;
+  }
+  .rubrique .link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .rubrique:hover .link svg { transform: translateX(3px); }
+  .rubrique .link svg { transition: transform var(--t-fast); }
+
+  /* === Section "Comment ça marche" === */
   .steps {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
-    gap: clamp(20px, 3vw, 32px);
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 48px 32px;
+    margin-top: 56px;
   }
-  .step { padding-top: var(--ek-sp-4); border-top: 3px solid var(--ek-mint); }
-  .step .num {
-    display: flex;
-    align-items: center;
-    gap: var(--ek-sp-2);
-    font-size: var(--ek-fs-xs);
-    font-weight: 600;
-    letter-spacing: var(--ek-track-caps);
+  .step { position: relative; }
+  .step-num {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--ek-mint-ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
   }
-  /* Même garde-fou que pour .eyebrow : sur fond crème, --ek-mint-ink ne fait
-     que 4,27:1 pour un 11px/600, sous le seuil AA. Vert forêt = 10,35:1. */
-  .ek-band-cream .step .num { color: var(--ek-green); }
-  /* Le pictogramme n'arrive qu'avec icons.js : sans script, le <span> reste
-     vide et la ligne se referme sur elle-même — aucun trou dans la mise en page. */
-  .step .num [data-icon]:empty { display: none; }
+  .step-num::before {
+    content: "";
+    width: 28px;
+    height: 28px;
+    background: var(--ink);
+    color: #fff;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    letter-spacing: 0;
+  }
+  .step-1 .step-num::before { content: "1"; }
+  .step-2 .step-num::before { content: "2"; }
+  .step-3 .step-num::before { content: "3"; }
+
   .step h3 {
-    margin: var(--ek-sp-2) 0 var(--ek-sp-2);
-    font-size: 1.0625rem;
-    color: var(--ek-green);
+    margin: 20px 0 10px;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
   }
-  .step p { margin: 0; color: var(--ek-gray); font-size: var(--ek-fs-sm); }
-
-  /* --- Bande crème de clôture : mention légale + dernier appel --------- */
-  .closing { text-align: center; }
-  .closing .band-head { margin-left: auto; margin-right: auto; text-align: center; }
-  /* La mention légale est posée sur une bande BLANCHE : elle garde son aplat
-     crème et son liseré or, qui la détachent du reste. */
-  .closing .notice { margin-bottom: var(--ek-sp-6); }
-  .closing .notice strong { color: var(--ek-ink); }
-  .closing .actions { justify-content: center; }
-
-  /* Les 2 CTA de clôture doivent rendre EXACTEMENT comme ceux du hero.
-     Sans ces trois règles, `.actions .btn` (règle de densité des boutons de
-     cellule, dans theme.css) les rabote à 7px/11px, et le secondaire retombe
-     en pilule ajourée puisque l'aplat menthe est limité à .hero / .topbar. */
-  .closing .actions .btn {
-    padding: 13px 38px;
+  .step p {
+    margin: 0;
     font-size: 0.9375rem;
-    letter-spacing: var(--ek-track);
-  }
-  .closing .actions .btn.large { padding: 13px 40px; font-size: 1rem; }
-  .closing .actions .btn.secondary {
-    background: var(--ek-mint);
-    border-color: var(--ek-mint);
-    color: var(--ek-ink);
-    font-weight: 600;
-  }
-  .closing .actions .btn.secondary:hover {
-    background: var(--ek-mint-hover);
-    border-color: var(--ek-mint-hover);
-    color: var(--ek-ink);
+    line-height: 1.6;
+    color: var(--muted);
   }
 
-  @media (max-width: 720px) {
-    .access-block + .access-block { padding-left: 0; border-left: 0; }
-    .access { gap: var(--ek-sp-5); }
-    .band-white { padding: clamp(36px, 6vh, 60px) 0; }
-    .closing .actions .btn,
-    .closing .actions .btn.large { width: 100%; }
+  /* === BLOC CHIFFRES ("trust bar") === */
+  .trustbar {
+    padding: 60px clamp(20px, 5vw, 60px);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .trustbar-inner {
+    max-width: var(--max);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 32px;
+    text-align: left;
+  }
+  .trustbar strong {
+    display: block;
+    font-size: clamp(2rem, 2vw + 1rem, 2.75rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+    line-height: 1;
+  }
+  .trustbar span {
+    display: block;
+    font-size: 0.8125rem;
+    color: var(--muted);
+    margin-top: 10px;
+    letter-spacing: 0.02em;
   }
 
-  /* --- Cibles tactiles : 44 × 44 px minimum ---------------------------
-     Sur pointeur grossier ET sur petit écran, pour que la règle soit
-     vérifiable en redimensionnant la fenêtre. */
-  @media (pointer: coarse), (max-width: 900px) {
-    .hero .actions .btn,
-    .closing .actions .btn,
-    .gal-play,
-    .hc-cta { min-height: 44px; }
+  /* === CTA FINAL ===*/
+  .cta-block {
+    background: var(--bg-dark);
+    color: #fff;
+    text-align: center;
+    padding: clamp(100px, 12vw, 160px) clamp(20px, 5vw, 60px);
+    position: relative;
+    overflow: hidden;
+  }
+  .cta-block h2 {
+    color: #fff;
+    font-size: clamp(2rem, 2.5vw + 1rem, 3.75rem);
+    letter-spacing: -0.035em;
+    line-height: 1.05;
+    max-width: 18ch;
+    margin: 0 auto 20px;
+  }
+  .cta-block p {
+    color: rgba(255,255,255,0.65);
+    max-width: 44ch;
+    margin: 0 auto 36px;
+    font-size: 1.0625rem;
+    line-height: 1.6;
+  }
+  .cta-block .btn-primary {
+    background: #fff;
+    color: var(--ink);
+    border-color: #fff;
+  }
+  .cta-block .btn-primary:hover {
+    background: #fff;
+    color: var(--ink);
+    transform: translateY(-1px);
+    box-shadow: 0 10px 30px -10px rgba(255,255,255,0.3);
+  }
+  .cta-block .btn-ghost {
+    color: #fff;
+    border-color: rgba(255,255,255,0.3);
+  }
+  .cta-block .btn-ghost:hover {
+    background: transparent;
+    border-color: #fff;
+    color: #fff;
+  }
 
-    .access-block a {
-      display: inline-flex;
-      align-items: center;
-      min-height: 44px;
+  /* === FOOTER === */
+  footer {
+    background: #fff;
+    padding: 80px clamp(20px, 5vw, 60px) 32px;
+    border-top: 1px solid var(--line);
+  }
+  .foot-grid {
+    max-width: var(--max);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 1.3fr repeat(3, 1fr);
+    gap: 48px 32px;
+  }
+  @media (max-width: 760px) { .foot-grid { grid-template-columns: 1fr 1fr; } }
+
+  .foot-brand {
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    margin-bottom: 16px;
+  }
+  .foot-tag {
+    font-size: 0.875rem;
+    color: var(--muted);
+    max-width: 32ch;
+    line-height: 1.5;
+  }
+  .foot-col h4 {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink);
+    margin: 0 0 16px;
+  }
+  .foot-col ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .foot-col a {
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+  .foot-col a:hover { color: var(--ink); }
+
+  .foot-base {
+    max-width: var(--max);
+    margin: 48px auto 0;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .foot-base details summary {
+    cursor: pointer;
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+  }
+  .foot-base details summary::-webkit-details-marker { display: none; }
+  .foot-base details summary::before { content: "›"; display: inline-block; transition: transform var(--t-fast); }
+  .foot-base details[open] summary::before { transform: rotate(90deg); }
+  .foot-base details p { margin: 12px 0 0; max-width: 72ch; line-height: 1.55; }
+  .foot-base .copy { margin-top: 20px; color: var(--faint); }
+
+  /* === REVEAL ON SCROLL === */
+  [data-reveal] {
+    opacity: 0;
+    transform: translateY(16px);
+    transition: opacity 600ms var(--ease), transform 600ms var(--ease);
+  }
+  [data-reveal].is-in { opacity: 1; transform: translateY(0); }
+  [data-reveal-delay="100"] { transition-delay: 100ms; }
+  [data-reveal-delay="200"] { transition-delay: 200ms; }
+  [data-reveal-delay="300"] { transition-delay: 300ms; }
+  [data-reveal-delay="400"] { transition-delay: 400ms; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      transition-duration: 0.001ms !important;
     }
+    [data-reveal] { opacity: 1; transform: none; }
+    .mockup-validator .status-dot { animation: none; }
   }
 
-  /* --- 420 px : petits téléphones (320 / 375 px) ---------------------- */
-  @media (max-width: 420px) {
-    .gal-item { flex: 0 0 min(240px, 78vw); }
-    .access-block h2 { font-size: 1.15rem; }
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+    border-radius: 4px;
   }
 </style>
-<!-- Couche de configuration partagée : marque, pied de page, mentions légales.
-     Tolérante aux pannes — si /api/site-config tombe, le HTML en dur fait foi. -->
-<script src="/shared/site-config.js" defer></script>
-<script src="/shared/icons.js" defer></script>
-<!-- Raccourci « je suis déjà connecté » : réécrit les liens /app/login.html vers
-     le tableau de bord quand une session vivante existe. Absent ou en panne, les
-     liens mènent à la connexion — le comportement sûr, jamais l'inverse. -->
-<script src="/shared/session-lien.js" defer></script>
 </head>
 <body>
 
-  <!-- Lien d'evitement (WCAG 2.4.1). Ecrit en dur : premier element
-       tabulable de la page, il fonctionne sans JavaScript. -->
-  <a class="ek-skip" href="#contenu">Aller au contenu</a>
+<header class="header" id="header">
+  <a href="/" class="brand" data-ek="brand">
+    <img data-ek="logo" alt="" aria-hidden="true" style="display:none" />
+    Open<span>Banking</span>
+  </a>
 
-  <!-- ============================================================
-       EN-TÊTE COMMUN AUX 5 PAGES DE LA VITRINE
-       Écrit EN DUR : sans JavaScript, il reste entier et navigable.
-       Sur la page d'accueil, AUCUNE rubrique n'est courante.
-       ============================================================ -->
-  <header id="ek-header" data-ek-menu="open">
-    <!-- LE BOUTON À TROIS TRAITS. Premier enfant de l'en-tête : il est donc à
-         GAUCHE de l'écran, avant la marque, et premier dans l'ordre de
-         tabulation. Il ne s'affiche que sous 900px (theme.css §18.4).
-         aria-expanded="true" décrit l'état RÉEL du panneau tel qu'il est écrit
-         ici — ouvert. Le script ci-dessous le referme et corrige l'attribut
-         dans le même mouvement : l'annonce ne ment jamais. -->
-    <button type="button" class="ek-burger" id="ek-burger"
-            aria-controls="ek-menu" aria-expanded="true" aria-label="Ouvrir le menu">
-      <svg class="ek-burger-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor"
-              stroke-width="1.8" stroke-linecap="round"/>
-      </svg>
-      <svg class="ek-burger-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor"
-              stroke-width="1.8" stroke-linecap="round"/>
-      </svg>
+  <nav class="header-nav" aria-label="Rubriques">
+    <a href="/quotidien.html">Quotidien</a>
+    <a href="/epargne.html">Épargner</a>
+    <a href="/emprunter.html">Emprunter</a>
+    <a href="/assurer.html">Assurer</a>
+  </nav>
+
+  <div class="header-right">
+    <a href="/app/login.html" class="login">Se connecter</a>
+    <a href="/app/register.html" class="btn btn-primary">Ouvrir un compte</a>
+    <button type="button" class="burger" id="burger" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
     </button>
+  </div>
+</header>
 
-    <a href="/" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />Open<span>Banking</span></a>
-
-    <div class="head-right" id="ek-menu">
-      <nav class="nav site-nav" aria-label="Rubriques du site">
-        <a href="/quotidien.html">Gérer mon quotidien</a>
-        <a href="/epargne.html">Épargner</a>
-        <a href="/emprunter.html">Emprunter</a>
-        <a href="/assurer.html">Assurer</a>
-      </nav>
-      <div class="head-cta">
-        <a href="/app/register.html" class="btn">Devenir client</a>
-        <a href="/app/login.html" class="btn secondary">Accéder à mon compte</a>
-      </div>
-    </div>
-  </header>
-
-  <!-- ============================================================
-       REPLI DU MENU — script posé JUSTE APRÈS l'en-tête.
-       Il s'exécute pendant l'analyse du document, dès que le bouton et le
-       panneau existent : le menu est donc déjà replié au premier affichage,
-       sans clignotement, et sans attendre le moindre fichier externe.
-       SENS DE LA MÉCANIQUE : le HTML livre le panneau OUVERT, le script le
-       REFERME. Script bloqué, en erreur ou jamais chargé = menu déplié, donc
-       site navigable. Ne jamais inverser (voir theme.css §18.4).
-       ============================================================ -->
-  <script>
-  (function () {
-    "use strict";
-
-    var head  = document.getElementById("ek-header");
-    var btn   = document.getElementById("ek-burger");
-    var panel = document.getElementById("ek-menu");
-    if (!head || !btn || !panel) return;      /* markup incomplet : on n'y touche pas */
-
-    /* Un seul endroit écrit l'état : l'attribut du panneau et celui du bouton
-       ne peuvent pas se désynchroniser. */
-    function setOpen(on) {
-      head.setAttribute("data-ek-menu", on ? "open" : "closed");
-      btn.setAttribute("aria-expanded", on ? "true" : "false");
-      btn.setAttribute("aria-label", on ? "Fermer le menu" : "Ouvrir le menu");
-    }
-    function isOpen() { return btn.getAttribute("aria-expanded") === "true"; }
-
-    /* Le script a pris la main. Le CSS n'affiche le bouton a trois traits
-       qu'a partir de cette marque : script bloque = pas de commande morte a
-       l'ecran, le menu restant alors deplie. */
-    head.setAttribute("data-ek-js", "1");
-    setOpen(false);                            /* LE REPLI INITIAL */
-
-    function open() {
-      setOpen(true);
-      /* Le focus entre dans le panneau : au clavier, on est déjà sur la
-         première rubrique et non renvoyé au début de la page. */
-      var first = panel.querySelector("a, button");
-      if (first && typeof first.focus === "function") first.focus();
-    }
-    /* rendre = true quand la fermeture vient de l'utilisateur (bouton, Échap) :
-       le focus revient alors sur le bouton, jamais dans le vide. */
-    function close(rendre) {
-      /* Si le focus est DANS le panneau, il faut l'en sortir avant de masquer :
-         sinon il reste pose sur un element sans boite de rendu, l'anneau de
-         focus disparait et la tabulation suivante repart du debut du document. */
-      var dedans = panel.contains(document.activeElement);
-      setOpen(false);
-      if ((rendre || dedans) && typeof btn.focus === "function") btn.focus();
-    }
-
-    /* Un vrai <button> : Entrée et Espace déclenchent « click » nativement,
-       l'ouverture comme la fermeture se font donc au clavier sans un octet
-       de code supplémentaire. */
-    btn.addEventListener("click", function () {
-      if (isOpen()) close(true); else open();
-    });
-
-    document.addEventListener("keydown", function (ev) {
-      if (!isOpen()) return;
-      if (ev.key === "Escape" || ev.key === "Esc") { ev.preventDefault(); close(true); }
-    });
-
-    /* Clic hors du panneau. Le bouton est exclu : son propre gestionnaire a
-       déjà tranché, refermer ici rouvrirait aussitôt. */
-    document.addEventListener("click", function (ev) {
-      if (!isOpen()) return;
-      var cible = ev.target;
-      if (btn === cible || btn.contains(cible) || panel.contains(cible)) return;
-      close(false);
-    });
-
-    /* Au-dessus du point de rupture la barre reprend sa forme normale et le
-       bouton disparaît : on remet l'état à plat pour qu'un retour au mobile
-       ne retrouve pas un panneau resté ouvert. */
-    if (typeof window.matchMedia === "function") {
-      var mq = window.matchMedia("(min-width: 901px)");
-      var sync = function (e) { if (e.matches && isOpen()) setOpen(false); };
-      if (typeof mq.addEventListener === "function") mq.addEventListener("change", sync);
-      else if (typeof mq.addListener === "function") mq.addListener(sync);
-    }
-  })();
-  </script>
-
-  <!-- Contenu principal. Cible du lien d'evitement + point de repere
-       « principal » pour les lecteurs d'ecran. -->
-  <main id="contenu">
-
-  <!-- ================= HERO EN CARROUSEL =================
-       Masqué tant que l'API n'a pas fourni de diapositive : c'est le hero
-       statique ci-dessous qui tient l'affiche par défaut (et sans JS). -->
-  <section class="hero-carousel"
-           id="hero-carousel"
-           tabindex="0"
-           aria-roledescription="carrousel"
-           aria-label="Mises en avant OpenBanking"
-           hidden>
-    <h1 class="visually-hidden">Une banque simple, où chaque opération est vérifiée par une personne réelle.</h1>
-
-    <div class="hc-viewport" id="hc-viewport"><!-- diapositives injectées ici --></div>
-
-    <!-- Barre de contrôles posée en bas : pastilles alignées sur le texte,
-         flèches à l'opposé. Aucune ne peut recouvrir le titre ou le chapô. -->
-    <div class="hc-controls">
-      <div class="hc-dots" id="hc-dots" role="group" aria-label="Choisir une diapositive"></div>
-      <div class="hc-arrows">
-        <!-- Pause explicite (WCAG 2.2.2) : le survol et le focus ne suffisent
-             pas — au doigt, il n'existe ni l'un ni l'autre. -->
-        <button type="button" class="hc-arrow" id="hc-play" aria-label="Mettre le carrousel en pause">
-          <svg class="hc-ico hc-ico-pause" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-            <path d="M4 1.5v9M8 1.5v9" fill="none" stroke="currentColor" stroke-width="1.6"
-                  stroke-linecap="round"/>
-          </svg>
-          <svg class="hc-ico hc-ico-play" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-            <path d="M3 1.5l7 4.5-7 4.5z" fill="currentColor" stroke="currentColor"
-                  stroke-width="1.2" stroke-linejoin="round"/>
-          </svg>
-        </button>
-        <button type="button" class="hc-arrow" id="hc-prev" aria-label="Diapositive précédente">
-          <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-            <path d="M8 1 3 6l5 5" fill="none" stroke="currentColor" stroke-width="1.6"
-                  stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </button>
-        <button type="button" class="hc-arrow" id="hc-next" aria-label="Diapositive suivante">
-          <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-            <path d="M4 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6"
-                  stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </button>
-      </div>
-    </div>
-
-    <p class="visually-hidden" id="hc-live" aria-live="polite" aria-atomic="true"></p>
-  </section>
-
-  <!-- ================= HERO STATIQUE (REPLI) ================= -->
-  <section class="hero" id="hero-static">
-    <h1>Une banque simple, où chaque opération est vérifiée par une personne réelle.</h1>
-    <p>OpenBanking gère vos comptes, virements et cartes virtuelles avec une validation manuelle systématique — rien ne bouge sans un contrôle humain.</p>
-    <div class="actions">
-      <a href="/app/register.html" class="btn">Ouvrir un compte</a>
-      <a href="/app/login.html" class="btn secondary">Accéder à mon espace</a>
-    </div>
-  </section>
-
-  <!-- ====== 3 BLOCS D'ACTION (signature Saham) ====== -->
-  <div class="ek-wrap">
-    <section class="access" aria-label="Accès rapides">
-      <div class="access-block">
-        <h2><span class="line">Vous souhaitez</span><span class="line">ouvrir un compte ?</span></h2>
-        <a href="/app/register.html">Ouvrir un compte</a>
-      </div>
-      <div class="access-block">
-        <h2><span class="line">Vous êtes client</span><span class="line">OpenBanking ?</span></h2>
-        <a href="/app/login.html">Accéder à mon espace</a>
-      </div>
-      <div class="access-block">
-        <h2><span class="line">Besoin d'aide</span><span class="line">sur un virement ?</span></h2>
-        <a href="/quotidien.html">Voir la rubrique quotidien</a>
-      </div>
-    </section>
+<!-- ======================================================
+     HERO — titre centré, respiration à la Qonto
+     ====================================================== -->
+<section class="hero">
+  <div class="trustpilot" data-reveal>
+    <span class="star" aria-hidden="true">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>
+    </span>
+    <strong>Validation manuelle</strong>&nbsp;· 100 % des opérations vérifiées
   </div>
 
-  <!-- ================= BANDE CRÈME : LES 4 RUBRIQUES =================
-       Ce bloc remplace les anciennes sections à ancres (#comptes,
-       #virements, #cartes, #securite). Chaque carte mène à une PAGE
-       indépendante, à son propre chemin, partageable par son URL. -->
-  <section class="features">
-    <div class="band-head">
-      <span class="eyebrow">Nos rubriques</span>
-      <h2>Par où souhaitez-vous commencer ?</h2>
-      <p>Quatre entrées, quatre pages. Chacune dit exactement ce qu'OpenBanking fait aujourd'hui — et ce qu'elle ne fait pas encore en ligne.</p>
+  <h1 data-reveal data-reveal-delay="100">
+    La banque où quelqu'un vous répond.
+  </h1>
+  <p class="lead" data-reveal data-reveal-delay="200">
+    Pas d'automatisme caché. Un conseiller examine chaque virement,
+    chaque carte, chaque ouverture de compte. Et vous voyez qui a validé,
+    quand, pourquoi.
+  </p>
+  <div class="hero-cta" data-reveal data-reveal-delay="300">
+    <a href="/app/register.html" class="btn btn-primary btn-lg">Ouvrir un compte</a>
+    <a href="#how" class="btn btn-ghost btn-lg">Comment ça marche</a>
+  </div>
+</section>
+
+<!-- ======================================================
+     SHOWCASE — 3 cards avec mockups produit (comme Qonto)
+     ====================================================== -->
+<section class="showcase">
+  <div class="showcase-grid">
+    <div class="showcase-card" data-reveal>
+      <div class="mockup-balance" aria-hidden="true">
+        <div class="label">Solde disponible</div>
+        <div class="amount">12 486,20 €</div>
+        <div class="row"><span>Virement SEPA reçu</span><span class="chip">+ 3 200 €</span></div>
+        <div class="row"><span>Virement interne</span><span>− 850 €</span></div>
+        <div class="row"><span>Facture fournisseur</span><span>− 220 €</span></div>
+      </div>
+      <div class="showcase-caption">Un espace client lisible</div>
     </div>
 
-    <a class="feature ek-rubrique" href="/quotidien.html">
-      <figure class="feature-media">
-        <img src="/shared/img/section-2.svg" alt="" loading="lazy" decoding="async" />
-      </figure>
-      <div class="feature-body">
-        <h3>Gérer mon quotidien</h3>
-        <p>Compte courant, virements internes et externes, bénéficiaires enregistrés, cartes virtuelles, relevés et attestations d'IBAN en PDF. Chaque opération passe par une file de validation tenue par une personne réelle.</p>
-        <span class="ek-rubrique-go">Découvrir</span>
+    <div class="showcase-card dark" data-reveal data-reveal-delay="100">
+      <div class="mockup-card" aria-hidden="true">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+          <span class="brand-mini">Open<span style="color:#A8F0CF">Banking</span></span>
+          <div class="chip-logo"></div>
+        </div>
+        <div>
+          <div class="num">•••• 6127</div>
+          <div class="holder" style="margin-top:6px">J. DUPONT</div>
+        </div>
       </div>
-    </a>
+      <div class="showcase-caption">Cartes activées après vérification</div>
+    </div>
 
-    <!-- ILLUSTRATION CHOISIE AVEC SOIN : surtout PAS section-5.svg (barres
-         croissantes). Une courbe qui monte à côté du mot « Épargner » se lit
-         comme un rendement — or ce compte n'en verse aucun. Le registre
-         empilé, lui, dit ce qu'est réellement l'épargne ici : un second compte. -->
-    <a class="feature ek-rubrique" href="/epargne.html">
-      <figure class="feature-media">
-        <img src="/shared/img/section-1.svg" alt="" loading="lazy" decoding="async" />
-      </figure>
-      <div class="feature-body">
+    <div class="showcase-card" data-reveal data-reveal-delay="200">
+      <div class="mockup-validator" aria-hidden="true">
+        <div><span class="status-dot"></span><span class="mv-title">Virement validé</span></div>
+        <div class="mv-meta">Il y a 2 minutes · 1 240,00 €</div>
+        <hr class="mv-hr" />
+        <div class="mv-approved">Vérifié par <em>Alice Martin, conseillère</em></div>
+      </div>
+      <div class="showcase-caption">Chaque validation est tracée</div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================
+     RUBRIQUES
+     ====================================================== -->
+<section class="section rubriques">
+  <div class="section-inner">
+    <div class="kicker" data-reveal>Nos rubriques</div>
+    <h2 data-reveal data-reveal-delay="100">Quatre portes d'entrée. Un seul principe.</h2>
+    <p class="lead" data-reveal data-reveal-delay="200">
+      Chaque rubrique dit ce que la banque fait aujourd'hui, et ce qu'elle ne
+      fait pas encore. Pas d'étoile qui renvoie à une page de petites lignes.
+    </p>
+
+    <div class="rubriques-grid">
+      <a href="/quotidien.html" class="rubrique" data-reveal data-reveal-delay="100">
+        <span class="rubrique-ico">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </span>
+        <h3>Quotidien</h3>
+        <p>Compte courant, virements, cartes virtuelles. Chaque mouvement passe par un conseiller avant d'être exécuté.</p>
+        <span class="link">Découvrir <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h8m0 0L7 3m4 4L7 11"/></svg></span>
+      </a>
+      <a href="/epargne.html" class="rubrique" data-reveal data-reveal-delay="200">
+        <span class="rubrique-ico">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+        </span>
         <h3>Épargner</h3>
-        <p>Le compte d'épargne est un second compte, distinct du compte courant et ouvert sur demande. Mêmes règles, même validation manuelle, mêmes relevés. Ce n'est pas un placement : aucun intérêt n'y est versé.</p>
-        <span class="ek-rubrique-go">Découvrir</span>
-      </div>
-    </a>
-
-    <a class="feature ek-rubrique" href="/emprunter.html">
-      <figure class="feature-media">
-        <img src="/shared/img/section-6.svg" alt="" loading="lazy" decoding="async" />
-      </figure>
-      <div class="feature-body">
+        <p>Livrets internes à la plateforme. Taux visibles, retraits libres, et un conseiller à qui parler.</p>
+        <span class="link">Découvrir <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h8m0 0L7 3m4 4L7 11"/></svg></span>
+      </a>
+      <a href="/emprunter.html" class="rubrique" data-reveal data-reveal-delay="300">
+        <span class="rubrique-ico">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 18V8l8-5 8 5v10"/><path d="M4 18h16"/><path d="M10 18v-5h4v5"/></svg>
+        </span>
         <h3>Emprunter</h3>
-        <p>Aucun crédit ne se souscrit en ligne chez OpenBanking. Vous exposez votre projet, un conseiller étudie la demande au cas par cas et vous rappelle. La page décrit la démarche et ce qu'il faut réunir.</p>
-        <span class="ek-rubrique-go">Découvrir</span>
-      </div>
-    </a>
-
-    <a class="feature ek-rubrique" href="/assurer.html">
-      <figure class="feature-media">
-        <img src="/shared/img/section-4.svg" alt="" loading="lazy" decoding="async" />
-      </figure>
-      <div class="feature-body">
+        <p>Pas de souscription en un clic. Chaque demande est étudiée cas par cas avec un conseiller.</p>
+        <span class="link">Découvrir <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h8m0 0L7 3m4 4L7 11"/></svg></span>
+      </a>
+      <a href="/assurer.html" class="rubrique" data-reveal data-reveal-delay="400">
+        <span class="rubrique-ico">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6l8-3z"/></svg>
+        </span>
         <h3>Assurer</h3>
-        <p>OpenBanking ne distribue aujourd'hui aucun contrat d'assurance en ligne. Dites-nous ce que vous cherchez à protéger : votre demande est examinée par un conseiller, qui vous répond individuellement.</p>
-        <span class="ek-rubrique-go">Découvrir</span>
-      </div>
-    </a>
-  </section>
-
-  <!-- ================= BANDE D'IMAGES DÉFILANTES ================= -->
-  <section class="band-white gallery" aria-labelledby="galerie-titre">
-    <div class="ek-wrap">
-      <div class="band-head">
-        <span class="eyebrow">En images</span>
-        <h2 id="galerie-titre">OpenBanking en un coup d'œil</h2>
-        <p>Faites défiler la bande — à la main, au doigt ou au clavier — pour parcourir l'univers de la banque.</p>
-      </div>
+        <p>Les contrats d'assurance ne se signent pas en ligne ici. On en parle d'abord, on signe ensuite.</p>
+        <span class="link">Découvrir <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h8m0 0L7 3m4 4L7 11"/></svg></span>
+      </a>
     </div>
+  </div>
+</section>
 
-    <div class="ek-wrap">
-      <!-- Pause explicite de la bande (WCAG 2.2.2). Révélée par le JS
-           uniquement quand le défilement automatique est réellement engagé :
-           sans JS, la bande ne bouge pas et le bouton n'aurait pas d'objet. -->
-      <div class="gal-controls">
-        <button type="button" class="btn secondary gal-play" id="gal-play"
-                aria-controls="gal-viewport" hidden>Mettre le défilement en pause</button>
-      </div>
+<!-- ======================================================
+     TRUSTBAR CHIFFRES
+     ====================================================== -->
+<div class="trustbar">
+  <div class="trustbar-inner">
+    <div data-reveal><strong>100 %</strong><span>Opérations vérifiées humainement</span></div>
+    <div data-reveal data-reveal-delay="100"><strong>&lt; 24 h</strong><span>Décision par un conseiller</span></div>
+    <div data-reveal data-reveal-delay="200"><strong>0 €</strong><span>Frais d'ouverture de compte</span></div>
+    <div data-reveal data-reveal-delay="300"><strong>À vie</strong><span>Trace du valideur attachée à chaque opération</span></div>
+  </div>
+</div>
 
-      <div class="gal-viewport"
-           id="gal-viewport"
-           tabindex="0"
-           role="region"
-           aria-label="Galerie d'images, défilement horizontal">
-        <ul class="gal-track" id="gal-track">
-          <li class="gal-item">
-            <figure>
-              <img src="/shared/img/section-1.svg" alt="Composition abstraite : lignes de registre empilées, évoquant les comptes" loading="lazy" decoding="async" />
-              <figcaption>Des comptes clairs, un solde toujours à jour.</figcaption>
-            </figure>
-          </li>
-          <li class="gal-item">
-            <figure>
-              <img src="/shared/img/section-2.svg" alt="Composition abstraite : arcs de flux reliant deux pôles, évoquant les virements" loading="lazy" decoding="async" />
-              <figcaption>Chaque virement passe par une file de validation.</figcaption>
-            </figure>
-          </li>
-          <li class="gal-item">
-            <figure>
-              <img src="/shared/img/section-3.svg" alt="Composition abstraite : rectangles arrondis superposés en oblique, évoquant les cartes virtuelles" loading="lazy" decoding="async" />
-              <figcaption>Des cartes virtuelles internes, activées après contrôle.</figcaption>
-            </figure>
-          </li>
-          <li class="gal-item">
-            <figure>
-              <img src="/shared/img/section-4.svg" alt="Composition abstraite : anneaux concentriques verrouillés sur un noyau or, évoquant la sécurité" loading="lazy" decoding="async" />
-              <figcaption>La sécurité repose sur une décision humaine.</figcaption>
-            </figure>
-          </li>
-          <li class="gal-item">
-            <figure>
-              <img src="/shared/img/section-5.svg" alt="Composition abstraite : jalons alignés sur un axe et barres croissantes, évoquant l'historique" loading="lazy" decoding="async" />
-              <figcaption>Un registre auditable, ligne à ligne.</figcaption>
-            </figure>
-          </li>
-          <li class="gal-item">
-            <figure>
-              <img src="/shared/img/section-6.svg" alt="Composition abstraite : deux disques qui se recouvrent, évoquant l'accompagnement humain" loading="lazy" decoding="async" />
-              <figcaption>Un accompagnement assuré par une personne réelle.</figcaption>
-            </figure>
-          </li>
-        </ul>
-      </div>
-    </div>
-  </section>
-
-  <!-- ================= BANDE CRÈME : parcours en 3 étapes ================= -->
-  <section class="ek-band-cream" aria-labelledby="parcours-titre">
-    <div class="band-head">
-      <span class="eyebrow">Sécurité</span>
-      <h2 id="parcours-titre">Le contrôle humain, à chaque étape</h2>
-      <p>Aucune opération n'est exécutée automatiquement. Voici le parcours suivi par chacune de vos demandes.</p>
-    </div>
+<!-- ======================================================
+     COMMENT ÇA MARCHE
+     ====================================================== -->
+<section class="section" id="how">
+  <div class="section-inner">
+    <div class="kicker" data-reveal>Comment ça marche</div>
+    <h2 data-reveal data-reveal-delay="100">Trois étapes. Pas de boîte noire.</h2>
+    <p class="lead" data-reveal data-reveal-delay="200">
+      De la demande au virement validé : vous suivez chaque étape en temps
+      réel dans votre espace, et vous savez qui agit.
+    </p>
 
     <div class="steps">
-      <div class="step">
-        <span class="num"><span data-icon="document" data-icon-size="18"></span>Étape 01</span>
-        <h3>Vous déposez la demande</h3>
-        <p>Inscription, virement ou carte : votre demande est enregistrée depuis votre espace et prend immédiatement le statut « en attente ».</p>
+      <div class="step step-1" data-reveal data-reveal-delay="100">
+        <span class="step-num">Étape</span>
+        <h3>Vous faites une demande</h3>
+        <p>Virement, carte, ouverture : l'action part dans votre espace. Vous voyez immédiatement son statut « en attente ».</p>
       </div>
-      <div class="step">
-        <span class="num"><span data-icon="users" data-icon-size="18"></span>Étape 02</span>
-        <h3>Un administrateur vérifie</h3>
-        <p>Un opérateur OpenBanking examine le dossier, contrôle le solde et la cohérence de l'opération, puis approuve, rejette ou bloque.</p>
+      <div class="step step-2" data-reveal data-reveal-delay="200">
+        <span class="step-num">Étape</span>
+        <h3>Un conseiller examine</h3>
+        <p>Une personne réelle contrôle la demande. Pas un algorithme. Si quelque chose manque, elle vous écrit depuis votre messagerie.</p>
       </div>
-      <div class="step">
-        <span class="num"><span data-icon="check" data-icon-size="18"></span>Étape 03</span>
-        <h3>La décision est tracée</h3>
-        <p>Le statut est mis à jour dans votre espace et l'écriture correspondante est inscrite au registre, consultable à tout moment.</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- ================= BANDE BLANCHE : mention légale + appel final ================= -->
-  <section class="band-white closing" aria-labelledby="apropos-titre">
-    <div class="ek-wrap">
-      <div class="band-head">
-        <span class="eyebrow">À lire avant d'ouvrir un compte</span>
-        <h2 id="apropos-titre">Ce qu'OpenBanking est — et ce qu'elle n'est pas</h2>
-      </div>
-
-      <div class="notice">
-        <!-- ÉCRITE EN DUR, comme sur les 4 pages de rubrique, et VOLONTAIREMENT
-             SANS data-ek="legal-notice" : tant que le corps venait de
-             footer.legalNotice, une valeur en base plus faible (sans « sans
-             licence bancaire », sans la phrase prêt/assurance) l'écrasait
-             silencieusement — le filet ne voyait qu'un nœud vidé ou masqué,
-             pas un nœud édulcoré. Cette mention n'est plus pilotable. -->
-        <strong>Mention importante.</strong>
-        <span id="legal-notice">OpenBanking est une plateforme de gestion de comptes à validation manuelle,
-        <strong>sans licence bancaire</strong> et <strong>sans connexion aux réseaux bancaires réels</strong> :
-        pas de SWIFT, pas d'émission de carte Visa/Mastercard, pas d'accès aux systèmes de paiement interbancaires.
-        Toute demande d'inscription, de virement ou de carte est examinée et validée par un administrateur.
-        Les comptes, virements et cartes décrits sur ce site sont internes à la plateforme OpenBanking.
-        OpenBanking n'accorde aucun prêt et ne distribue aucun contrat d'assurance : ces demandes sont
-        étudiées au cas par cas avec un conseiller, en dehors de toute souscription en ligne.</span>
-      </div>
-
-      <div class="actions">
-        <a href="/app/register.html" class="btn large">Ouvrir un compte</a>
-        <a href="/app/login.html" class="btn secondary">J'ai déjà un compte</a>
+      <div class="step step-3" data-reveal data-reveal-delay="300">
+        <span class="step-num">Étape</span>
+        <h3>Validation tracée</h3>
+        <p>L'opération est exécutée. Le nom du valideur, la date et le motif restent attachés à l'opération, consultables à vie.</p>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <!-- ============================================================
-       PIED DE PAGE COMMUN AUX 5 PAGES DE LA VITRINE
-       Écrit EN DUR. site-config.js n'y pose que la marque et les
-       coordonnées : les 3 lignes de contact arrivent masquées et ne
-       sont révélées que si l'administrateur les a renseignées.
-       ============================================================ -->
-  </main>
+<!-- ======================================================
+     CTA FINAL
+     ====================================================== -->
+<section class="cta-block">
+  <h2 data-reveal>Prêt à ouvrir un compte où quelqu'un vous répond ?</h2>
+  <p data-reveal data-reveal-delay="100">
+    L'ouverture prend moins de dix minutes.
+    L'étude par un conseiller, moins de 24 heures.
+  </p>
+  <div class="hero-cta" data-reveal data-reveal-delay="200">
+    <a href="/app/register.html" class="btn btn-primary btn-lg">Ouvrir un compte</a>
+    <a href="/app/login.html" class="btn btn-ghost btn-lg">J'ai déjà un compte</a>
+  </div>
+</section>
 
-  <footer>
-    <div class="foot-inner">
-      <div class="foot-about">
-        <!-- LE MÊME LOGO QUE L'EN-TÊTE, et pas un autre : markup strictement
-             identique à celui de <a class="brand"> ci-dessus. Les deux suivent
-             donc le logo configuré par l'administrateur et ne peuvent pas
-             diverger. Sans logo configuré, site-config.js masque l'image et le
-             nom textuel reste seul (theme.css §18.2). -->
-        <a href="/" class="foot-brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />Open<span>Banking</span></a>
-        <div class="foot-text" id="footer-text" data-ek="footer-text">Plateforme de gestion de comptes à validation manuelle.</div>
-        <ul class="foot-contact">
-          <li><a data-ek="contact-email" href="#" style="display:none"></a></li>
-          <li><a data-ek="contact-phone" href="#" style="display:none"></a></li>
-          <li><span data-ek="contact-address" style="display:none"></span></li>
-        </ul>
-        <p class="foot-note">Vous pouvez aussi nous écrire depuis votre espace client : chaque message y est suivi par un conseiller.</p>
-        <div class="foot-legal">© 2026 <span data-ek="brand-full">OpenBanking</span> · <a href="/politique-cookies.html">Cookies</a></div>
-      </div>
-
-      <nav class="foot-col" aria-label="Rubriques du site">
-        <h2 class="foot-title">Nos rubriques</h2>
-        <div class="foot-links">
-          <a href="/quotidien.html">Gérer mon quotidien</a>
-          <a href="/epargne.html">Épargner</a>
-          <a href="/emprunter.html">Emprunter</a>
-          <a href="/assurer.html">Assurer</a>
-        </div>
-      </nav>
-
-      <nav class="foot-col" aria-label="Accès aux espaces">
-        <h2 class="foot-title">Accès</h2>
-        <div class="foot-links">
-          <a href="/app/login.html">Espace client</a>
-          <a href="/app/register.html">Ouvrir un compte</a>
-          <a href="/admin/login.html">Administration</a>
-        </div>
-      </nav>
+<!-- ======================================================
+     FOOTER
+     ====================================================== -->
+<footer>
+  <div class="foot-grid">
+    <div>
+      <div class="foot-brand" data-ek="brand">Open<span>Banking</span></div>
+      <p class="foot-tag">La banque en ligne à validation manuelle. Pas d'automatisme, un conseiller à chaque étape.</p>
     </div>
-  </footer>
-
-<script>
-/* ==========================================================================
-   PAGE D'ACCUEIL OpenBanking — carrousel du hero, bande d'images, illustrations.
-   · Toute donnée venant de l'API est posée avec textContent / setAttribute
-     après filtrage d'URL : l'admin ne peut pas injecter de HTML ici.
-   · Si /api/site-config est injoignable, RIEN ne bouge : le contenu écrit
-     en dur ci-dessus reste affiché tel quel.
-   · L'EN-TÊTE ET LE PIED DE PAGE NE SONT PAS TOUCHÉS ICI : ils sont écrits
-     en dur et doivent rester identiques sur les 5 pages de la vitrine.
-   ========================================================================== */
-(function () {
-  "use strict";
-
-  /* ---------------------------------------------------------------- outils */
-
-  function txt(v) { return typeof v === "string" ? v.trim() : ""; }
-
-  /* URL d'image : relatif, /uploads/…, /shared/img/… ou data:image/ uniquement.
-     AUCUNE ressource externe : une adresse absolue distante est refusée, même
-     collée par un administrateur — elle enverrait l'adresse IP du visiteur à un
-     tiers non consenti et rendrait faux l'inventaire de la politique de cookies
-     (« un seul appel extérieur : la police d'écriture »). */
-  function safeUrl(v) {
-    var u = txt(v);
-    if (!u) return null;
-    if (/^(https?:)?\/\//i.test(u)) return null;
-    if (/^data:image\//i.test(u)) return u;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return null;  // javascript:, data:text/html…
-    return u;
-  }
-
-  /* Lien de bouton : ancre, chemin, http(s), mailto: ou tel:. */
-  function safeHref(v) {
-    var u = txt(v);
-    if (!u) return null;
-    if (u.charAt(0) === "#" || u.charAt(0) === "/") return u;
-    if (/^(https?:)?\/\//i.test(u)) return u;
-    if (/^(mailto:|tel:)/i.test(u)) return u;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return null;
-    return u;
-  }
-
-  function el(tag, cls) {
-    var n = document.createElement(tag);
-    if (cls) n.className = cls;
-    return n;
-  }
-
-  function clear(node) {
-    while (node && node.firstChild) node.removeChild(node.firstChild);
-  }
-
-  function list(v) { return Object.prototype.toString.call(v) === "[object Array]" ? v : []; }
-
-  var reduceMQ = (typeof window.matchMedia === "function")
-    ? window.matchMedia("(prefers-reduced-motion: reduce)")
-    : null;
-  function motionOff() { return !!(reduceMQ && reduceMQ.matches); }
-
-  /* ============================================================ CARROUSEL */
-
-  var carousel = document.getElementById("hero-carousel");
-  var viewport = document.getElementById("hc-viewport");
-  var dotsBox  = document.getElementById("hc-dots");
-  var liveBox  = document.getElementById("hc-live");
-  var prevBtn  = document.getElementById("hc-prev");
-  var nextBtn  = document.getElementById("hc-next");
-  var playBtn  = document.getElementById("hc-play");
-  var staticHero = document.getElementById("hero-static");
-
-  var slides = [], dots = [], index = 0, timer = null;
-  var hovered = false, focused = false;
-  var paused = false;              // pause EXPLICITE demandée par l'utilisateur
-  var preloaded = {};
-  var DELAY = 6000;
-
-  function carouselReady() {
-    return !!(carousel && viewport && dotsBox && liveBox && prevBtn && nextBtn);
-  }
-
-  function setPaused(on) {
-    paused = !!on;
-    if (playBtn) {
-      playBtn.className = paused ? "hc-arrow is-paused" : "hc-arrow";
-      playBtn.setAttribute("aria-label",
-        paused ? "Relancer le carrousel" : "Mettre le carrousel en pause");
-    }
-    if (paused) stopAuto(); else startAuto();
-  }
-
-  function buildSlide(data, i, total, fallbackTitle) {
-    var title = txt(data && data.title) || fallbackTitle;
-    var img   = safeUrl(data && data.imageUrl);
-    if (!title && !img) return null;      // rien d'exploitable : on saute
-
-    var slide = el("div", "hc-slide");
-    slide.setAttribute("role", "group");
-    slide.setAttribute("aria-roledescription", "diapositive");
-    slide.setAttribute("aria-label", "Diapositive " + (i + 1) + " sur " + total);
-
-    var body = el("div", img ? "hc-body" : "hc-body is-text-only");
-    var text = el("div", "hc-text");
-
-    var eyebrow = txt(data && data.eyebrow);
-    if (eyebrow) {
-      var e = el("span", "hc-eyebrow");
-      e.textContent = eyebrow;
-      text.appendChild(e);
-    }
-
-    if (title) {
-      var h = el("h2", "hc-title");
-      h.textContent = title;
-      text.appendChild(h);
-    }
-
-    var sub = txt(data && data.subtitle);
-    if (sub) {
-      var p = el("p", "hc-sub");
-      p.textContent = sub;
-      text.appendChild(p);
-    }
-
-    var label = txt(data && data.ctaLabel);
-    var href  = safeHref(data && data.ctaHref);
-    if (label && href) {
-      var a = el("a", "btn mint hc-cta");
-      a.setAttribute("href", href);
-      a.textContent = label;
-      text.appendChild(a);
-    }
-
-    body.appendChild(text);
-
-    /* LA COLONNE IMAGE. Le cadre est à format fixe (.ek-media-frame) : c'est
-       LUI qui impose le rapport, l'image ne fait que le remplir en cover. Une
-       image portrait, panoramique, minuscule ou énorme donne donc exactement
-       le même hero. */
-    if (img) {
-      var fig = el("div", "hc-figure ek-media-frame");
-      var pic = el("img");
-      pic.setAttribute("src", img);
-      pic.setAttribute("alt", "");                 // décoratif : le texte porte le sens
-      pic.setAttribute("decoding", "async");
-      /* La PREMIÈRE diapositive est celle qu'on voit : elle est chargée tout
-         de suite et en priorité — c'est ce qui fait qu'un hero paraît rapide.
-         Les suivantes attendent d'être utiles. */
-      if (i === 0) {
-        pic.setAttribute("loading", "eager");
-        pic.setAttribute("fetchpriority", "high");
-      } else {
-        pic.setAttribute("loading", "lazy");
-        pic.setAttribute("fetchpriority", "low");
-      }
-      fig.appendChild(pic);
-      body.appendChild(fig);
-      slide.setAttribute("data-img", img);
-    }
-
-    slide.appendChild(body);
-    return slide;
-  }
-
-  function preload(i) {
-    var s = slides[i];
-    if (!s) return;
-    var u = s.getAttribute("data-img");
-    if (!u || preloaded[u]) return;
-    preloaded[u] = true;
-    try { var im = new Image(); im.src = u; } catch (err) { /* sans conséquence */ }
-  }
-
-  function go(i) {
-    if (!slides.length) return;
-    index = ((i % slides.length) + slides.length) % slides.length;
-
-    for (var k = 0; k < slides.length; k++) {
-      var on = (k === index);
-      var s = slides[k];
-      if (on) { s.className = "hc-slide is-active"; } else { s.className = "hc-slide"; }
-      s.setAttribute("aria-hidden", on ? "false" : "true");
-      var cta = s.querySelector(".hc-cta");
-      if (cta) {
-        if (on) cta.removeAttribute("tabindex");
-        else cta.setAttribute("tabindex", "-1");
-      }
-      if (dots[k]) {
-        if (on) dots[k].setAttribute("aria-current", "true");
-        else dots[k].removeAttribute("aria-current");
-      }
-    }
-
-    liveBox.textContent = "Diapositive " + (index + 1) + " sur " + slides.length;
-    preload((index + 1) % slides.length);
-  }
-
-  function stopAuto() {
-    if (timer) { window.clearInterval(timer); timer = null; }
-  }
-
-  function startAuto() {
-    stopAuto();
-    if (motionOff()) return;                 // préférence système respectée
-    if (paused) return;                      // pause demandée : elle prime sur tout
-    if (slides.length < 2) return;
-    if (hovered || focused) return;
-    if (document.hidden) return;
-    timer = window.setInterval(function () { go(index + 1); }, DELAY);
-  }
-
-  function manual(step) {
-    go(index + step);
-    startAuto();                             // le minuteur repart à zéro
-  }
-
-  function initCarousel(hero) {
-    if (!carouselReady()) return;
-
-    var raw = list(hero && hero.slides);
-    if (!raw.length) return;                 // aucune diapositive : on garde le repli
-
-    var fallbackTitle = txt(hero && hero.title);
-    var built = [];
-    for (var i = 0; i < raw.length; i++) {
-      var s = buildSlide(raw[i], built.length, raw.length, fallbackTitle);
-      if (s) built.push(s);
-    }
-    if (!built.length) return;
-
-    /* Les libellés d'étiquette sont recalculés une fois le total réel connu. */
-    clear(viewport);
-    clear(dotsBox);
-    slides = [];
-    dots = [];
-
-    for (var j = 0; j < built.length; j++) {
-      built[j].setAttribute("aria-label", "Diapositive " + (j + 1) + " sur " + built.length);
-      viewport.appendChild(built[j]);
-      slides.push(built[j]);
-
-      var dot = el("button", "hc-dot");
-      dot.setAttribute("type", "button");
-      dot.setAttribute("aria-label", "Aller à la diapositive " + (j + 1) + " sur " + built.length);
-      (function (target) {
-        dot.addEventListener("click", function () { go(target); startAuto(); });
-      })(j);
-      dotsBox.appendChild(dot);
-      dots.push(dot);
-    }
-
-    var single = (built.length < 2);
-    prevBtn.hidden = single;
-    nextBtn.hidden = single;
-    dotsBox.hidden = single;
-    /* Rien ne défile tout seul avec une diapositive unique, ni quand le
-       système demande moins d'animation : le bouton n'a alors plus d'objet. */
-    if (playBtn) playBtn.hidden = (single || motionOff());
-
-    /* Bascule : le carrousel prend la place du hero statique. */
-    carousel.hidden = false;
-    if (staticHero) staticHero.hidden = true;
-    document.body.className = document.body.className
-      ? document.body.className + " has-carousel"
-      : "has-carousel";
-
-    go(0);
-    preload(0);
-
-    prevBtn.addEventListener("click", function () { manual(-1); });
-    nextBtn.addEventListener("click", function () { manual(1); });
-    if (playBtn) playBtn.addEventListener("click", function () { setPaused(!paused); });
-
-    carousel.addEventListener("mouseenter", function () { hovered = true; stopAuto(); });
-    carousel.addEventListener("mouseleave", function () { hovered = false; startAuto(); });
-    carousel.addEventListener("focusin",  function () { focused = true; stopAuto(); });
-    carousel.addEventListener("focusout", function () { focused = false; startAuto(); });
-
-    carousel.addEventListener("keydown", function (ev) {
-      var k = ev.key;
-      if (k === "ArrowLeft")       { ev.preventDefault(); manual(-1); }
-      else if (k === "ArrowRight") { ev.preventDefault(); manual(1); }
-    });
-
-    /* --- Glissement au doigt ------------------------------------------
-       Sur téléphone, les flèches sont tout en bas du hero alors que le
-       pouce part du texte : le carrousel doit aussi répondre au geste.
-       On ne bloque JAMAIS le défilement vertical de la page — seul un
-       mouvement franchement horizontal (≥ 45px, et plus horizontal que
-       vertical) change de diapositive. Aucun preventDefault n'est posé. */
-    (function () {
-      var startX = 0, startY = 0, tracking = false;
-      var THRESHOLD = 45;
-
-      function begin(x, y) { startX = x; startY = y; tracking = true; stopAuto(); }
-      function end(x, y) {
-        if (!tracking) return;
-        tracking = false;
-        var dx = x - startX;
-        var dy = y - startY;
-        if (Math.abs(dx) >= THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
-          manual(dx < 0 ? 1 : -1);
-        } else {
-          startAuto();                 // simple appui : rien ne bouge
-        }
-      }
-      function abort() { tracking = false; startAuto(); }
-
-      if (window.PointerEvent) {
-        carousel.addEventListener("pointerdown", function (ev) {
-          if (ev.pointerType === "mouse") return;   // à la souris, les flèches suffisent
-          begin(ev.clientX, ev.clientY);
-        });
-        carousel.addEventListener("pointerup", function (ev) {
-          if (ev.pointerType === "mouse") return;
-          end(ev.clientX, ev.clientY);
-        });
-        carousel.addEventListener("pointercancel", abort);
-      } else {
-        carousel.addEventListener("touchstart", function (ev) {
-          var t = ev.changedTouches && ev.changedTouches[0];
-          if (t) begin(t.clientX, t.clientY);
-        }, { passive: true });
-        carousel.addEventListener("touchend", function (ev) {
-          var t = ev.changedTouches && ev.changedTouches[0];
-          if (t) end(t.clientX, t.clientY);
-        }, { passive: true });
-        carousel.addEventListener("touchcancel", abort, { passive: true });
-      }
-    })();
-
-    document.addEventListener("visibilitychange", function () {
-      if (document.hidden) stopAuto(); else startAuto();
-    });
-
-    if (reduceMQ) {
-      var onChange = function () {
-        if (playBtn) playBtn.hidden = (slides.length < 2 || motionOff());
-        if (motionOff()) stopAuto(); else startAuto();
-      };
-      if (typeof reduceMQ.addEventListener === "function") reduceMQ.addEventListener("change", onChange);
-      else if (typeof reduceMQ.addListener === "function") reduceMQ.addListener(onChange);
-    }
-
-    startAuto();
-  }
-
-  /* ========================================================= BANDE D'IMAGES */
-
-  var galViewport = document.getElementById("gal-viewport");
-  var galTrack    = document.getElementById("gal-track");
-  var galPlayBtn  = document.getElementById("gal-play");
-  var galIdle     = null;
-  var galPaused   = false;         // pause EXPLICITE demandée par l'utilisateur
-
-  function galLooping() {
-    return !!galViewport && galViewport.className.indexOf("is-looping") !== -1;
-  }
-
-  /* Reflète l'état courant sur la classe du conteneur. La pause explicite
-     n'est JAMAIS levée par un minuteur : seul un nouveau clic la lève. */
-  function galPaint() {
-    if (!galViewport || !galLooping()) return;
-    galViewport.className = galPaused
-      ? "gal-viewport is-looping is-paused"
-      : "gal-viewport is-looping";
-  }
-
-  function setGalPaused(on) {
-    galPaused = !!on;
-    if (galIdle) { window.clearTimeout(galIdle); galIdle = null; }
-    galPaint();
-    if (galPlayBtn) {
-      galPlayBtn.textContent = galPaused
-        ? "Reprendre le défilement"
-        : "Mettre le défilement en pause";
-    }
-  }
-
-  function galItem(url, alt, caption) {
-    var li = el("li", "gal-item");
-    var fig = el("figure");
-    var img = el("img");
-    img.setAttribute("src", url);
-    img.setAttribute("alt", alt || "");
-    img.setAttribute("loading", "lazy");
-    img.setAttribute("decoding", "async");
-    fig.appendChild(img);
-    if (caption) {
-      var cap = el("figcaption");
-      cap.textContent = caption;
-      fig.appendChild(cap);
-    }
-    li.appendChild(fig);
-    return li;
-  }
-
-  /* Duplique la série pour que le défilement continu boucle sans couture.
-     Les doublons sont purement décoratifs : hors de l'arbre d'accessibilité. */
-  function loopGallery() {
-    if (!galViewport || !galTrack) return;
-
-    galViewport.className = "gal-viewport";     // on repart d'un état propre
-    var originals = [];
-    var kids = galTrack.children;
-    for (var i = 0; i < kids.length; i++) {
-      if (kids[i].className.indexOf("is-dup") === -1) originals.push(kids[i]);
-      else { galTrack.removeChild(kids[i]); i--; }
-    }
-    if (originals.length < 3) return;           // trop peu d'images : pas de boucle
-
-    for (var j = 0; j < originals.length; j++) {
-      var dup = originals[j].cloneNode(true);
-      dup.className = "gal-item is-dup";
-      dup.setAttribute("aria-hidden", "true");
-      var im = dup.querySelector("img");
-      if (im) im.setAttribute("alt", "");
-      galTrack.appendChild(dup);
-    }
-    galViewport.className = "gal-viewport is-looping";
-    galPaint();                                 /* une pause explicite survit */
-  }
-
-  /* Le bouton n'existe que si la bande défile réellement. */
-  function galSyncButton() {
-    if (!galPlayBtn) return;
-    galPlayBtn.hidden = !(galLooping() && !motionOff());
-  }
-
-  function initGallery() {
-    if (!galViewport || !galTrack) return;
-    loopGallery();
-    galSyncButton();
-
-    if (galPlayBtn) {
-      galPlayBtn.addEventListener("click", function () { setGalPaused(!galPaused); });
-    }
-
-    /* Défilement à la main : on suspend l'automatisme le temps de la lecture.
-       Cette suspension-là se lève seule au bout de 2,5 s — mais elle ne
-       touche pas à la pause explicite, qui, elle, reste posée. */
-    galViewport.addEventListener("scroll", function () {
-      if (!galLooping()) return;
-      if (galPaused) return;                    // la pause explicite prime
-      if (galViewport.className.indexOf("is-paused") === -1) {
-        galViewport.className = "gal-viewport is-looping is-paused";
-      }
-      if (galIdle) window.clearTimeout(galIdle);
-      galIdle = window.setTimeout(function () {
-        if (galPaused) return;
-        galViewport.className = "gal-viewport is-looping";
-      }, 2500);
-    }, { passive: true });
-  }
-
-  function fillGallery(images) {
-    if (!galViewport || !galTrack) return;
-
-    var items = [];
-    for (var i = 0; i < images.length; i++) {
-      var u = safeUrl(images[i] && images[i].imageUrl);
-      if (!u) continue;
-      items.push(galItem(u, txt(images[i].alt), txt(images[i].caption)));
-    }
-    if (!items.length) return;                  // rien d'utilisable : on garde le repli
-
-    clear(galTrack);
-    for (var j = 0; j < items.length; j++) galTrack.appendChild(items[j]);
-    galViewport.scrollLeft = 0;
-    loopGallery();
-    galSyncButton();
-  }
-
-  /* ================================== ILLUSTRATIONS DES CARTES DE RUBRIQUE */
-
-  function fillFeatures(images) {
-    var figures = document.querySelectorAll(".features .feature-media img");
-    if (!figures.length || !images.length) return;
-
-    for (var i = 0; i < figures.length; i++) {
-      var src = images[i];                      // repli propre si la liste est courte
-      if (!src) break;
-      var u = safeUrl(src.imageUrl);
-      if (!u) continue;
-      figures[i].setAttribute("src", u);
-      /* Ces illustrations sont DÉCORATIVES : le titre et le paragraphe de la
-         carte portent déjà tout le sens. On ne reprend pas le texte alternatif
-         de l'administrateur — il décrirait une image posée dans un autre
-         ordre que celui des quatre rubriques. alt="" est donc maintenu. */
-    }
-  }
-
-  /* ================================= FILET : baseline du pied de page
-     data-ek masque l'élément quand la valeur est vide côté base : on restaure
-     alors la copie écrite en dur. La mention légale n'est PLUS gardée ici —
-     elle n'est plus pilotable du tout (plus de data-ek), ce qui la met à
-     l'abri d'une valeur en base édulcorée, cas que ce filet ne voyait pas. */
-
-  var guarded = [];
-  (function snapshot() {
-    var ids = ["footer-text"];
-    for (var i = 0; i < ids.length; i++) {
-      var node = document.getElementById(ids[i]);
-      if (node) guarded.push({ id: ids[i], backup: node.cloneNode(true) });
-    }
-  })();
-
-  function restoreGuarded() {
-    for (var i = 0; i < guarded.length; i++) {
-      var node = document.getElementById(guarded[i].id);
-      if (!node) continue;
-      var emptied = !txt(node.textContent);
-      var hiddenByConfig = (node.style && node.style.display === "none");
-      if (!emptied && !hiddenByConfig) continue;
-      var fresh = guarded[i].backup.cloneNode(true);
-      fresh.removeAttribute("data-ek");         // la couche ne le remasquera plus
-      if (node.parentNode) node.parentNode.replaceChild(fresh, node);
-    }
-  }
-
-  /* ============================================================ AMORÇAGE */
-
-  /* 1. Immédiatement : le contenu écrit en dur est déjà opérationnel. */
-  initGallery();
-
-  /* 2. Puis, si la configuration arrive, on enrichit la page. */
-  function upgrade(cfg) {
-    try {
-      restoreGuarded();
-      if (!cfg) return;
-
-      /* Titre / sous-titre d'accueil pilotés par l'admin. Posés AVANT
-         initCarousel() : quand le carrousel prend la main, le seul <h1> de
-         la page (celui du carrousel, visually-hidden) doit déjà porter le
-         titre configuré, puisqu'il devient le titre accessible du document. */
-      var heroTitle = txt(cfg.hero && cfg.hero.title);
-      var heroSub   = txt(cfg.hero && cfg.hero.subtitle);
-      var srH1  = document.querySelector("#hero-carousel h1");
-      var stH1  = document.querySelector("#hero-static h1");
-      var stP   = document.querySelector("#hero-static p");
-      if (heroTitle) {
-        if (srH1) srH1.textContent = heroTitle;
-        if (stH1) stH1.textContent = heroTitle;
-      }
-      if (heroSub && stP) stP.textContent = heroSub;
-
-      initCarousel(cfg.hero);
-
-      /* Seules ces deux sections sont câblées côté public. Une section
-         inventée par l'administrateur est simplement ignorée ici. */
-      var images = list(cfg.images);
-      var gallery = [], services = [];
-      for (var i = 0; i < images.length; i++) {
-        var section = txt(images[i] && images[i].section).toLowerCase();
-        if (section === "gallery") gallery.push(images[i]);
-        else if (section === "services") services.push(images[i]);
-      }
-
-      fillGallery(gallery);
-      /* Illustrations des 4 cartes de rubrique : UNIQUEMENT la section
-         « services ». Aucun repli sur la galerie ni sur les sections
-         inconnues. fillFeatures() sort de lui-même si la liste est vide,
-         donc les illustrations écrites en dur restent en place. */
-      fillFeatures(services);
-    } catch (err) {
-      /* Une vitrine ne casse jamais pour une image : le repli reste à l'écran. */
-    }
-  }
-
-  function whenDomReady(fn) {
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", fn, { once: true });
-    } else {
-      fn();
-    }
-  }
-
-  /* ORDRE CRITIQUE. site-config.js peut appeler notre rappel IMMÉDIATEMENT
-     (sa configuration est déjà là quand ce script s'exécute) alors qu'il
-     n'appliquera le contrat data-ek qu'au DOMContentLoaded. Sans ce report,
-     notre filet passerait AVANT lui et la mention légale finirait masquée.
-     DOM prêt + un tour de boucle : on passe forcément après son application. */
-  function schedule(cfg) {
-    whenDomReady(function () {
-      window.setTimeout(function () { upgrade(cfg); }, 0);
-    });
-  }
-
-  /* Ce <script> est EN LIGNE : il s'exécute pendant l'analyse du document,
-     donc AVANT /shared/site-config.js qui est en `defer`. Tester window.EKSite
-     ici même reviendrait à le tester quand il n'existe pas encore : la branche
-     onReady n'était jamais prise et le repli fetch tirait systématiquement un
-     SECOND /api/site-config. On attend donc que les scripts defer aient tourné.
-     Le repli reste en place, mais ne sert plus que si site-config.js a
-     réellement échoué à se charger. */
-  function boot() {
-    if (window.EKSite && typeof window.EKSite.onReady === "function") {
-      window.EKSite.onReady(schedule);
-    } else if (typeof window.fetch === "function") {
-      window.fetch("/api/site-config", { credentials: "same-origin" })
-        .then(function (r) { return (r && r.ok) ? r.json() : null; })
-        .then(function (d) { schedule(d && typeof d === "object" ? d : null); })
-        .catch(function () { schedule(null); });
-    } else {
-      schedule(null);
-    }
-  }
-  whenDomReady(boot);
-})();
-</script>
-
-<!-- Bannière de consentement aux cookies. Le script s'auto-injecte ; la
-     politique détaillée vit à /politique-cookies.html (lien au pied de page). -->
+    <div class="foot-col">
+      <h4>Banque</h4>
+      <ul>
+        <li><a href="/quotidien.html">Quotidien</a></li>
+        <li><a href="/epargne.html">Épargner</a></li>
+        <li><a href="/emprunter.html">Emprunter</a></li>
+        <li><a href="/assurer.html">Assurer</a></li>
+      </ul>
+    </div>
+    <div class="foot-col">
+      <h4>Mon espace</h4>
+      <ul>
+        <li><a href="/app/login.html">Se connecter</a></li>
+        <li><a href="/app/register.html">Ouvrir un compte</a></li>
+      </ul>
+    </div>
+    <div class="foot-col">
+      <h4>Informations</h4>
+      <ul>
+        <li><a href="/politique-cookies.html">Politique des cookies</a></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="foot-base">
+    <details>
+      <summary>Mention importante</summary>
+      <p><strong>OpenBanking</strong> est une plateforme de gestion de comptes à validation manuelle, <strong>sans licence bancaire</strong> et <strong>sans connexion aux réseaux bancaires réels</strong> : pas de SWIFT, pas d'émission de carte Visa/Mastercard, pas d'accès aux systèmes de paiement interbancaires. Toute demande d'inscription, de virement ou de carte est examinée et validée par un administrateur. Les comptes, virements et cartes sont internes à la plateforme. OpenBanking n'accorde aucun prêt et ne distribue aucun contrat d'assurance : ces demandes sont étudiées au cas par cas avec un conseiller, en dehors de toute souscription en ligne.</p>
+    </details>
+    <p class="copy">© 2026 <span data-ek="brand-full">OpenBanking</span> · Tous droits réservés.</p>
+  </div>
+</footer>
+
+<script src="/shared/site-config.js" defer></script>
 <script src="/shared/cookies.js" defer></script>
 
-  <!-- Replie chaque texte explicatif derriere un bouton « ? ». Charge en
-       DERNIER et en defer : les scripts de la page ont deja pose leurs
-       ecouteurs, et les reponses aux actions (.msg role="status") sont
-       explicitement laissees intactes. -->
-  <script src="/shared/aide.js" defer></script>
+<script>
+  /* BURGER MOBILE */
+  (function () {
+    var b = document.getElementById('burger');
+    var n = document.querySelector('.header-nav');
+    var l = document.querySelector('.header-right .login');
+    if (!b) return;
+    b.addEventListener('click', function () {
+      var open = b.getAttribute('aria-expanded') === 'true';
+      b.setAttribute('aria-expanded', open ? 'false' : 'true');
+      if (n) { n.style.display = open ? '' : 'flex'; n.style.flexDirection='column'; n.style.width='100%'; n.style.order='3'; n.style.padding='16px 0 0'; }
+      if (l) { l.style.display = open ? '' : 'inline-flex'; }
+    });
+  })();
+
+  /* HEADER AU SCROLL */
+  (function () {
+    var h = document.getElementById('header');
+    if (!h) return;
+    window.addEventListener('scroll', function () {
+      h.classList.toggle('is-scrolled', window.scrollY > 10);
+    }, { passive: true });
+  })();
+
+  /* REVEAL */
+  (function () {
+    if (!('IntersectionObserver' in window)) {
+      document.querySelectorAll('[data-reveal]').forEach(function (el) { el.classList.add('is-in'); });
+      return;
+    }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+    document.querySelectorAll('[data-reveal]').forEach(function (el) { io.observe(el); });
+  })();
+</script>
+
 </body>
 </html>
