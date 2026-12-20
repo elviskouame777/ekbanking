@@ -98,6 +98,15 @@
   .header-right .login { display: none; font-size: 0.9375rem; font-weight: 500; color: var(--ink); padding: 8px 16px; }
   .header-right .login:hover { color: var(--muted); }
 
+  /* Mobile < 720px : seul le burger reste à droite. Le bouton « Ouvrir un
+     compte » chevauchait le logo sur un écran de 375px — il reste accessible
+     dans le panneau déployé par le burger, et présent dans le hero. */
+  @media (max-width: 720px) {
+    .header-right > .btn-primary { display: none; }
+    .header { padding: 12px 16px; }
+    .brand { font-size: 1rem; }
+  }
+
   @media (min-width: 900px) {
     .header-nav { display: flex; }
     .header-right .login { display: inline-flex; }
@@ -182,6 +191,15 @@
     font-size: 0.875rem;
     color: var(--muted);
     margin-bottom: 32px;
+    justify-content: center;
+    flex-wrap: wrap;
+    max-width: 340px;
+  }
+  @media (max-width: 480px) {
+    /* Sous 480px on cache le second segment « 100 % des opérations vérifiées »
+       plutôt que de le tronquer ou de le faire déborder : la star + le libellé
+       suffisent comme badge de réassurance en haut du hero. */
+    .trustpilot .trust-extra { display: none; }
   }
   .trustpilot strong { color: var(--ink); font-weight: 600; }
   .trustpilot .star {
@@ -215,6 +233,15 @@
     flex-wrap: wrap;
     justify-content: center;
     margin-bottom: 72px;
+  }
+  /* Mobile : les 2 CTAs s'empilent pleine largeur, plus de « ou je vais
+     à la ligne mais pas trop » qui dérape sur 375px. */
+  @media (max-width: 480px) {
+    .hero-cta { display: flex; flex-direction: column; width: 100%; max-width: 320px; margin-inline: auto; }
+    .hero-cta > .btn { width: 100%; }
+    .hero h1 { font-size: clamp(2.125rem, 10vw, 2.75rem); max-width: 100%; }
+    .hero .lead { font-size: 1rem; }
+    .hero { padding-bottom: 20px; }
   }
 
   /* ================================================================
@@ -667,7 +694,7 @@
     <span class="star" aria-hidden="true">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>
     </span>
-    <strong>Validation manuelle</strong>&nbsp;· 100 % des opérations vérifiées
+    <strong>Validation manuelle</strong><span class="trust-extra">&nbsp;· 100 % des opérations vérifiées</span>
   </div>
 
   <h1 data-reveal data-reveal-delay="100">

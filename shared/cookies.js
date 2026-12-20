@@ -317,8 +317,10 @@
     "  overflow-y: auto;",
     "  overscroll-behavior: contain;",
     "  background: var(--ek-white);",
-    "  border-top: 2px solid var(--ek-green);",
-    "  box-shadow: var(--ek-shadow-lift);",
+    /* Qonto strict : filet gris fin au lieu du liseré vert, shadow diffuse
+       vers le haut au lieu d'une ombre portée bleutée. */
+    "  border-top: 1px solid #EDEDED;",
+    "  box-shadow: 0 -16px 40px -20px rgba(0,0,0,0.12);",
     "  font-family: var(--ek-font);",
     "}",
     "#" + ID_BANDEAU + "[hidden] { display: none; }",
@@ -351,7 +353,8 @@
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-titre {",
     "  margin: 0 0 var(--ek-sp-2);",
-    "  color: var(--ek-green);",
+    /* Noir pur — identité Qonto, plus lisible que l'accent vert. */
+    "  color: var(--ek-ink);",
     "  font-size: var(--ek-fs-base);",
     "  font-weight: 600;",
     "  line-height: 1.35;",
@@ -365,12 +368,13 @@
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-texte a {",
     "  display: inline-block;",
-    "  color: var(--ek-mint-ink);",     /* 5,0:1 sur blanc */
+    /* Lien noir souligné, charte Qonto. */
+    "  color: var(--ek-ink);",
     "  font-weight: 600;",
     "  text-decoration: underline;",
     "  text-underline-offset: 3px;",
     "}",
-    "#" + ID_BANDEAU + " .ek-cookies-texte a:hover { color: var(--ek-green); }",
+    "#" + ID_BANDEAU + " .ek-cookies-texte a:hover { color: var(--ek-ink); opacity: 0.7; }",
     /* Même convention que .prose a / .also a dans les pages : au doigt ou sur
        petit écran, le lien prend une cible de 44px de haut. */
     "@media (pointer: coarse), (max-width: 900px) {",
@@ -399,29 +403,34 @@
     "  min-width: 150px;",
     "  min-height: 44px;",             /* cible tactile */
     "  padding: 11px 26px;",
-    "  border: 1px solid var(--ek-green);",
+    /* Qonto strict : outline noir (refuser) + plein noir (accepter) — même
+       recette que les CTAs de la landing. */
+    "  border: 1px solid #D6D6D6;",
     "  border-radius: var(--ek-r-pill);",
     "  background: var(--ek-white);",
-    "  color: var(--ek-green);",       /* 10,3:1 sur blanc */
+    "  color: var(--ek-ink);",
     "  font-family: var(--ek-font);",
     "  font-size: var(--ek-fs-sm);",
-    "  font-weight: 500;",
+    "  font-weight: 600;",
     "  line-height: 1.35;",
-    "  letter-spacing: var(--ek-track);",
+    "  letter-spacing: 0;",
     "  white-space: nowrap;",
     "  cursor: pointer;",
-    "  transition: background-color var(--ek-t-fast), color var(--ek-t-fast);",
+    "  transition: background-color var(--ek-t-fast), border-color var(--ek-t-fast), color var(--ek-t-fast);",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-btn.ek-cookies-oui {",
-    "  background: var(--ek-green);",
-    "  color: var(--ek-white);",       /* 10,3:1 */
+    "  background: var(--ek-ink);",
+    "  color: var(--ek-white);",
+    "  border-color: var(--ek-ink);",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-btn:hover {",
-    "  background: var(--ek-green-soft);",
-    "  color: var(--ek-green);",
+    "  background: var(--ek-white);",
+    "  border-color: var(--ek-ink);",
+    "  color: var(--ek-ink);",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-btn.ek-cookies-oui:hover {",
-    "  background: var(--ek-green-hover);",
+    "  background: #333;",
+    "  border-color: #333;",
     "  color: var(--ek-white);",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-btn:focus-visible {",
