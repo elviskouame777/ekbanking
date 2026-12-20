@@ -524,52 +524,93 @@ function renderNav(active) {
   const admin = getAdmin();
   const el = document.getElementById("nav");
   if (!el) return;
-  /* [href, libellé, icône] — l'icône accompagne un texte : elle reste
-     décorative (aria-hidden posé par EKIcons), on ne la libelle donc pas. */
+
+  /* Regroupement en 5 entrées principales — avant on en avait DIX en ligne
+     (dashboard, clients, virements, bénéficiaires, cartes, alertes, messages,
+     site web, sécurité, configuration), sur un back-office où chaque écran
+     est un poste de travail distinct. Le regroupement colle au vocabulaire
+     métier : on OPÈRE sur des dossiers (clients/virements/bénéficiaires/cartes),
+     on COMMUNIQUE (alertes/messages), on paramètre (site/sécurité/config).
+
+     Structure :
+       { href, label, icon }                           → entrée simple
+       { label, icon, href?, children: [...] }         → entrée déroulante
+         · href facultatif : raccourci au clic sur la head (page phare du groupe)
+         · children : sous-éléments { href, label, icon }
+  */
   const items = [
-    ["dashboard.html", "Tableau de bord", "dashboard"],
-    ["clients.html", "Clients", "users"],
-    ["transfers.html", "Virements", "transfer"],
-    ["beneficiaries.html", "Bénéficiaires", "users"],
-    ["cards.html", "Cartes", "card"],
-    /* Alertes affichées DANS l'espace du client — bannière, ou fenêtre si
-       l'annonce est urgente. Placée après les files de validation : on y va
-       pour annoncer quelque chose, pas pour traiter un dossier. */
-    ["alertes.html", "Alertes", "warning"],
-    // Messagerie clients. Placée après les files de validation et avant les
-    // écrans de paramétrage : c'est un poste de travail quotidien, pas un
-    // réglage. Elle porte une pastille de messages non lus (voir
-    // refreshAdminMessagesBadge plus bas).
-    ["messages.html", "Messages", "mail"],
-    ["site.html", "Site web", "globe"],
-    ["security.html", "Sécurité", "shield"],
-    ["config.html", "Configuration", "settings"],
+    { href: "dashboard.html", label: "Tableau de bord", icon: "dashboard" },
+    {
+      label: "Opérations",
+      icon: "transfer",
+      /* Les virements sont la file de validation la plus tendue : clic direct. */
+      href: "transfers.html",
+      children: [
+        { href: "transfers.html", label: "Virements", icon: "transfer" },
+        { href: "clients.html", label: "Clients", icon: "users" },
+        { href: "cards.html", label: "Cartes", icon: "card" },
+        { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users" },
+      ],
+    },
+    {
+      label: "Communication",
+      icon: "mail",
+      /* Messages = pastille non-lus, c'est la page d'entrée naturelle. */
+      href: "messages.html",
+      /* La pastille est posée sur la head du groupe, pas sur l'item interne :
+         une pastille cachée dans un sous-menu ne réveille personne. */
+      badgeOnHead: "nav-messages-count",
+      headId: "nav-messages",
+      children: [
+        { href: "messages.html", label: "Messagerie clients", icon: "mail" },
+        { href: "alertes.html", label: "Alertes diffusées", icon: "warning" },
+      ],
+    },
+    { href: "site.html", label: "Site web", icon: "globe" },
+    {
+      label: "Paramètres",
+      icon: "settings",
+      children: [
+        { href: "config.html", label: "Configuration", icon: "settings" },
+        { href: "security.html", label: "Sécurité", icon: "shield" },
+      ],
+    },
   ];
+
   /* Le nom de l'administrateur n'est plus écrit dans la barre : il devient
-     l'infobulle de l'icône de tête, qui ouvre la fiche de session.
-     Ces deux icônes sont SEULES, donc elles DOIVENT être libellées. Le libellé
-     est porté par le bouton/lien (aria-label), pas par le SVG (data-icon-label) :
-     mesuré dans l'arbre d'accessibilité de Chrome, un data-icon-label produit
-     ici « bouton Compte administrateur » PUIS « image Compte administrateur »,
-     c'est-à-dire l'information annoncée deux fois. Avec aria-label sur l'hôte,
-     le SVG reste décoratif (aria-hidden posé par défaut par EKIcons) et le nom
-     n'est annoncé qu'une fois. Le title reste l'infobulle à la souris. */
+     l'infobulle de l'icône de tête, qui ouvre la fiche de session. */
   const adminName = admin && admin.name ? admin.name : "Administrateur";
   /* La pastille des messages non lus est du balisage CONSTANT, écrit ici :
      aucune donnée d'API n'entre dans cette chaîne. Son contenu, lui, est
      posé en textContent par refreshAdminMessagesBadge(). */
   const PASTILLE_MESSAGES = '<i id="nav-messages-count" class="nav-count" aria-hidden="true" hidden></i>';
+
+  function renderItem(it) {
+    if (it.children && it.children.length) {
+      const headActive = (it.href && active === it.href) || it.children.some((c) => c.href === active);
+      const headAttrs = [
+        it.headId ? `id="${it.headId}"` : "",
+        `class="nav-group-head${headActive ? " active" : ""}"`,
+        `href="${it.href || "#"}"`,
+        `aria-haspopup="menu"`,
+        `aria-expanded="false"`,
+      ].filter(Boolean).join(" ");
+      const children = it.children
+        .map((c) => `<a href="${c.href}" role="menuitem" class="nav-group-item${active === c.href ? " active" : ""}" data-icon="${c.icon}">${esc(c.label)}</a>`)
+        .join("");
+      const badge = it.badgeOnHead ? PASTILLE_MESSAGES : "";
+      return `<span class="nav-group"><a ${headAttrs}>${esc(it.label)}${badge}</a><div class="nav-group-panel" role="menu">${children}</div></span>`;
+    }
+    const id = it.href === "messages.html" ? ' id="nav-messages"' : "";
+    const badge = it.href === "messages.html" ? PASTILLE_MESSAGES : "";
+    const cls = active === it.href ? ' class="active" aria-current="page"' : "";
+    return `<a href="${it.href}"${id}${cls} data-icon="${it.icon}">${esc(it.label)}${badge}</a>`;
+  }
+
   el.innerHTML =
-    items
-      .map(
-        ([href, label, icon]) =>
-          `<a href="${href}"${href === "messages.html" ? ' id="nav-messages"' : ""} class="${active === href ? "active" : ""}"${active === href ? ' aria-current="page"' : ""} data-icon="${icon}">${esc(label)}${href === "messages.html" ? PASTILLE_MESSAGES : ""}</a>`
-      )
-      .join("") +
+    items.map(renderItem).join("") +
     `<button type="button" class="icon-btn" id="admin-profile-btn" data-icon="user" data-icon-size="20"` +
     ` aria-label="Compte administrateur" aria-haspopup="dialog" title="${esc(adminName)}"` +
-    /* Un <button> n'hérite pas de la couleur des liens de la barre verte : sans
-       cela, l'icône serait encre foncée sur vert foncé, donc illisible. */
     ` style="color:var(--text);"></button>` +
     `<a href="#" id="logout-link" class="icon-btn" data-icon="logout" data-icon-size="20" aria-label="Déconnexion" title="Déconnexion"></a>`;
 
