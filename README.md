@@ -119,6 +119,51 @@ coupe toutes les sessions d'un rôle en 30 s. Les utilisateurs devront
 se reconnecter. Réservé aux SUPERADMIN, avec motif obligatoire traçable
 dans AuditLog.
 
+## Sauvegardes DB (opération DevOps)
+
+**Pourquoi.** Une erreur SQL humaine (`DELETE FROM users WHERE ...` malheureux)
+ou un bug applicatif qui écrit en boucle peuvent corrompre la base en
+quelques secondes. Sans sauvegarde datée, aucune récupération possible —
+même la rotation JWT et les logs n'y changent rien.
+
+**Script fourni.** [`backend/scripts/backup-db.sh`](backend/scripts/backup-db.sh)
+fait un `pg_dump --format=custom` daté dans `/var/backups/ekbanking/` et
+tourne une rotation à 30 jours. Il lit `DATABASE_URL` depuis
+l'environnement ou depuis `backend/.env` par défaut.
+
+**Mise en place** (sur le VPS, après `install.sh`) :
+
+```bash
+# Ligne de cron à poser dans /etc/cron.d/ekbanking-backup (root)
+0 2 * * * root /opt/ekbanking/backend/scripts/backup-db.sh >> /var/log/ekbanking-backup.log 2>&1
+```
+
+Chaque nuit à 2h, un dump nommé `ekbanking-YYYYMMDD-HHMM.dump` s'écrit,
+et les dumps de plus de 30 jours sont supprimés.
+
+**Protection OFF-SITE (recommandée).** La sauvegarde locale protège contre
+l'erreur humaine et le bug applicatif, pas contre la perte de disque.
+Pour parer la perte du VPS lui-même, ajouter en fin de script un
+`rclone` vers un stockage distant :
+
+```bash
+rclone copy /var/backups/ekbanking b2:ekbanking-backups --max-age 24h
+```
+
+(Backblaze B2, Hetzner Storage Box, S3, etc. — tous coûtent < 1 € / mois
+pour quelques Go.)
+
+**Restauration.**
+
+```bash
+pg_restore --clean --if-exists -d "$DATABASE_URL" \
+  /var/backups/ekbanking/ekbanking-YYYYMMDD-HHMM.dump
+```
+
+`--clean --if-exists` rend la restauration idempotente — purge les
+objets existants avant de les recréer, utile même sur une base déjà
+peuplée.
+
 ## Logs et alertes
 
 **Format.** En développement, Pino rend des lignes lisibles à l'œil nu
