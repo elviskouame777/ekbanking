@@ -1523,11 +1523,9 @@ async function adminTransferRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string };
     const parsed = reasonSchema.safeParse(request.body);
     if (!parsed.success) {
-      return reply
-        .code(400)
-        .send({
-          error: "Un message explicatif est obligatoire pour mettre un virement en attente.",
-        });
+      return reply.code(400).send({
+        error: "Un message explicatif est obligatoire pour mettre un virement en attente.",
+      });
     }
 
     const transfer = await loadActionable(id, reply);

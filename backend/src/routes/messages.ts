@@ -2258,11 +2258,9 @@ async function adminMessageRoutes(app: FastifyInstance) {
       },
     });
     if (revendication.count === 0) {
-      return reply
-        .code(409)
-        .send({
-          error: "Cette pièce jointe a déjà été supprimée entre-temps. Rechargez la conversation.",
-        });
+      return reply.code(409).send({
+        error: "Cette pièce jointe a déjà été supprimée entre-temps. Rechargez la conversation.",
+      });
     }
 
     /* ⚠️ LA TRACE EST ÉCRITE ENTRE LA LIGNE ET LE FICHIER. Avant la ligne, elle
