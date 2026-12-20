@@ -103,6 +103,17 @@ export const LOGIN_MODE_FOND_DEFAUT: (typeof LOGIN_MODES_FOND)[number] = "aucun"
  */
 export const THEME_PRESETS_AUTORISES = [
   "defaut",
+  /* ----- Les DEUX thèmes officiels OpenBanking ----------------------------
+     MODERN EK : Qonto strict, noir/blanc, pilule, cards radius 20. Base de
+                 shared/theme.css posée par les PR #42-53. Chargement
+                 explicite pour lier formellement une banque à cette charte.
+     CLASSIC EK : Shambank historique, vert forêt + crème + or, boutons
+                  rectangulaires radius 8, titres légers, Montserrat.
+     Le super admin choisit l'un des deux par banque depuis l'écran
+     admin-panel/site.html (section Thème). ---------------------------- */
+  "modern-ek",
+  "classic-ek",
+  /* ----- Presets historiques, conservés pour compatibilité ------------- */
   "pro-banque", // vert émeraude + rouge, Crédit Agricole / Santander
   "neo-sombre", // sombre gradient violet/magenta, Revolut / N26
   "banque-privee", // ivoire + or + serif Playfair, Rothschild / Pictet
