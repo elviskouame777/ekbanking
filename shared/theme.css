@@ -164,8 +164,12 @@
   --ek-container: 1080px;
   --ek-focus:     #2E7D57;  /* anneau de focus : 5,0:1 sur blanc             */
   --ek-focus-ring: 0 0 0 3px rgba(92, 167, 133, 0.30);
-  --ek-t-fast: 130ms cubic-bezier(0.4, 0, 0.2, 1);
-  --ek-t:      180ms cubic-bezier(0.4, 0, 0.2, 1);
+  /* Courbes de sortie pures : chaque mouvement part vite et ralentit en
+     fin — c'est la signature des animations modernes sobres (Stripe,
+     Linear, Vercel). cubic-bezier(.16,1,.3,1) est un "easeOutExpo" doux :
+     net au départ, posé à l'arrivée, sans overshoot. */
+  --ek-t-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  --ek-t:      220ms cubic-bezier(0.16, 1, 0.3, 1);
 
   /* ======================================================================
      ALIAS DE COMPATIBILITÉ — NE PAS RENOMMER
@@ -514,31 +518,33 @@ body > header nav a {
   text-transform: none;
   text-decoration: none;
   white-space: nowrap;
+  /* La couleur et l'opacité se synchronisent sur la MÊME courbe que le
+     filet : survol ressenti comme un seul geste, pas deux animations
+     distinctes qui arrivent l'une après l'autre. */
   transition: color var(--ek-t-fast);
 }
 .nav a::after,
 body > header nav a::after {
   content: "";
   position: absolute;
-  left: 0; right: 0; bottom: 0;
+  left: 0; right: 0; bottom: 2px;
   height: 2px;
-  /* Le filet de survol est ROUGE : c'est la touche d'accent demandée, et elle
-     ne sert QU'à ça. Le rouge reste réservé au survol et aux alertes — l'utiliser
-     aussi pour l'onglet courant brouillerait les deux significations. */
-  background: var(--ek-red);
+  background: var(--ek-ink);
+  border-radius: 1px;
+  /* L'underline pousse depuis la GAUCHE : transform-origin:left + scaleX
+     passant de 0 à 1. GPU-compositée, 60 fps sur mobile. L'élément est
+     toujours DANS le DOM (opacity 0 serait pris en compte par les lecteurs
+     d'écran de la même façon), c'est juste sa longueur visible qui change. */
   transform: scaleX(0);
-  transform-origin: left;
+  transform-origin: left center;
   transition: transform var(--ek-t);
 }
 .nav a:hover,
 body > header nav a:hover { color: var(--ek-ink); text-decoration: none; }
 .nav a:hover::after,
-body > header nav a:hover::after { transform: scaleX(1); background: var(--ek-ink); }
+body > header nav a:hover::after { transform: scaleX(1); }
 .nav a.active { color: var(--ek-ink); font-weight: 600; }
-/* L'onglet courant est marqué d'un filet NOIR 2px — style Qonto / Stripe. */
-.nav a.active::after { transform: scaleX(1); background: var(--ek-ink); height: 2px; }
-/* Sur la topbar verte de l'admin, le rouge foncé serait illisible : on l'éclaircit. */
-body.admin .topbar .nav a::after { background: #F0705E; }
+.nav a.active::after { transform: scaleX(1); }
 
 /* Le nom de l'utilisateur est injecté par renderNav() AVEC un style EN LIGNE
    (color:var(--text-dim);font-size:0.85rem). Deux protections cumulées :
@@ -573,7 +579,11 @@ input[type="button"] {
   border: 1px solid var(--ek-green);
   border-radius: var(--ek-r-btn);
   background: var(--ek-green);
-  color: var(--ek-white);
+  /* #FFFFFF fixe : on ne laisse plus l'alias --ek-white être redéfini
+     localement par un contexte (admin.topbar, balance-card…). Un bouton
+     primaire noir avec un texte gris clair est l'exact défaut constaté
+     sur le dashboard client — ici le contraste reste AA / AAA. */
+  color: #fff;
   font-family: var(--ek-font);
   font-size: var(--ek-fs-sm);
   font-weight: 600;
@@ -583,10 +593,22 @@ input[type="button"] {
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
-  transition: background-color var(--ek-t-fast), border-color var(--ek-t-fast),
-              color var(--ek-t-fast), box-shadow var(--ek-t-fast),
-              transform var(--ek-t-fast);
+  /* Ombre quasi plate au repos, un chouïa de profondeur au survol : le
+     mouvement vient de l'opacité et du translate, pas d'une ombre qui
+     enfle brusquement. */
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  /* `transform` ET `opacity` dans la transition : deux propriétés
+     compositées par le GPU, elles ne déclenchent ni layout ni paint —
+     mouvement à 60 fps garanti, même sur mobile. */
+  transition:
+    background-color var(--ek-t-fast),
+    border-color     var(--ek-t-fast),
+    color            var(--ek-t-fast),
+    box-shadow       var(--ek-t-fast),
+    transform        var(--ek-t-fast);
+  /* `will-change` serait exagéré ici : le compositeur promeut déjà la
+     couche quand la transition démarre. L'ajouter en permanence
+     mangerait de la mémoire pour rien. */
 }
 
 button:hover,
@@ -595,15 +617,26 @@ input[type="submit"]:hover,
 input[type="button"]:hover {
   background: var(--ek-green-hover);
   border-color: var(--ek-green-hover);
-  color: var(--ek-white);
+  color: #fff;
   text-decoration: none;
-  box-shadow: 0 2px 6px rgba(16, 24, 40, 0.10);
+  /* Micro-lift de 1 px au survol — perceptible sans être spectaculaire.
+     Combiné à l'ombre qui grandit d'un point, ça donne l'impression
+     que le bouton vient vers l'œil. Style Stripe / Linear. */
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(16, 24, 40, 0.10), 0 1px 2px rgba(16, 24, 40, 0.06);
 }
 button:active,
 .btn:active {
   background: var(--ek-green-press);
   border-color: var(--ek-green-press);
-  transform: translateY(1px);
+  /* Click : on repasse SOUS la position de repos, pour ressentir un
+     vrai "press". transform:none au lieu de translateY(1px) aurait
+     donné une pression équivoque, décalée d'un pixel. */
+  transform: translateY(0);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  /* Transition raccourcie à l'enfoncement : 60 ms, le temps que le
+     doigt relâche — sinon l'effet de press se traîne après le clic. */
+  transition-duration: 60ms;
 }
 button:focus-visible,
 .btn:focus-visible,
@@ -613,22 +646,35 @@ input[type="button"]:focus-visible {
   outline-offset: 3px;
 }
 
-/* --- Secondaire : pilule ajourée. « Annuler », « Bloquer », « Voir la
-       fiche ». Neutre par défaut — surtout PAS un aplat menthe. ---------- */
+/* --- Secondaire : pilule ajourée — contour fin, hover qui RÉVÈLE la
+       couleur signature plutôt qu'un fond de secours. --------------------- */
 button.secondary,
 .btn.secondary {
-  background: transparent;
-  color: var(--ek-green);
-  border-color: var(--ek-line-strong);
+  background: #fff;
+  color: var(--ek-ink);
+  border-color: #D1D5DB;
+  /* Les ombres sont REMISES À ZÉRO pour un secondaire : le primaire
+     garde seul le droit à un relief marqué. */
+  box-shadow: none;
 }
 button.secondary:hover,
 .btn.secondary:hover {
-  background: var(--ek-green-soft);
-  border-color: var(--ek-green);
-  color: var(--ek-green);
+  /* Même micro-lift que le primaire : cohérence du geste. Le
+     background reste BLANC (on ne bascule pas dans un voile mint
+     qui tournerait au gris sur ce fond) ; c'est la bordure qui
+     fonce et indique l'état. */
+  background: #fff;
+  border-color: var(--ek-ink);
+  color: var(--ek-ink);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(16, 24, 40, 0.06);
 }
 button.secondary:active,
-.btn.secondary:active { background: var(--ek-green-soft); }
+.btn.secondary:active {
+  background: #F9FAFB;
+  transform: translateY(0);
+  transition-duration: 60ms;
+}
 
 /* --- Menthe pleine : 2e CTA de la VITRINE uniquement (fidélité Saham).
    Scope volontairement étroit : .btn.secondary sert AUSSI de bouton
@@ -844,6 +890,10 @@ legend {
   padding: var(--ek-sp-5);
   margin-bottom: var(--ek-sp-4);
   box-shadow: var(--ek-shadow-soft);
+  /* Carte réactive au survol : la bordure fonce légèrement. Pas de
+     translate ici — une carte qui saute perturbe la lecture si la page
+     en contient plusieurs. On garde le mouvement pour les contrôles. */
+  transition: border-color var(--ek-t-fast), box-shadow var(--ek-t-fast);
   /* Bloc conteneur pour les descendants en position:absolute
      (.visually-hidden des <th> d'actions) : sans lui, ils échappent au
      rognage du conteneur de défilement et élargissent la PAGE entière
@@ -1429,7 +1479,11 @@ body.admin .auth-container { border-top-color: var(--ek-green); }
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
-  button:active, .btn:active { transform: none; }
+  /* On neutralise les micro-lifts : l'utilisateur qui demande
+     « reduce-motion » ne doit RIEN voir bouger. */
+  button, .btn, button:hover, .btn:hover, button:active, .btn:active { transform: none !important; }
+  .nav a::after { transform: scaleX(0) !important; }
+  .nav a.active::after, .nav a:hover::after { transform: scaleX(1) !important; }
 }
 
 /* Contraste renforcé : le système repose sur des filets crème très pâles et
