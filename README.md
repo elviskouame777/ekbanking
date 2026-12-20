@@ -1,3 +1,5 @@
+[![CI](https://github.com/elviskouame777/ekbanking/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/elviskouame777/ekbanking/actions/workflows/ci.yml)
+
 # EKBANKING
 
 Plateforme de gestion de comptes bancaires à **validation manuelle admin** :
@@ -65,6 +67,18 @@ cd backend
 npm test           # une passe, exit code pour CI
 npm run test:watch # mode veille, relance sur chaque modification
 ```
+
+### Intégration continue
+
+Chaque **push sur main** et chaque **pull request** déclenche
+`.github/workflows/ci.yml`, qui lance successivement :
+`npx prisma generate`, `npm run typecheck`, `npm run build`, `npm test`.
+Un échec bloque la PR (une fois la protection de branche activée dans
+*Settings → Branches*). Le workflow tourne sur Node 22 LTS avec cache
+npm actif — la CI complète prend ~1 min.
+
+Le workflow de publication Docker (`docker-publish.yml`) tourne
+séparément, seulement sur `push main` + tags `v*.*.*`.
 
 ## Rotation du secret JWT (opération DevOps)
 
