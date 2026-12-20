@@ -144,5 +144,7 @@ export function normaliserTexteSaisi(brut: string): string {
  * l'écran du client.
  */
 export function normaliserLigneSaisie(brut: string): string {
-  return normaliserTexteSaisi(brut).replace(/\s*\n+\s*/g, " ").trim();
+  return normaliserTexteSaisi(brut)
+    .replace(/\s*\n+\s*/g, " ")
+    .trim();
 }

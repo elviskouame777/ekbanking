@@ -44,10 +44,7 @@ describe("montantPrime — par devise", () => {
     /* XOF/XAF ≈ 655 pour 1 EUR : une prime équivalente à ~8 EUR vaut
        ~5000 XOF, cohérent avec la table. On vérifie juste que ces deux
        devises donnent un montant SUPÉRIEUR aux devises fortes. */
-    const seuilDeviseForte = Math.max(
-      montantPrime("EUR"),
-      montantPrime("USD")
-    );
+    const seuilDeviseForte = Math.max(montantPrime("EUR"), montantPrime("USD"));
     expect(montantPrime("XOF")).toBeGreaterThan(seuilDeviseForte);
     expect(montantPrime("XAF")).toBeGreaterThan(seuilDeviseForte);
   });

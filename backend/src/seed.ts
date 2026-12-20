@@ -24,7 +24,9 @@ async function seedAdmin() {
     select: { id: true },
   });
   if (existing) {
-    console.log(`Admin déjà présent: ${env.seedAdminEmail} — nom inchangé (voir PUT /api/admin/profile/name).`);
+    console.log(
+      `Admin déjà présent: ${env.seedAdminEmail} — nom inchangé (voir PUT /api/admin/profile/name).`
+    );
     return;
   }
 
@@ -41,7 +43,9 @@ async function seedAdmin() {
       role: "SUPERADMIN",
     },
   });
-  console.log(`Admin créé: ${env.seedAdminEmail} / ${env.seedAdminPassword} — nom affiché: « ${name} »`);
+  console.log(
+    `Admin créé: ${env.seedAdminEmail} / ${env.seedAdminPassword} — nom affiché: « ${name} »`
+  );
 }
 
 /**
@@ -202,7 +206,9 @@ async function seedEmailTemplates() {
 
   // skipDuplicates : deux instances qui démarrent en même temps ne se marchent pas dessus.
   await prisma.emailTemplate.createMany({ data: aCreer, skipDuplicates: true });
-  console.log(`${aCreer.length} modèle(s) d'e-mail créé(s): ${aCreer.map((t) => t.cle).join(", ")}`);
+  console.log(
+    `${aCreer.length} modèle(s) d'e-mail créé(s): ${aCreer.map((t) => t.cle).join(", ")}`
+  );
 }
 
 async function main() {

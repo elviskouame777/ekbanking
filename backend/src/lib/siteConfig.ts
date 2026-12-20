@@ -103,13 +103,13 @@ export const LOGIN_MODE_FOND_DEFAUT: (typeof LOGIN_MODES_FOND)[number] = "aucun"
  */
 export const THEME_PRESETS_AUTORISES = [
   "defaut",
-  "pro-banque",              // vert émeraude + rouge, Crédit Agricole / Santander
-  "neo-sombre",              // sombre gradient violet/magenta, Revolut / N26
-  "banque-privee",           // ivoire + or + serif Playfair, Rothschild / Pictet
-  "afrique-premium",         // terracotta + bronze + motif wax, Wave / Orange Money
-  "banque-fr-classique",     // vert + double bandeau noir, BNP / SG / LCL
-  "banque-ca-royale",        // bleu royal + jaune or, RBC / Scotiabank
-  "cooperative-mutualiste",  // vert bouteille + crème serif, Desjardins / CM
+  "pro-banque", // vert émeraude + rouge, Crédit Agricole / Santander
+  "neo-sombre", // sombre gradient violet/magenta, Revolut / N26
+  "banque-privee", // ivoire + or + serif Playfair, Rothschild / Pictet
+  "afrique-premium", // terracotta + bronze + motif wax, Wave / Orange Money
+  "banque-fr-classique", // vert + double bandeau noir, BNP / SG / LCL
+  "banque-ca-royale", // bleu royal + jaune or, RBC / Scotiabank
+  "cooperative-mutualiste", // vert bouteille + crème serif, Desjardins / CM
 ] as const;
 export const THEME_PRESET_DEFAUT: (typeof THEME_PRESETS_AUTORISES)[number] = "defaut";
 
@@ -128,13 +128,13 @@ export function bornerPreset(valeur: unknown): (typeof THEME_PRESETS_AUTORISES)[
  */
 export const LOGIN_LAYOUTS_AUTORISES = [
   "defaut",
-  "split",              // aside vert + formulaire blanc, 50/50
-  "centered",           // carte flottante blanche au centre
-  "glass-card",         // skyline SVG + carte glassmorphism blur
-  "sidebar-narrow",     // image 70% à gauche + formulaire 30% à droite
-  "fullscreen-steps",   // plein écran dark, champ mono XL, barre d'étape
-  "qr-first",           // QR mis en avant, numéro en fallback
-  "biometric-first",    // pastille biométrique pulse + fallback
+  "split", // aside vert + formulaire blanc, 50/50
+  "centered", // carte flottante blanche au centre
+  "glass-card", // skyline SVG + carte glassmorphism blur
+  "sidebar-narrow", // image 70% à gauche + formulaire 30% à droite
+  "fullscreen-steps", // plein écran dark, champ mono XL, barre d'étape
+  "qr-first", // QR mis en avant, numéro en fallback
+  "biometric-first", // pastille biométrique pulse + fallback
 ] as const;
 export const LOGIN_LAYOUT_DEFAUT: (typeof LOGIN_LAYOUTS_AUTORISES)[number] = "defaut";
 

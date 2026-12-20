@@ -9,10 +9,7 @@ import { notify } from "../lib/notifications.js";
 import { notifierTelegram, nomAdmin } from "../lib/telegram.js";
 import { alerterSecuriteParEmail } from "../lib/mailer.js";
 import { NOMBRE_CODES_SECOURS, compterCodesSecoursRestants } from "../lib/totp.js";
-import {
-  attenteConnexionPourNumero,
-  effacerEchecsConnexionPourNumero,
-} from "./auth.js";
+import { attenteConnexionPourNumero, effacerEchecsConnexionPourNumero } from "./auth.js";
 import {
   attenteConnexionDuNumero,
   delaiLisible,

@@ -296,7 +296,10 @@ await app.register(fastifyStatic, {
   // @fastify/static appelle setHeaders(reply, path, stat) avec une FastifyReply :
   // on passe donc par reply.header(), pas par res.setHeader().
   setHeaders(reply) {
-    reply.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    reply.header(
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    );
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Cache-Control", "public, max-age=300");
   },
@@ -322,10 +325,7 @@ app.addHook("onSend", async (_req, reply, payload) => {
   reply.header("X-Content-Type-Options", "nosniff");
   reply.header("Referrer-Policy", "strict-origin-when-cross-origin");
   reply.header("X-Frame-Options", "DENY");
-  reply.header(
-    "Permissions-Policy",
-    "geolocation=(), microphone=(), camera=(), payment=()"
-  );
+  reply.header("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()");
   /* CSP seulement sur HTML : poser sur du JSON/CSS/JS/images ne sert à
      rien et complique le debug. On ne touche pas aux CSP déjà posées
      (uploads). */

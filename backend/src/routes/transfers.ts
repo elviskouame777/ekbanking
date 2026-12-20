@@ -474,7 +474,10 @@ const transferCreateSchema = z
    désormais sur le dernier jour du mois cible. */
 function ajouterMoisClampe(d: Date, n: number): Date {
   const jour = d.getDate();
-  const h = d.getHours(), m = d.getMinutes(), s = d.getSeconds(), ms = d.getMilliseconds();
+  const h = d.getHours(),
+    m = d.getMinutes(),
+    s = d.getSeconds(),
+    ms = d.getMilliseconds();
   /* On pose d'abord le jour 1 pour éviter l'overflow pendant le setMonth. */
   const base = new Date(d.getFullYear(), d.getMonth() + n, 1, h, m, s, ms);
   const dernierJour = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
@@ -523,7 +526,10 @@ async function clientTransferRoutes(app: FastifyInstance) {
   async function loadOwnTransfer(userId: string, transferId: string, mustBeSender: boolean) {
     const transfer = await prisma.transfer.findUnique({
       where: { id: transferId },
-      include: { fromAccount: { select: { userId: true } }, toAccount: { select: { userId: true } } },
+      include: {
+        fromAccount: { select: { userId: true } },
+        toAccount: { select: { userId: true } },
+      },
     });
     if (!transfer) return null;
     const isSender = transfer.fromAccount?.userId === userId;
@@ -662,7 +668,8 @@ async function clientTransferRoutes(app: FastifyInstance) {
       bankName = data.bankName ?? null;
       if (!iban && !bankName) {
         return reply.code(400).send({
-          error: "Un bénéficiaire externe demande un IBAN valide ou, à défaut, les coordonnées bancaires.",
+          error:
+            "Un bénéficiaire externe demande un IBAN valide ou, à défaut, les coordonnées bancaires.",
         });
       }
     }
@@ -800,18 +807,13 @@ async function clientTransferRoutes(app: FastifyInstance) {
         where: {
           userId,
           revokedAt: null,
-          OR: [
-            { role: "CO_OWNER" },
-            { role: "MANDATAIRE", canInitiateTransfers: true },
-          ],
+          OR: [{ role: "CO_OWNER" }, { role: "MANDATAIRE", canInitiateTransfers: true }],
         },
         include: { account: true },
       }),
     ]);
     const vus = new Set(owned.map((a) => a.id));
-    const partages = memberships
-      .filter((m) => !vus.has(m.account.id))
-      .map((m) => m.account);
+    const partages = memberships.filter((m) => !vus.has(m.account.id)).map((m) => m.account);
     const accounts = [...owned, ...partages];
     if (accounts.length === 0) return reply.code(404).send({ error: "Aucun compte disponible" });
 
@@ -1067,8 +1069,7 @@ async function clientTransferRoutes(app: FastifyInstance) {
            il s'affiche dans le back-office là où le conseiller décide d'ouvrir,
            et un caractère bidirectionnel y retournait le nom lu. Même filtre que
            la messagerie et que la pièce du dossier. */
-        documentOriginalName:
-          normaliserNomDepose(file.filename).slice(0, 200) || "justificatif",
+        documentOriginalName: normaliserNomDepose(file.filename).slice(0, 200) || "justificatif",
         documentMimeType: stored.mimeType,
         documentUploadedAt: new Date(),
         documentVerifiedAt: null,
@@ -1234,9 +1235,12 @@ async function adminTransferRoutes(app: FastifyInstance) {
         de: transfer.progress,
         vers: target,
       });
-      alerterDecisionVirement("Étape de validation franchie", updated, () => nomAdmin(request.auth!.sub), [
-        { label: "Avancement", valeur: `${transfer.progress} % → ${target} %` },
-      ]);
+      alerterDecisionVirement(
+        "Étape de validation franchie",
+        updated,
+        () => nomAdmin(request.auth!.sub),
+        [{ label: "Avancement", valeur: `${transfer.progress} % → ${target} %` }]
+      );
       return reply.send({ message: `Étape validée : ${target} %`, transfer: updated });
     }
 
@@ -1311,7 +1315,8 @@ async function adminTransferRoutes(app: FastifyInstance) {
       if (err instanceof TransferRuleError) return reply.code(409).send({ error: err.message });
       if (err instanceof InsufficientFundsError) {
         return reply.code(409).send({
-          error: "Solde devenu insuffisant au moment de l'exécution. Le virement n'a pas été exécuté.",
+          error:
+            "Solde devenu insuffisant au moment de l'exécution. Le virement n'a pas été exécuté.",
         });
       }
       return reply.code(400).send({ error: (err as Error).message });
@@ -1321,9 +1326,12 @@ async function adminTransferRoutes(app: FastifyInstance) {
       montant: transfer.amount.toString(),
       devise: transfer.currency,
     });
-    alerterDecisionVirement("Virement EXÉCUTÉ (100 %)", completed, () => nomAdmin(request.auth!.sub), [
-      "L'argent a été débité : cette opération est définitive.",
-    ]);
+    alerterDecisionVirement(
+      "Virement EXÉCUTÉ (100 %)",
+      completed,
+      () => nomAdmin(request.auth!.sub),
+      ["L'argent a été débité : cette opération est définitive."]
+    );
     // Le client n'est prévenu QU'ICI, à l'exécution effective. Les paliers
     // intermédiaires (25 / 50 / 75 %) ne déclenchent aucun courrier : un e-mail
     // à chaque étape noierait le client et étalerait son activité bancaire.
@@ -1438,7 +1446,10 @@ async function adminTransferRoutes(app: FastifyInstance) {
       data: { codeVerifiedAt: new Date(), requirement: "NONE" },
     });
     await logAdminAction(request.auth!.sub, "VERIFY_TRANSFER_CODE", "Transfer", id);
-    return reply.send({ message: "Code vérifié. Vous pouvez poursuivre la validation.", transfer: updated });
+    return reply.send({
+      message: "Code vérifié. Vous pouvez poursuivre la validation.",
+      transfer: updated,
+    });
   });
 
   // ── 3. Demander un justificatif ──────────────────────────
@@ -1488,7 +1499,9 @@ async function adminTransferRoutes(app: FastifyInstance) {
     if (!transfer) return reply;
 
     if (transfer.requirement !== "DOCUMENT") {
-      return reply.code(409).send({ error: "Aucun justificatif n'a été demandé pour ce virement." });
+      return reply
+        .code(409)
+        .send({ error: "Aucun justificatif n'a été demandé pour ce virement." });
     }
     if (!transfer.documentPath) {
       return reply.code(400).send({ error: "Le client n'a pas encore téléversé de justificatif." });
@@ -1512,7 +1525,9 @@ async function adminTransferRoutes(app: FastifyInstance) {
     if (!parsed.success) {
       return reply
         .code(400)
-        .send({ error: "Un message explicatif est obligatoire pour mettre un virement en attente." });
+        .send({
+          error: "Un message explicatif est obligatoire pour mettre un virement en attente.",
+        });
     }
 
     const transfer = await loadActionable(id, reply);
@@ -1606,9 +1621,12 @@ async function adminTransferRoutes(app: FastifyInstance) {
     await logAdminAction(request.auth!.sub, "CANCEL_TRANSFER", "Transfer", id, {
       reason: parsed.data.reason,
     });
-    alerterDecisionVirement("Virement annulé par un administrateur", updated, () => nomAdmin(request.auth!.sub), [
-      { label: "Motif", valeur: parsed.data.reason },
-    ]);
+    alerterDecisionVirement(
+      "Virement annulé par un administrateur",
+      updated,
+      () => nomAdmin(request.auth!.sub),
+      [{ label: "Motif", valeur: parsed.data.reason }]
+    );
     return reply.send({ message: "Virement annulé.", transfer: updated });
   });
 
@@ -1647,12 +1665,16 @@ async function adminTransferRoutes(app: FastifyInstance) {
       data: { status: "ACTIVE", approvedAt: new Date(), approvedById: request.auth!.sub },
     });
     await logAdminAction(request.auth!.sub, "APPROVE_BENEFICIARY", "Beneficiary", id);
-    notifierTelegram("beneficiaire_ajoute", "Bénéficiaire débloqué par un administrateur", async () => [
-      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
-      { label: "Client", valeur: await nomClient(updated.userId) },
-      { label: "Bénéficiaire", valeur: updated.label },
-      "Le gel de 24 h est levé : il est utilisable immédiatement.",
-    ]);
+    notifierTelegram(
+      "beneficiaire_ajoute",
+      "Bénéficiaire débloqué par un administrateur",
+      async () => [
+        { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+        { label: "Client", valeur: await nomClient(updated.userId) },
+        { label: "Bénéficiaire", valeur: updated.label },
+        "Le gel de 24 h est levé : il est utilisable immédiatement.",
+      ]
+    );
     return reply.send({
       message: "Bénéficiaire débloqué : il est utilisable immédiatement.",
       beneficiary: beneficiaryView(updated),
@@ -1669,12 +1691,16 @@ async function adminTransferRoutes(app: FastifyInstance) {
 
     const updated = await prisma.beneficiary.update({ where: { id }, data: { status: "BLOCKED" } });
     await logAdminAction(request.auth!.sub, "BLOCK_BENEFICIARY", "Beneficiary", id);
-    notifierTelegram("beneficiaire_ajoute", "Bénéficiaire bloqué par un administrateur", async () => [
-      { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
-      { label: "Client", valeur: await nomClient(updated.userId) },
-      { label: "Bénéficiaire", valeur: updated.label },
-      "Plus aucun virement ne peut le viser.",
-    ]);
+    notifierTelegram(
+      "beneficiaire_ajoute",
+      "Bénéficiaire bloqué par un administrateur",
+      async () => [
+        { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
+        { label: "Client", valeur: await nomClient(updated.userId) },
+        { label: "Bénéficiaire", valeur: updated.label },
+        "Plus aucun virement ne peut le viser.",
+      ]
+    );
     return reply.send({
       message: "Bénéficiaire bloqué : plus aucun virement ne peut le viser.",
       beneficiary: beneficiaryView(updated),

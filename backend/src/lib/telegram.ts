@@ -67,7 +67,11 @@ export const TELEGRAM_EVENEMENTS = [
    * la banque (voir l'en-tête « CONFIDENTIALITÉ » de ce fichier). Le contenu
    * d'une correspondance entre un titulaire et son conseiller ne sort pas.
    */
-  { cle: "message_client", libelle: "Message d'un client dans la messagerie sécurisée", emoji: "💬" },
+  {
+    cle: "message_client",
+    libelle: "Message d'un client dans la messagerie sécurisée",
+    emoji: "💬",
+  },
   {
     cle: "securite",
     libelle: "Sécurité (double authentification, suspension, blocage de compte)",
@@ -233,9 +237,10 @@ async function appelerSendMessage(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
-    const donnees = (await reponse.json().catch(() => null)) as
-      | { ok?: boolean; description?: string }
-      | null;
+    const donnees = (await reponse.json().catch(() => null)) as {
+      ok?: boolean;
+      description?: string;
+    } | null;
 
     if (reponse.ok && donnees?.ok === true) return { ok: true };
 
@@ -254,7 +259,10 @@ async function appelerSendMessage(
   } catch (err) {
     const nom = err instanceof Error ? err.name : "";
     if (nom === "TimeoutError" || nom === "AbortError") {
-      return { ok: false, description: `Telegram n'a pas répondu en ${TIMEOUT_MS / 1000} secondes.` };
+      return {
+        ok: false,
+        description: `Telegram n'a pas répondu en ${TIMEOUT_MS / 1000} secondes.`,
+      };
     }
     const raison = err instanceof Error ? err.message : String(err);
     return { ok: false, description: masquerJeton(raison, jeton) };
@@ -303,7 +311,9 @@ export async function envoyerTelegram(
     }
   } catch (err) {
     const raison = err instanceof Error ? err.message : String(err);
-    console.warn(`[telegram] Alerte « ${evenement} » abandonnée — ${masquerJeton(raison, jetonUtilise)}`);
+    console.warn(
+      `[telegram] Alerte « ${evenement} » abandonnée — ${masquerJeton(raison, jetonUtilise)}`
+    );
   }
 }
 

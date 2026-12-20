@@ -464,8 +464,16 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
   // ── Bloc identité ────────────────────────────────────
   const hautBloc = doc.y;
   doc.fontSize(9).fillColor(GRIS).font("Helvetica").text("TITULAIRE", 48, hautBloc);
-  doc.fontSize(11).fillColor(ENCRE).font("Helvetica-Bold").text(d.titulaire.nom, 48, hautBloc + 13);
-  doc.fontSize(9).fillColor(GRIS).font("Helvetica").text(d.titulaire.email, 48, hautBloc + 28);
+  doc
+    .fontSize(11)
+    .fillColor(ENCRE)
+    .font("Helvetica-Bold")
+    .text(d.titulaire.nom, 48, hautBloc + 13);
+  doc
+    .fontSize(9)
+    .fillColor(GRIS)
+    .font("Helvetica")
+    .text(d.titulaire.email, 48, hautBloc + 28);
   if (d.titulaire.numeroClient) {
     doc
       .fontSize(9)
@@ -497,12 +505,11 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
     .fontSize(9)
     .fillColor(GRIS)
     .font("Helvetica")
-    .text(
-      `Période du ${dateFr(d.periode.du)} au ${dateFr(d.periode.au)}`,
-      60,
-      yBandeau + 11
-    );
-  doc.fontSize(9).fillColor(GRIS).text("SOLDE AU TERME DE LA PÉRIODE", 60, yBandeau + 26);
+    .text(`Période du ${dateFr(d.periode.du)} au ${dateFr(d.periode.au)}`, 60, yBandeau + 11);
+  doc
+    .fontSize(9)
+    .fillColor(GRIS)
+    .text("SOLDE AU TERME DE LA PÉRIODE", 60, yBandeau + 26);
   /* ⚠️ LE SOLDE RESTE EN ENCRE, IL NE PASSE PAS AU ROUGE DE MARQUE.
      C'est le seul endroit du lot où la consigne « rouge et blanc » devait être
      refusée, et pour une raison bancaire, pas graphique : dans un relevé, un
@@ -579,12 +586,10 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
       width: LARGEUR.credit,
       align: "right",
     });
-    doc
-      .fillColor(GRIS)
-      .text(euros(e.balanceAfter, d.compte.currency), X.solde, y, {
-        width: LARGEUR.solde,
-        align: "right",
-      });
+    doc.fillColor(GRIS).text(euros(e.balanceAfter, d.compte.currency), X.solde, y, {
+      width: LARGEUR.solde,
+      align: "right",
+    });
 
     doc.y = y + 15;
     doc
@@ -673,7 +678,11 @@ export async function genererAttestationIban(d: DonneesIban): Promise<Buffer> {
   ligne("NUMÉRO DE COMPTE INTERNE", d.compte.accountNumber, y0 + 124);
 
   const colonneD = 48 + largeur / 2 + 10;
-  doc.fontSize(8.5).fillColor(GRIS).font("Helvetica").text("DEVISE DU COMPTE", colonneD, y0 + 124);
+  doc
+    .fontSize(8.5)
+    .fillColor(GRIS)
+    .font("Helvetica")
+    .text("DEVISE DU COMPTE", colonneD, y0 + 124);
   doc
     .fontSize(10)
     .fillColor(ENCRE)
@@ -681,8 +690,15 @@ export async function genererAttestationIban(d: DonneesIban): Promise<Buffer> {
     .text(d.compte.currency, colonneD, y0 + 136);
 
   if (d.bic) {
-    doc.fontSize(8.5).fillColor(GRIS).font("Helvetica").text("BIC", colonneD, y0 + 82);
-    doc.fontSize(10).fillColor(ENCRE).text(d.bic, colonneD, y0 + 94);
+    doc
+      .fontSize(8.5)
+      .fillColor(GRIS)
+      .font("Helvetica")
+      .text("BIC", colonneD, y0 + 82);
+    doc
+      .fontSize(10)
+      .fillColor(ENCRE)
+      .text(d.bic, colonneD, y0 + 94);
   }
 
   doc.y = y0 + hauteur + 24;
@@ -936,7 +952,10 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
   ): number => {
     doc.fontSize(8).fillColor(GRIS).font("Helvetica");
     doc.text(libelle, x, y, { width: largeurChamp, lineBreak: false });
-    doc.fontSize(gras ? 13 : 10).fillColor(ENCRE).font(gras ? "Helvetica-Bold" : "Helvetica");
+    doc
+      .fontSize(gras ? 13 : 10)
+      .fillColor(ENCRE)
+      .font(gras ? "Helvetica-Bold" : "Helvetica");
     const h = doc.heightOfString(valeur, { width: largeurChamp });
     doc.text(valeur, x, y + 11, { width: largeurChamp });
     return y + 11 + h + 10;
@@ -980,7 +999,14 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
   let yG = y0 + 42;
   let yD = y0 + 42;
   yG = champ(gauche, yG, largeurCol, "RÉFÉRENCE DE L'OPÉRATION", d.reference, true);
-  yD = champ(colonneD, yD, largeurCol, "MONTANT", euros(d.virement.amount, d.virement.currency), true);
+  yD = champ(
+    colonneD,
+    yD,
+    largeurCol,
+    "MONTANT",
+    euros(d.virement.amount, d.virement.currency),
+    true
+  );
 
   yG = champ(gauche, yG, largeurCol, "DATE DE L'ORDRE", dateHeureFr(d.virement.requestedAt));
   yD = champ(colonneD, yD, largeurCol, "NATURE", typeVirement(d.virement.kind));
@@ -992,7 +1018,10 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
     yG = champ(gauche, yG, largeurCol, "DATE D'EXÉCUTION", dateHeureFr(d.virement.completedAt));
   } else if (d.virement.status === "REJECTED" && d.virement.decidedAt) {
     yG = champ(gauche, yG, largeurCol, "DATE DU REFUS", dateHeureFr(d.virement.decidedAt));
-  } else if (d.virement.status === "CANCELLED" && (d.virement.cancelledAt || d.virement.decidedAt)) {
+  } else if (
+    d.virement.status === "CANCELLED" &&
+    (d.virement.cancelledAt || d.virement.decidedAt)
+  ) {
     yG = champ(
       gauche,
       yG,
@@ -1025,7 +1054,11 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
   }
 
   const yFin = Math.max(yG, yD) + 4;
-  doc.roundedRect(48, y0, largeur, yFin - y0, 8).lineWidth(1).strokeColor(ROUGE_MARQUE).stroke();
+  doc
+    .roundedRect(48, y0, largeur, yFin - y0, 8)
+    .lineWidth(1)
+    .strokeColor(ROUGE_MARQUE)
+    .stroke();
   doc.y = yFin + 20;
 
   // ── Les deux parties ────────────────────────────────────────────────
@@ -1067,7 +1100,13 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
   // ── Motif du client ─────────────────────────────────────────────────
   if (d.virement.note) {
     assurerPlace(60);
-    doc.y = champ(gauche, doc.y, largeur - 28, "MOTIF INDIQUÉ PAR LE DONNEUR D'ORDRE", d.virement.note);
+    doc.y = champ(
+      gauche,
+      doc.y,
+      largeur - 28,
+      "MOTIF INDIQUÉ PAR LE DONNEUR D'ORDRE",
+      d.virement.note
+    );
   }
 
   // ── Message de la banque (refus, annulation, mise en attente) ────────

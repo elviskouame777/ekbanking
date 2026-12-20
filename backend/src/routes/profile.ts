@@ -364,7 +364,10 @@ export async function profileRoutes(app: FastifyInstance) {
       `L'adresse email de votre espace client est désormais ${newEmail}. Si vous n'êtes pas à l'origine de ce changement, contactez immédiatement votre conseiller.`,
       "/app/profile.html"
     );
-    await logClientAction(app, user.id, "CLIENT_EMAIL_CHANGED", { from: previousEmail, to: newEmail });
+    await logClientAction(app, user.id, "CLIENT_EMAIL_CHANGED", {
+      from: previousEmail,
+      to: newEmail,
+    });
 
     // Nouveau lien de confirmation vers la NOUVELLE boîte. Ne lève jamais : un
     // courrier qui ne part pas n'annule pas le changement d'adresse (le filet

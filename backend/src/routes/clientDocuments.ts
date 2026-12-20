@@ -79,7 +79,8 @@ export const TYPES_PIECES: TypePiece[] = [
   {
     code: "RESIDENCE_PERMIT",
     libelle: "Titre de séjour",
-    precision: "Recto et verso, en cours de validité. Pour les titulaires non ressortissants du pays de résidence.",
+    precision:
+      "Recto et verso, en cours de validité. Pour les titulaires non ressortissants du pays de résidence.",
     requis: false,
   },
   {
@@ -92,7 +93,8 @@ export const TYPES_PIECES: TypePiece[] = [
   {
     code: "INCOME_PROOF",
     libelle: "Justificatif de revenus",
-    precision: "Trois derniers bulletins de salaire, ou attestation de revenus si vous êtes non salarié.",
+    precision:
+      "Trois derniers bulletins de salaire, ou attestation de revenus si vous êtes non salarié.",
     requis: false,
   },
   {
@@ -104,13 +106,15 @@ export const TYPES_PIECES: TypePiece[] = [
   {
     code: "EXTERNAL_BANK_DETAILS",
     libelle: "Relevé d'identité bancaire externe",
-    precision: "RIB d'un compte ouvert à votre nom dans un autre établissement, si un virement externe l'exige.",
+    precision:
+      "RIB d'un compte ouvert à votre nom dans un autre établissement, si un virement externe l'exige.",
     requis: false,
   },
   {
     code: "OTHER",
     libelle: "Autre pièce",
-    precision: "Toute pièce demandée par votre conseiller et qui n'entre dans aucune des catégories ci-dessus.",
+    precision:
+      "Toute pièce demandée par votre conseiller et qui n'entre dans aucune des catégories ci-dessus.",
     requis: false,
   },
 ];
@@ -572,10 +576,16 @@ async function adminDocumentRoutes(app: FastifyInstance) {
 
     // Journalisé AVANT l'envoi : une fois le flux binaire parti, plus rien ne
     // garantit qu'un travail asynchrone restant s'exécute.
-    await logAdminAction(request.auth!.sub, "DOWNLOAD_CLIENT_DOCUMENT", "ClientDocument", piece.id, {
-      type: piece.kind,
-      client: piece.userId,
-    });
+    await logAdminAction(
+      request.auth!.sub,
+      "DOWNLOAD_CLIENT_DOCUMENT",
+      "ClientDocument",
+      piece.id,
+      {
+        type: piece.kind,
+        client: piece.userId,
+      }
+    );
 
     return envoyerPiece(reply, piece, buffer);
   });
@@ -629,11 +639,17 @@ async function adminDocumentRoutes(app: FastifyInstance) {
       });
     }
 
-    await logAdminAction(request.auth!.sub, valide ? "APPROVE_CLIENT_DOCUMENT" : "REJECT_CLIENT_DOCUMENT", "ClientDocument", piece.id, {
-      type: piece.kind,
-      client: piece.userId,
-      motif: parsed.data.note,
-    });
+    await logAdminAction(
+      request.auth!.sub,
+      valide ? "APPROVE_CLIENT_DOCUMENT" : "REJECT_CLIENT_DOCUMENT",
+      "ClientDocument",
+      piece.id,
+      {
+        type: piece.kind,
+        client: piece.userId,
+        motif: parsed.data.note,
+      }
+    );
 
     // Le titulaire est prévenu dans son espace : sans cela, une pièce refusée
     // resterait un blocage muet — il croirait son dossier complet.
@@ -644,7 +660,7 @@ async function adminDocumentRoutes(app: FastifyInstance) {
       valide
         ? `Votre pièce « ${libellePiece(piece.kind)} » a été validée par votre conseiller.`
         : `Votre pièce « ${libellePiece(piece.kind)} » a été refusée. Motif : ${parsed.data.note}. ` +
-          `Déposez une nouvelle version depuis votre dossier client.`,
+            `Déposez une nouvelle version depuis votre dossier client.`,
       "/app/documents.html"
     );
 
@@ -666,7 +682,9 @@ async function adminDocumentRoutes(app: FastifyInstance) {
     });
 
     return reply.send({
-      message: valide ? "Pièce validée. Le client en a été informé." : "Pièce refusée. Le motif a été transmis au client.",
+      message: valide
+        ? "Pièce validée. Le client en a été informé."
+        : "Pièce refusée. Le motif a été transmis au client.",
       document: vueClient(maj),
     });
   });
@@ -705,13 +723,21 @@ async function adminDocumentRoutes(app: FastifyInstance) {
          mot anglais qu'aucun conseiller n'a à lire. La règle est la même que
          pour le refus — on dit ce qu'il faut faire, en français. */
       return reply.code(400).send({
-        error: "Un motif écrit est obligatoire pour supprimer une pièce du dossier (5 caractères au moins).",
+        error:
+          "Un motif écrit est obligatoire pour supprimer une pièce du dossier (5 caractères au moins).",
       });
     }
 
     const piece = await prisma.clientDocument.findUnique({
       where: { id },
-      select: { id: true, kind: true, userId: true, status: true, storedName: true, originalName: true },
+      select: {
+        id: true,
+        kind: true,
+        userId: true,
+        status: true,
+        storedName: true,
+        originalName: true,
+      },
     });
     if (!piece) return reply.code(404).send({ error: "Pièce introuvable" });
 

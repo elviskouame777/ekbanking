@@ -39,13 +39,13 @@ import { prisma } from "./prisma.js";
  * convertible hors-ligne par un admin plus tard.
  */
 const PRIMES_PAR_DEVISE: Record<string, number> = {
-  XOF: 5_000,  // ≈ 7,60 €
-  XAF: 5_000,  // ≈ 7,60 €
-  EUR: 8,      // 8 €
-  USD: 9,      // 9 $
-  GBP: 7,      // 7 £
-  CAD: 11,     // 11 CAD
-  CHF: 8,      // 8 CHF
+  XOF: 5_000, // ≈ 7,60 €
+  XAF: 5_000, // ≈ 7,60 €
+  EUR: 8, // 8 €
+  USD: 9, // 9 $
+  GBP: 7, // 7 £
+  CAD: 11, // 11 CAD
+  CHF: 8, // 8 CHF
 };
 const PRIME_FALLBACK = 1; // 1 unité majeure dans la devise du compte
 
@@ -60,7 +60,7 @@ export { PRIMES_PAR_DEVISE, PRIME_FALLBACK };
 
 export async function distribuerPrimesParrainage(
   log: FastifyBaseLogger,
-  now: Date = new Date(),
+  now: Date = new Date()
 ): Promise<number> {
   /* On cherche les FILLEULS qui :
      1. ont un parrain (referredByUserId non null)
@@ -80,7 +80,9 @@ export async function distribuerPrimesParrainage(
       },
     },
     select: {
-      id: true, firstName: true, referredByUserId: true,
+      id: true,
+      firstName: true,
+      referredByUserId: true,
     },
     take: 100, // on borne pour qu'un tick ne monopolise pas la DB
   });
@@ -115,8 +117,10 @@ export async function distribuerPrimesParrainage(
           });
         }
         if (!compteParrain) {
-          log.warn({ parrainId: f.referredByUserId, filleulId: f.id },
-            "Parrain sans compte actif — prime différée au prochain tick.");
+          log.warn(
+            { parrainId: f.referredByUserId, filleulId: f.id },
+            "Parrain sans compte actif — prime différée au prochain tick."
+          );
           return;
         }
 
@@ -151,10 +155,15 @@ export async function distribuerPrimesParrainage(
           },
         });
         versees++;
-        log.info({
-          parrainId: f.referredByUserId, filleulId: f.id,
-          montant, devise: compteParrain.currency,
-        }, "Prime de parrainage versée.");
+        log.info(
+          {
+            parrainId: f.referredByUserId,
+            filleulId: f.id,
+            montant,
+            devise: compteParrain.currency,
+          },
+          "Prime de parrainage versée."
+        );
       });
     } catch (err) {
       log.error({ err, filleulId: f.id }, "Erreur lors du versement de la prime.");
@@ -174,12 +183,13 @@ export function demarrerSchedulerParrainage(log: FastifyBaseLogger) {
      applique une migration. */
   setTimeout(() => {
     distribuerPrimesParrainage(log).catch((err) =>
-      log.error({ err }, "Scheduler parrainage: erreur initiale."));
+      log.error({ err }, "Scheduler parrainage: erreur initiale.")
+    );
     interval = setInterval(() => {
       distribuerPrimesParrainage(log).catch((err) =>
-        log.error({ err }, "Scheduler parrainage: erreur."));
+        log.error({ err }, "Scheduler parrainage: erreur.")
+      );
     }, periode);
   }, 60_000);
-  log.info({ periodeSec: secondes },
-    "Scheduler de prime de parrainage démarré.");
+  log.info({ periodeSec: secondes }, "Scheduler de prime de parrainage démarré.");
 }

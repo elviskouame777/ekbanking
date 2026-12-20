@@ -20,7 +20,10 @@ const colorSchema = z
   .string()
   .trim()
   .max(32)
-  .regex(/^(#[0-9a-fA-F]{6}|[a-zA-Z][a-zA-Z0-9-]*)$/u, "Couleur invalide : #RRGGBB ou nom de token CSS.");
+  .regex(
+    /^(#[0-9a-fA-F]{6}|[a-zA-Z][a-zA-Z0-9-]*)$/u,
+    "Couleur invalide : #RRGGBB ou nom de token CSS."
+  );
 
 const CATEGORY_KINDS = ["EXPENSE", "INCOME"] as const;
 const categoryCreateSchema = z.object({
@@ -363,16 +366,20 @@ export async function budgetRoutes(app: FastifyInstance) {
     };
     const lignes = [
       ["Date", "Compte", "Devise", "Type", "Montant", "Solde après", "Note", "Catégorie"].join(";"),
-      ...rows.map((r) => [
-        r.createdAt.toISOString(),
-        r.account.accountNumber,
-        r.account.currency,
-        r.type,
-        r.amount.toString(),
-        r.balanceAfter.toString(),
-        r.note ?? "",
-        r.category?.name ?? "",
-      ].map(esc).join(";")),
+      ...rows.map((r) =>
+        [
+          r.createdAt.toISOString(),
+          r.account.accountNumber,
+          r.account.currency,
+          r.type,
+          r.amount.toString(),
+          r.balanceAfter.toString(),
+          r.note ?? "",
+          r.category?.name ?? "",
+        ]
+          .map(esc)
+          .join(";")
+      ),
     ];
     /* BOM UTF-8 pour qu'Excel sous Windows interprète bien les accents. */
     const csv = "﻿" + lignes.join("\n");

@@ -228,7 +228,10 @@ const BUDGET_TRANSACTION = { timeout: 120_000, maxWait: 10_000 } as const;
 
 /** Refus PORTÉ PAR LA ROUTE : message lisible + code HTTP. */
 class SuppressionRefusee extends Error {
-  constructor(readonly code: number, message: string) {
+  constructor(
+    readonly code: number,
+    message: string
+  ) {
     super(message);
     this.name = "SuppressionRefusee";
   }
@@ -328,11 +331,13 @@ async function calculerImpact(
      from/toAccountId : c'est l'écriture qui porte l'argent, et c'est elle qu'il
      faut retirer. from/to sont ajoutés pour que les deux comptes soient annoncés
      même dans le cas dégradé d'un virement exécuté sans écriture. */
-  const ids = [...new Set([
-    ...ecritures.map((e) => e.accountId),
-    ...(t.fromAccountId ? [t.fromAccountId] : []),
-    ...(t.toAccountId && t.kind === "INTERNAL" ? [t.toAccountId] : []),
-  ])];
+  const ids = [
+    ...new Set([
+      ...ecritures.map((e) => e.accountId),
+      ...(t.fromAccountId ? [t.fromAccountId] : []),
+      ...(t.toAccountId && t.kind === "INTERNAL" ? [t.toAccountId] : []),
+    ]),
+  ];
 
   const comptes: CompteImpacte[] = [];
   const refus: string[] = [];

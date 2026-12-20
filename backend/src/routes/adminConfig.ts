@@ -74,7 +74,10 @@ const smtpSchema = z.object({
     .string()
     .max(200)
     .transform((v) => v.trim())
-    .refine((v) => v === "" || z.string().email().safeParse(v).success, "Adresse expéditrice invalide")
+    .refine(
+      (v) => v === "" || z.string().email().safeParse(v).success,
+      "Adresse expéditrice invalide"
+    )
     .transform((v) => (v === "" ? null : v))
     .nullable()
     .optional(),
@@ -395,7 +398,7 @@ export async function adminConfigRoutes(app: FastifyInstance) {
       aide:
         "Les variables s'écrivent {{nom}} et sont remplacées par du texte échappé : un nom de " +
         "client contenant des chevrons ne peut pas injecter de balise. Le corps est du HTML " +
-        "simple (<p>, <h1>, <ul>, <a>) ; un lien portant class=\"bouton\" devient le bouton de la banque.",
+        'simple (<p>, <h1>, <ul>, <a>) ; un lien portant class="bouton" devient le bouton de la banque.',
     };
   });
 
@@ -503,7 +506,9 @@ export async function adminConfigRoutes(app: FastifyInstance) {
       },
     });
 
-    await logAdminAction(request.auth!.sub, "RESET_EMAIL_TEMPLATE", "EmailTemplate", ligne.id, { cle });
+    await logAdminAction(request.auth!.sub, "RESET_EMAIL_TEMPLATE", "EmailTemplate", ligne.id, {
+      cle,
+    });
 
     const setting = await getSiteSetting();
     return {
@@ -585,12 +590,18 @@ export async function adminConfigRoutes(app: FastifyInstance) {
     });
 
     // Même règle qu'au-dessus : le code technique seulement, jamais le motif.
-    await logAdminAction(request.auth!.sub, "TEST_EMAIL_TEMPLATE", "EmailTemplate", ligne?.id ?? cle, {
-      cle,
-      destinataire: parsed.data.destinataire,
-      reussi: resultat.envoye,
-      code: resultat.code ?? null,
-    });
+    await logAdminAction(
+      request.auth!.sub,
+      "TEST_EMAIL_TEMPLATE",
+      "EmailTemplate",
+      ligne?.id ?? cle,
+      {
+        cle,
+        destinataire: parsed.data.destinataire,
+        reussi: resultat.envoye,
+        code: resultat.code ?? null,
+      }
+    );
 
     return {
       ok: resultat.envoye,

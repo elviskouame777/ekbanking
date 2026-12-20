@@ -57,18 +57,23 @@ async function charger(code: Langue): Promise<Dictionnaire> {
   const lire = async (fichier: string): Promise<Dictionnaire> => {
     try {
       return JSON.parse(await readFile(path.join(base, fichier), "utf8"));
-    } catch { return {}; }
+    } catch {
+      return {};
+    }
   };
-  const [serveur, client] = await Promise.all([
-    lire(`server-${code}.json`),
-    lire(`${code}.json`),
-  ]);
+  const [serveur, client] = await Promise.all([lire(`server-${code}.json`), lire(`${code}.json`)]);
   /* Fusion : les clés du catalogue serveur gagnent sur celles du client
      quand les deux existent — c'est justement le point du split. */
   const fusion: Dictionnaire = { ...client };
   for (const [k, v] of Object.entries(serveur)) {
-    if (v && typeof v === "object" && !Array.isArray(v)
-        && fusion[k] && typeof fusion[k] === "object" && !Array.isArray(fusion[k])) {
+    if (
+      v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      fusion[k] &&
+      typeof fusion[k] === "object" &&
+      !Array.isArray(fusion[k])
+    ) {
       fusion[k] = { ...(fusion[k] as Dictionnaire), ...(v as Dictionnaire) };
     } else {
       fusion[k] = v;
@@ -106,7 +111,7 @@ function interpoler(s: string, vars: Record<string, string | number> | undefined
 export async function t(
   cle: string,
   code: Langue | null | undefined,
-  vars?: Record<string, string | number>,
+  vars?: Record<string, string | number>
 ): Promise<string> {
   const effective: Langue = code && LANGUES_SUPPORTEES.includes(code) ? code : "fr";
   const d = await charger(effective);
@@ -124,12 +129,15 @@ export async function t(
  */
 export function parserAcceptLanguage(entete: string | undefined): Langue | null {
   if (!entete) return null;
-  const candidats = entete.split(",").map((piece) => {
-    const [tag = "", qParam] = piece.trim().split(";");
-    const q = qParam && qParam.startsWith("q=") ? parseFloat(qParam.slice(2)) : 1;
-    const base = (tag.toLowerCase().split("-")[0] ?? "") as string;
-    return { base, q: Number.isFinite(q) ? q : 0 };
-  }).sort((a, b) => b.q - a.q);
+  const candidats = entete
+    .split(",")
+    .map((piece) => {
+      const [tag = "", qParam] = piece.trim().split(";");
+      const q = qParam && qParam.startsWith("q=") ? parseFloat(qParam.slice(2)) : 1;
+      const base = (tag.toLowerCase().split("-")[0] ?? "") as string;
+      return { base, q: Number.isFinite(q) ? q : 0 };
+    })
+    .sort((a, b) => b.q - a.q);
   for (const c of candidats) {
     if (LANGUES_SUPPORTEES.includes(c.base as Langue)) return c.base as Langue;
   }
@@ -142,7 +150,7 @@ export function parserAcceptLanguage(entete: string | undefined): Langue | null 
  */
 export function choisirLangue(
   preferenceUser: string | null | undefined,
-  acceptLanguage: string | undefined,
+  acceptLanguage: string | undefined
 ): Langue {
   if (preferenceUser && LANGUES_SUPPORTEES.includes(preferenceUser as Langue)) {
     return preferenceUser as Langue;

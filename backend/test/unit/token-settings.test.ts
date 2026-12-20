@@ -18,10 +18,7 @@ import { describe, it, expect } from "vitest";
  */
 
 /** Réimplémentation de la règle, à garder alignée avec lib/auth.ts. */
-function tokenEstEncoreValide(opts: {
-  iatSecondes: number;
-  invalidBefore: Date | null;
-}): boolean {
+function tokenEstEncoreValide(opts: { iatSecondes: number; invalidBefore: Date | null }): boolean {
   if (!opts.invalidBefore) return true;
   return opts.iatSecondes * 1000 >= opts.invalidBefore.getTime();
 }

@@ -19,6 +19,9 @@
     "prisma:studio": "prisma studio",
     "seed": "tsx src/seed.ts",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint 'src/**/*.ts' 'test/**/*.ts'",
+    "format": "prettier --write 'src/**/*.{ts,js,json}' 'test/**/*.ts'",
+    "format:check": "prettier --check 'src/**/*.{ts,js,json}' 'test/**/*.ts'",
     "test": "vitest run",
     "test:watch": "vitest",
     "jwt:generate": "node scripts/generate-jwt-secret.mjs"
@@ -43,14 +46,19 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/bcryptjs": "^2.4.6",
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^22.10.2",
     "@types/nodemailer": "^8.0.1",
     "@types/pdfkit": "^0.17.6",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "prettier": "^3.10.3",
     "prisma": "^6.1.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"
   }
 }

@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { notifierTelegram } from "./telegram.js";
 
 /**
@@ -30,7 +30,7 @@ import { notifierTelegram } from "./telegram.js";
 
 interface SeauAlerte {
   compteur: number;
-  premierEchantillon: string;  // Pour mettre le message d'erreur ou le stack
+  premierEchantillon: string; // Pour mettre le message d'erreur ou le stack
   fenetreOuverteJusqu: number; // epoch ms
 }
 
@@ -56,11 +56,7 @@ function demarrerPurgeSiNecessaire(): void {
   intervalPurge.unref?.();
 }
 
-function construireCle(
-  request: FastifyRequest,
-  statut: number,
-  erreur: Error | undefined
-): string {
+function construireCle(request: FastifyRequest, statut: number, erreur: Error | undefined): string {
   const motif = request.routeOptions?.url ?? request.url.split("?")[0];
   const nomErreur = erreur?.name ?? "Error";
   return `${request.method} ${motif} ${statut} ${nomErreur}`;
@@ -125,20 +121,18 @@ function envoyerAlerte(
   /* À l'envoi, on n'a encore que 1 occurrence ; le compteur grimpe
      pendant les 5 min de la fenêtre. On laisse « +N occurrences
      possibles d'ici 5 min » pour que la lecture Telegram comprenne. */
-  notifierTelegram(
-    "securite",
-    `⚠️ ${statut} serveur sur ${request.method} ${motif}`,
-    [
-      { label: "Statut", valeur: String(statut) },
-      { label: "URL", valeur: request.url.split("?")[0] },
-      {
-        label: "Erreur",
-        valeur: erreur?.name ? `${erreur.name}: ${erreur.message ?? ""}`.slice(0, 200) : "(reply.code nu)",
-      },
-      { label: "Première occurrence (extrait)", valeur: premierEchantillon.slice(0, 500) },
-      "Les 5 prochaines minutes sur le même motif seront agrégées sans nouveau message.",
-    ]
-  );
+  notifierTelegram("securite", `⚠️ ${statut} serveur sur ${request.method} ${motif}`, [
+    { label: "Statut", valeur: String(statut) },
+    { label: "URL", valeur: request.url.split("?")[0] },
+    {
+      label: "Erreur",
+      valeur: erreur?.name
+        ? `${erreur.name}: ${erreur.message ?? ""}`.slice(0, 200)
+        : "(reply.code nu)",
+    },
+    { label: "Première occurrence (extrait)", valeur: premierEchantillon.slice(0, 500) },
+    "Les 5 prochaines minutes sur le même motif seront agrégées sans nouveau message.",
+  ]);
 }
 
 /** Pour les tests : vider le cache d'anti-spam entre les cas. */

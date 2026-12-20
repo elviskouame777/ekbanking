@@ -106,6 +106,12 @@ jobs:
       - name: Generate Prisma client
         run: npx prisma generate
 
+      - name: Format check (prettier --check)
+        run: npm run format:check
+
+      - name: Lint (eslint)
+        run: npm run lint
+
       - name: Typecheck (tsc --noEmit)
         run: npm run typecheck
 

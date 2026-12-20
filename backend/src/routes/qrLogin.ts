@@ -468,14 +468,16 @@ export async function qrLoginRoutes(app: FastifyInstance) {
       sondages: 0,
     });
 
-    return sansCache(reply).code(201).send({
-      sessionId: id,
-      // Remis au seul créateur, à replacer dans l'en-tête de sondage.
-      secret,
-      qrDataUrl,
-      expiresAt: new Date(expireLe).toISOString(),
-      expiresInSeconds: Math.round(DUREE_SESSION_MS / 1000),
-    });
+    return sansCache(reply)
+      .code(201)
+      .send({
+        sessionId: id,
+        // Remis au seul créateur, à replacer dans l'en-tête de sondage.
+        secret,
+        qrDataUrl,
+        expiresAt: new Date(expireLe).toISOString(),
+        expiresInSeconds: Math.round(DUREE_SESSION_MS / 1000),
+      });
   });
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -545,21 +547,25 @@ export async function qrLoginRoutes(app: FastifyInstance) {
     const session = params.success ? sessionVivante(params.data.id, now) : null;
 
     if (!session || session.etat !== "en_attente") {
-      return sansCache(reply).code(404).send({
-        error:
-          "Cette demande de connexion n'existe plus : elle a expiré ou a déjà été traitée. " +
-          "Rafraîchissez le QR code sur l'ordinateur, puis scannez-le à nouveau.",
-      });
+      return sansCache(reply)
+        .code(404)
+        .send({
+          error:
+            "Cette demande de connexion n'existe plus : elle a expiré ou a déjà été traitée. " +
+            "Rafraîchissez le QR code sur l'ordinateur, puis scannez-le à nouveau.",
+        });
     }
 
     // Session déjà engagée par un AUTRE titulaire : indiscernable d'une session
     // inconnue, pour ne pas confirmer qu'un identifiant existe.
     if (session.verrouilleePar && session.verrouilleePar !== request.auth?.sub) {
-      return sansCache(reply).code(404).send({
-        error:
-          "Cette demande de connexion n'existe plus : elle a expiré ou a déjà été traitée. " +
-          "Rafraîchissez le QR code sur l'ordinateur, puis scannez-le à nouveau.",
-      });
+      return sansCache(reply)
+        .code(404)
+        .send({
+          error:
+            "Cette demande de connexion n'existe plus : elle a expiré ou a déjà été traitée. " +
+            "Rafraîchissez le QR code sur l'ordinateur, puis scannez-le à nouveau.",
+        });
     }
 
     return sansCache(reply).send({
@@ -606,25 +612,28 @@ export async function qrLoginRoutes(app: FastifyInstance) {
 
     // Quota par titulaire : la limite de trois essais par session ne vaudrait
     // rien si l'on pouvait enchaîner les sessions neuves.
-    if (
-      seauDepasse(`qr-pin|${userId}`, MAX_ESSAIS_PIN_PAR_CLIENT, FENETRE_ESSAIS_PIN_MS, now)
-    ) {
-      return sansCache(reply).code(429).header("Retry-After", "900").send({
-        error:
-          "Trop d'essais de code PIN. Par sécurité, la confirmation par QR code est " +
-          "suspendue pendant quinze minutes.",
-        retryAfter: 900,
-      });
+    if (seauDepasse(`qr-pin|${userId}`, MAX_ESSAIS_PIN_PAR_CLIENT, FENETRE_ESSAIS_PIN_MS, now)) {
+      return sansCache(reply)
+        .code(429)
+        .header("Retry-After", "900")
+        .send({
+          error:
+            "Trop d'essais de code PIN. Par sécurité, la confirmation par QR code est " +
+            "suspendue pendant quinze minutes.",
+          retryAfter: 900,
+        });
     }
 
     const empreinte = await empreintePin(userId);
     if (!empreinte) {
       // Ni 400 ni 401 : ce n'est pas un mauvais secret, c'est une étape manquante.
-      return sansCache(reply).code(409).send({
-        error:
-          "Aucun code PIN n'est défini sur votre compte. Rendez-vous dans votre espace, " +
-          "rubrique Sécurité, pour en choisir un — il sert à confirmer les connexions par QR code.",
-      });
+      return sansCache(reply)
+        .code(409)
+        .send({
+          error:
+            "Aucun code PIN n'est défini sur votre compte. Rendez-vous dans votre espace, " +
+            "rubrique Sécurité, pour en choisir un — il sert à confirmer les connexions par QR code.",
+        });
     }
 
     if (!(await verifyPassword(parsed.data.pin, empreinte))) {
@@ -646,19 +655,23 @@ export async function qrLoginRoutes(app: FastifyInstance) {
           sessionId: session.id,
           ip: session.ip,
         });
-        return sansCache(reply).code(401).send({
-          error:
-            "Code PIN incorrect. La demande de connexion a été annulée après trois essais. " +
-            "Rafraîchissez le QR code sur l'ordinateur pour recommencer.",
-          essaisRestants: 0,
-          sessionAnnulee: true,
-        });
+        return sansCache(reply)
+          .code(401)
+          .send({
+            error:
+              "Code PIN incorrect. La demande de connexion a été annulée après trois essais. " +
+              "Rafraîchissez le QR code sur l'ordinateur pour recommencer.",
+            essaisRestants: 0,
+            sessionAnnulee: true,
+          });
       }
 
-      return sansCache(reply).code(401).send({
-        error: `Code PIN incorrect. Il vous reste ${restants} essai${restants > 1 ? "s" : ""}.`,
-        essaisRestants: restants,
-      });
+      return sansCache(reply)
+        .code(401)
+        .send({
+          error: `Code PIN incorrect. Il vous reste ${restants} essai${restants > 1 ? "s" : ""}.`,
+          essaisRestants: restants,
+        });
     }
 
     // ── PIN correct : on émet le jeton ────────────────────────────────────────

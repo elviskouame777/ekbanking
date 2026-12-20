@@ -107,7 +107,10 @@ const settingsSchema = z.object({
     .string()
     .trim()
     .toUpperCase()
-    .refine((v) => /^[A-Z]{2,6}$/.test(v), "Le préfixe doit contenir 2 à 6 lettres (A-Z), sans chiffre ni espace")
+    .refine(
+      (v) => /^[A-Z]{2,6}$/.test(v),
+      "Le préfixe doit contenir 2 à 6 lettres (A-Z), sans chiffre ni espace"
+    )
     .optional(),
 
   /**
@@ -202,7 +205,10 @@ const settingsSchema = z.object({
      ────────────────────────────────────────────────────────────────── */
   themePrimary: z
     .string()
-    .regex(/^#[0-9a-fA-F]{6}$/, "Couleur primaire invalide : écrire au format #RRGGBB (ex. #213A38).")
+    .regex(
+      /^#[0-9a-fA-F]{6}$/,
+      "Couleur primaire invalide : écrire au format #RRGGBB (ex. #213A38)."
+    )
     .transform((v) => v.toUpperCase())
     .optional(),
   themeAccent: z
@@ -336,10 +342,10 @@ async function diagnosticVisuels(setting: {
   faviconUrl: string | null;
   pdfLogoEnabled: boolean;
 }) {
-  const visuels = await Promise.all(
-    VISUELS.map((d) => diagnostiquerVisuel(d, setting[d.champ]))
+  const visuels = await Promise.all(VISUELS.map((d) => diagnostiquerVisuel(d, setting[d.champ])));
+  const enDefaut = visuels.filter(
+    (v) => v.etat === "FICHIER_ABSENT" || v.etat === "HORS_MEDIATHEQUE"
   );
-  const enDefaut = visuels.filter((v) => v.etat === "FICHIER_ABSENT" || v.etat === "HORS_MEDIATHEQUE");
 
   const [email, pdf] = await Promise.all([
     diagnosticLogoEmail(setting.logoUrl),
@@ -441,7 +447,10 @@ export async function adminSiteRoutes(app: FastifyInstance) {
     await logAdminAction(request.auth!.sub, "UPDATE_SITE_SETTINGS", "SiteSetting", SINGLETON_ID, {
       champs: Object.keys(parsed.data),
       ...(parsed.data.accountPrefix !== undefined
-        ? { ancienPrefixeCompte: avant.accountPrefix, nouveauPrefixeCompte: parsed.data.accountPrefix }
+        ? {
+            ancienPrefixeCompte: avant.accountPrefix,
+            nouveauPrefixeCompte: parsed.data.accountPrefix,
+          }
         : {}),
     });
 
@@ -590,8 +599,8 @@ export async function adminSiteRoutes(app: FastifyInstance) {
         const jetonFinal =
           botToken !== undefined
             ? botToken
-            : decryptSecret(avant.telegramBotTokenEncrypted) ?? "";
-        const destinationFinale = chatId !== undefined ? chatId : avant.telegramChatId ?? "";
+            : (decryptSecret(avant.telegramBotTokenEncrypted) ?? "");
+        const destinationFinale = chatId !== undefined ? chatId : (avant.telegramChatId ?? "");
         if (!jetonFinal || !destinationFinale) {
           return reply.code(400).send({
             error:
@@ -616,12 +625,18 @@ export async function adminSiteRoutes(app: FastifyInstance) {
     });
 
     // Le meta d'audit porte les CHAMPS touchés, jamais la valeur du jeton.
-    await logAdminAction(request.auth!.sub, "UPDATE_TELEGRAM_SETTINGS", "SiteSetting", SINGLETON_ID, {
-      champs,
-      jetonRemplace: botToken !== undefined && botToken !== "",
-      jetonEfface: botToken === "",
-      actif: updated.telegramEnabled,
-    });
+    await logAdminAction(
+      request.auth!.sub,
+      "UPDATE_TELEGRAM_SETTINGS",
+      "SiteSetting",
+      SINGLETON_ID,
+      {
+        champs,
+        jetonRemplace: botToken !== undefined && botToken !== "",
+        jetonEfface: botToken === "",
+        actif: updated.telegramEnabled,
+      }
+    );
 
     return {
       message: updated.telegramEnabled

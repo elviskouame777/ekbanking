@@ -642,8 +642,7 @@ async function adminClosureRoutes(app: FastifyInstance) {
     const parsed = motifSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({
-        error:
-          "Un motif écrit est obligatoire pour clôturer la relation (280 caractères maximum).",
+        error: "Un motif écrit est obligatoire pour clôturer la relation (280 caractères maximum).",
       });
     }
 
@@ -771,8 +770,7 @@ async function adminClosureRoutes(app: FastifyInstance) {
 
     if (!pris) {
       return reply.code(409).send({
-        error:
-          "L'état du dossier a changé entre-temps. Rien n'a été modifié : rechargez la fiche.",
+        error: "L'état du dossier a changé entre-temps. Rien n'a été modifié : rechargez la fiche.",
       });
     }
 

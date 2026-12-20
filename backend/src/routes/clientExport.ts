@@ -170,18 +170,20 @@ export async function clientExportRoutes(app: FastifyInstance) {
       "/app/profile.html"
     );
 
-    return reply
-      .header("Content-Type", "application/json; charset=utf-8")
-      .header(
-        "Content-Disposition",
-        `attachment; filename="${fichier}"; filename*=UTF-8''${encodeURIComponent(fichier)}`
-      )
-      .header("Content-Length", String(corps.length))
-      .header("Cache-Control", "no-store")
-      // Même durcissement que le téléchargement d'une pièce du dossier
-      // (routes/clientDocuments.ts) : ce fichier ne s'exécute nulle part.
-      .header("Content-Security-Policy", "default-src 'none'; sandbox")
-      .header("X-Content-Type-Options", "nosniff")
-      .send(corps);
+    return (
+      reply
+        .header("Content-Type", "application/json; charset=utf-8")
+        .header(
+          "Content-Disposition",
+          `attachment; filename="${fichier}"; filename*=UTF-8''${encodeURIComponent(fichier)}`
+        )
+        .header("Content-Length", String(corps.length))
+        .header("Cache-Control", "no-store")
+        // Même durcissement que le téléchargement d'une pièce du dossier
+        // (routes/clientDocuments.ts) : ce fichier ne s'exécute nulle part.
+        .header("Content-Security-Policy", "default-src 'none'; sandbox")
+        .header("X-Content-Type-Options", "nosniff")
+        .send(corps)
+    );
   });
 }

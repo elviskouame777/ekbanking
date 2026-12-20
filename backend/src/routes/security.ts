@@ -418,9 +418,7 @@ async function routesTitulaire(app: FastifyInstance) {
       },
       codesDeSecours: {
         restants:
-          user.totpEnabledAt === null
-            ? 0
-            : compterCodesSecoursRestants(user.totpBackupCodesHashed),
+          user.totpEnabledAt === null ? 0 : compterCodesSecoursRestants(user.totpBackupCodesHashed),
         total: NOMBRE_CODES_SECOURS,
       },
     });
@@ -694,7 +692,8 @@ async function routesTitulaire(app: FastifyInstance) {
     // est cassé et qui veut refaire une liste avant de tout perdre. Inutile
     // d'écrire sa consommation : l'écriture qui suit remplace toute la liste.
     const codeDeSecoursValide =
-      !codeTotpValide && consommerCodeSecours(user.totpBackupCodesHashed, parsed.data.code) !== null;
+      !codeTotpValide &&
+      consommerCodeSecours(user.totpBackupCodesHashed, parsed.data.code) !== null;
 
     if (!codeTotpValide && !codeDeSecoursValide) {
       await journaliser(app, user.id, "CLIENT_2FA_BACKUP_REGEN_FAILED", { motif: "code" });
