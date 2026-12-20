@@ -178,9 +178,9 @@ body.admin.auth-page .staff-rule {
 }
 
 .auth-container {
-  max-width: 560px;
-  margin: 60px auto 0;
-  padding: 0 24px;
+  max-width: 360px;
+  margin: 40px auto 0;
+  padding: 0 20px;
   background: transparent;
 }
 
@@ -190,13 +190,13 @@ body.admin.auth-page .staff-rule {
    l'identité visuelle du back-office. */
 .auth-container h1:not([data-ek="brand"]) {
   font-family: 'Inter', sans-serif;
-  font-size: 2.5rem;
-  font-weight: 800;
+  font-size: 1.5rem;
+  font-weight: 700;
   color: #0B2E26;
   text-align: center;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-  margin-bottom: 8px;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  margin-bottom: 4px;
 }
 .auth-container .auth-sub,
 .auth-container p.auth-sub,
@@ -208,25 +208,27 @@ body.admin.auth-page .staff-rule {
   margin-bottom: 40px;
 }
 
-/* Libellé bold à gauche, helper gris sous le champ */
+/* Libellé compact, bien visible sur fond blanc (avant : parfois illisible
+   sur fond crème du back-office admin). */
 .auth-container label {
   font-family: 'Inter', sans-serif;
-  font-weight: 700;
+  font-weight: 600;
   color: #111;
-  font-size: 1rem;
-  margin-top: 24px;
+  font-size: 0.875rem;
+  margin-top: 16px;
   display: block;
+  margin-bottom: 6px;
 }
 
-/* Champ grand, arrondi doux, focus vert pour l'accessibilité clavier */
+/* Champ compact, arrondi doux, focus vert pour l'accessibilité clavier */
 .auth-container input[type="text"],
 .auth-container input[type="email"],
 .auth-container input[type="password"] {
   font-family: 'Inter', sans-serif;
-  font-size: 1.05rem;
-  padding: 14px 18px;
-  border: 1.5px solid #D1D5DB;
-  border-radius: 10px;
+  font-size: 0.95rem;
+  padding: 10px 14px;
+  border: 1px solid #D1D5DB;
+  border-radius: 8px;
   width: 100%;
   background: #ffffff;
   color: #111;
@@ -240,17 +242,17 @@ body.admin.auth-page .staff-rule {
 .auth-container button[type="submit"],
 .auth-container .btn[type="submit"] {
   display: block;
-  margin: 40px auto 24px;
+  width: 100%;
+  margin: 24px auto 16px;
   background: #00754A;
   color: #ffffff;
-  border-radius: 999px;
-  padding: 14px 56px;
+  border-radius: 8px;
+  padding: 11px 24px;
   font-family: 'Inter', sans-serif;
   font-weight: 600;
-  font-size: 1.05rem;
+  font-size: 0.95rem;
   border: none;
   cursor: pointer;
-  min-width: 180px;
 }
 .auth-container button[type="submit"]:hover {
   background: #005E3C;

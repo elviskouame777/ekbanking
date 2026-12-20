@@ -167,7 +167,7 @@ body.auth-page {
 
 .auth-split .auth-container {
   width: 100%;
-  max-width: 420px;
+  max-width: 340px;
   margin: 0;
   padding: 0;
   background: transparent;
@@ -453,7 +453,7 @@ body.auth-page {
   }
   .auth-aside h2 { max-width: none; font-size: 1.5rem; }
   .auth-panel { padding: var(--ek-sp-6) clamp(20px, 5vw, 40px) var(--ek-sp-7); }
-  .auth-split .auth-container { max-width: 460px; }
+  .auth-split .auth-container { max-width: 380px; }
 }
 
 @media (max-width: 640px) {
