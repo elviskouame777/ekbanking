@@ -100,26 +100,15 @@
       "en dehors de toute souscription en ligne."
   ];
 
-  /* Colonnes de liens. Libellés et cibles écrits ici, jamais reçus de l'API.
-     Chemins RELATIFS : toutes les pages porteuses vivent dans /app/. Les
-     deux liens vers la vitrine sont absolus, eux, parce qu'ils en sortent. */
-  var COLONNES = [
-    {
-      titre: "Mon espace",
-      liens: [
-        { href: "dashboard.html", libelle: "Mes comptes" },
-        { href: "documents.html", libelle: "Mes documents" },
-        { href: "messages.html", libelle: "Ma messagerie" },
-        { href: "profile.html", libelle: "Mon profil" }
-      ]
-    },
-    {
-      titre: "Informations",
-      liens: [
-        { href: "/", libelle: "Site OpenBanking" },
-        { href: "/politique-cookies.html", libelle: "Politique des cookies" }
-      ]
-    }
+  /* Liens de la barre finale. Tenus au strict minimum : la navigation
+     principale est dans la topbar — la répéter ici est du bruit. Seuls
+     restent les renvois qu'on NE peut PAS retirer sans dégrader
+     l'information de conformité (politique cookies) ou le lien vers la
+     vitrine (ancrage identité, utile depuis une page client). */
+  var LIENS_PIED = [
+    { href: "/", libelle: "Site OpenBanking" },
+    { href: "/politique-cookies.html", libelle: "Politique des cookies" },
+    { href: "messages.html", libelle: "Ma messagerie" }
   ];
 
   /* ------------------------------------------------------------------
@@ -189,107 +178,36 @@
   }
 
   /* ------------------------------------------------------------------
-     Construction du pied
+     Construction du pied — version Qonto strict.
+
+     Deux blocs, sur toute la largeur, séparés par un filet fin :
+       1. la MENTION LÉGALE, repliée dans un <details>. Le résumé cliquable
+          affiche « Mention importante » en petit, et l'ouverture révèle le
+          paragraphe complet (les cinq affirmations à conserver). <details>
+          n'exécute aucun script : l'accessibilité est assurée par le
+          navigateur (focus, ARIA, clavier). Replié par défaut, le footer
+          reste discret ; le texte reste UN CLIC du lecteur, jamais caché.
+       2. une barre finale : © + nom, puis les liens essentiels séparés par
+          de fins séparateurs. Pas de colonnes, pas d'accroche, pas de
+          coordonnées — la nav principale est dans la topbar.
      ------------------------------------------------------------------ */
   function construire() {
     var pied = el("footer", "pied-client");
 
-    var inner = el("div", "foot-inner");
+    /* --- Bloc 1 : la MENTION LÉGALE, repliée par défaut. ---
+       <details> n'est PAS redondant avec `aide.js` : ce dernier replie
+       uniquement les éléments portant .foot-note, et la mention a
+       data-aide="non". Elle garde donc son contrôle propre, visible à la
+       demande, sans dépendre du script d'aide. */
+    var details = document.createElement("details");
+    details.className = "foot-mention-details";
 
-    /* --- Colonne 1 : identité, coordonnées, renvoi vers le conseiller --- */
-    var about = el("div", "foot-about");
+    var summary = document.createElement("summary");
+    summary.className = "foot-mention-summary";
+    summary.appendChild(document.createTextNode("Mention importante"));
+    details.appendChild(summary);
 
-    /* Marque : markup STRICTEMENT identique à celui de la barre de tête.
-       L'image part masquée et n'est révélée que si l'administrateur a
-       configuré un logo — jamais d'alternative vide, jamais d'image morte
-       visible si le champ est vide. aria-hidden + alt vide : le nom de la
-       banque est déjà écrit juste à côté, l'annoncer deux fois est du bruit. */
-    var marque = lien("/", "", "foot-brand");
-    marque.setAttribute("data-ek", "brand");
-    var img = document.createElement("img");
-    img.setAttribute("data-ek", "logo");
-    img.setAttribute("alt", "");
-    img.setAttribute("aria-hidden", "true");
-    img.style.display = "none";
-    marque.appendChild(img);
-    marque.appendChild(document.createTextNode("EK"));
-    var suffixe = document.createElement("span");
-    suffixe.textContent = "BANKING";
-    marque.appendChild(suffixe);
-    about.appendChild(marque);
-
-    /* Accroche du pied. Le texte écrit ici est le repli : si
-       SiteSetting.footerText est renseigné, site-config.js le remplace ;
-       s'il est vide, il masque le bloc plutôt que d'afficher un blanc. */
-    var texte = el("div", "foot-text");
-    texte.setAttribute("data-ek", "footer-text");
-    texte.appendChild(document.createTextNode("Plateforme de gestion de comptes à validation manuelle."));
-    about.appendChild(texte);
-
-    /* Coordonnées : livrées MASQUÉES, révélées une à une par site-config.js
-       si et seulement si l'administrateur les a renseignées. Jamais un
-       « Tél. : » suivi du vide, jamais un lien mort. */
-    var contacts = el("ul", "foot-contact");
-    var lignes = [
-      { balise: "a", cle: "contact-email" },
-      { balise: "a", cle: "contact-phone" },
-      { balise: "span", cle: "contact-address" }
-    ];
-    for (var i = 0; i < lignes.length; i++) {
-      var li = document.createElement("li");
-      var noeud = document.createElement(lignes[i].balise);
-      noeud.setAttribute("data-ek", lignes[i].cle);
-      if (lignes[i].balise === "a") noeud.setAttribute("href", "#");
-      noeud.style.display = "none";
-      li.appendChild(noeud);
-      contacts.appendChild(li);
-    }
-    about.appendChild(contacts);
-
-    /* Renvoi vers la messagerie. Classe .foot-aide et NON .foot-note :
-       shared/aide.js replie tout .foot-note derrière un bouton « ? », et
-       cette phrase doit rester lue sans un clic. data-aide="non" en plus,
-       pour que la protection survive à un renommage de classe.
-
-       AUCUN LIEN DANS CETTE PHRASE, DÉLIBÉRÉMENT. Un lien posé au milieu
-       d'un paragraphe mesurait 14 px de haut sur téléphone (mesuré à
-       375 px) : sous le plancher de 44 px que le pied tient partout
-       ailleurs, et impossible à épaissir sans déchirer l'interligne de la
-       phrase qui l'entoure. « Ma messagerie » est à deux centimètres, dans
-       la colonne voisine, où la règle des 44 px s'applique déjà (§18.2). */
-    var aide = el("p", "foot-aide");
-    aide.setAttribute("data-aide", "non");
-    aide.appendChild(document.createTextNode(
-      "Une question sur une opération ? Écrivez à votre conseiller depuis votre " +
-      "messagerie : chaque message y est suivi et daté."
-    ));
-    about.appendChild(aide);
-
-    inner.appendChild(about);
-
-    /* --- Colonnes 2 et 3 : navigation --- */
-    for (var c = 0; c < COLONNES.length; c++) {
-      var col = document.createElement("nav");
-      col.className = "foot-col";
-      col.setAttribute("aria-label", COLONNES[c].titre);
-
-      var titre = el("h2", "foot-title");
-      titre.appendChild(document.createTextNode(COLONNES[c].titre));
-      col.appendChild(titre);
-
-      var liens = el("div", "foot-links");
-      for (var j = 0; j < COLONNES[c].liens.length; j++) {
-        liens.appendChild(lien(COLONNES[c].liens[j].href, COLONNES[c].liens[j].libelle));
-      }
-      col.appendChild(liens);
-      inner.appendChild(col);
-    }
-
-    pied.appendChild(inner);
-
-    /* --- La mention légale, sur toute la largeur --- */
     var mention = el("div", "foot-mention");
-    /* Ni .note ni .foot-note : cette mention ne se replie pas. */
     mention.setAttribute("data-aide", "non");
     for (var m = 0; m < MENTION_LEGALE.length; m++) {
       var seg = MENTION_LEGALE[m];
@@ -301,15 +219,27 @@
         mention.appendChild(fort);
       }
     }
-    pied.appendChild(mention);
+    details.appendChild(mention);
+    pied.appendChild(details);
 
-    /* --- Ligne de mentions --- */
+    /* --- Bloc 2 : barre finale — copyright + liens en ligne ---
+       data-ek="brand-full" : site-config.js remplacera OpenBanking par le
+       nom configuré, comme ailleurs dans les textes rédigés. */
     var legal = el("div", "foot-legal");
     legal.appendChild(document.createTextNode("© 2026 "));
     var nom = document.createElement("span");
     nom.setAttribute("data-ek", "brand-full");
     nom.textContent = "OpenBanking";
     legal.appendChild(nom);
+
+    for (var i = 0; i < LIENS_PIED.length; i++) {
+      var sep = document.createElement("span");
+      sep.className = "foot-sep";
+      sep.setAttribute("aria-hidden", "true");
+      sep.appendChild(document.createTextNode("·"));
+      legal.appendChild(sep);
+      legal.appendChild(lien(LIENS_PIED[i].href, LIENS_PIED[i].libelle, "foot-legal-link"));
+    }
     pied.appendChild(legal);
 
     return pied;
