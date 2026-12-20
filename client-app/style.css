@@ -62,8 +62,11 @@ body.auth-page {
   justify-content: center;
   gap: 24px;
   padding: clamp(40px, 7vh, 72px) clamp(28px, 5vw, 64px);
-  background: linear-gradient(145deg, #0C1414 0%, #213A38 100%);
-  color: #9CA3AF;
+  /* NOIR PUR — aligné sur le CTA final de la landing et l'identité Qonto.
+     Le dégradé vert forêt précédent cassait la cohérence avec les 8 autres
+     écrans du produit refaits en noir sur blanc. */
+  background: #1A1A1A;
+  color: #A0A0A0;
 }
 
 .auth-aside .brand {
@@ -72,14 +75,15 @@ body.auth-page {
   font-weight: 700;
 }
 .auth-aside .brand:hover { color: var(--ek-white); }
-.auth-aside .brand span { color: var(--ek-mint); font-weight: 700; }
+/* OpenBanking en blanc uniforme — plus de split color (mint vs blanc). */
+.auth-aside .brand span { color: var(--ek-white); font-weight: 700; }
 
 .auth-aside .auth-tagline {
   max-width: 44ch;
   margin: 0;
-  color: #9CA3AF;
+  color: #8E8E8E;
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   line-height: 1.5;
@@ -89,27 +93,27 @@ body.auth-page {
   max-width: 15ch;
   margin: 24px 0 0;
   color: var(--ek-white);
-  font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem);
+  font-size: clamp(1.75rem, 1.2rem + 2vw, 2.75rem);
   font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
 }
 
 .auth-aside p {
   max-width: 46ch;
   margin: 0;
-  color: #9CA3AF;
+  color: #A0A0A0;
   font-size: 1rem;
-  line-height: 1.7;
+  line-height: 1.6;
 }
 
-/* Puces de réassurance : coche menthe, filets discrets */
+/* Puces de réassurance : coche blanche, filets discrets. */
 .auth-points {
   display: grid;
-  gap: 12px;
+  gap: 14px;
   margin: 0;
-  padding: 16px 0 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 20px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
   list-style: none;
 }
 .auth-points li {
@@ -117,32 +121,32 @@ body.auth-page {
   padding-left: 28px;
   color: #D1D5DB;
   font-size: 0.875rem;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 .auth-points li::before {
-  content: "✓";
+  content: "";
   position: absolute;
-  left: 0;
-  top: 0;
-  color: var(--ek-mint);
-  font-size: 0.95rem;
-  font-weight: 700;
-  line-height: 1.6;
+  left: 4px;
+  top: 7px;
+  width: 10px;
+  height: 5px;
+  border-left: 1.5px solid #FFFFFF;
+  border-bottom: 1.5px solid #FFFFFF;
+  transform: rotate(-45deg);
 }
 
 .auth-legal {
   margin: 0;
-  color: #6B7280;
+  color: #707070;
   font-size: 0.75rem;
   letter-spacing: 0.02em;
   line-height: 1.6;
 }
 
-/* Le vert éteint l'anneau de focus vert : on bascule en or, comme le thème
-   le fait pour la topbar admin et la carte de solde. */
+/* Fond noir pur → anneau de focus blanc (lisible, cohérent Qonto). */
 .auth-aside :focus-visible {
-  outline-color: var(--ek-gold);
-  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.25);
+  outline-color: var(--ek-white);
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.15);
 }
 
 
