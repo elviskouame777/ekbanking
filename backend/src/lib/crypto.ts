@@ -22,10 +22,9 @@ function key(): Buffer {
   const raw = env.cardEncryptionKey;
   // La clé doit faire 32 octets. On accepte l'hexadécimal (64 caractères),
   // sinon on dérive une clé de 32 octets par SHA-256 de la valeur fournie.
-  const buf =
-    /^[0-9a-fA-F]{64}$/.test(raw)
-      ? Buffer.from(raw, "hex")
-      : crypto.createHash("sha256").update(raw, "utf8").digest();
+  const buf = /^[0-9a-fA-F]{64}$/.test(raw)
+    ? Buffer.from(raw, "hex")
+    : crypto.createHash("sha256").update(raw, "utf8").digest();
   cachedKey = buf;
   return buf;
 }
@@ -35,7 +34,12 @@ export function encryptSecret(plain: string): string {
   const cipher = crypto.createCipheriv(ALGO, key(), iv);
   const enc = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return [VERSION, iv.toString("base64url"), tag.toString("base64url"), enc.toString("base64url")].join(".");
+  return [
+    VERSION,
+    iv.toString("base64url"),
+    tag.toString("base64url"),
+    enc.toString("base64url"),
+  ].join(".");
 }
 
 /** Renvoie null si la valeur est absente, malformée, ou si l'authenticité échoue. */
@@ -64,5 +68,8 @@ export function maskPan(pan: string): string {
 
 /** Regroupe un numéro par blocs de 4 pour l'affichage en clair au titulaire. */
 export function groupPan(pan: string): string {
-  return pan.replace(/\D/g, "").replace(/(.{4})/g, "$1 ").trim();
+  return pan
+    .replace(/\D/g, "")
+    .replace(/(.{4})/g, "$1 ")
+    .trim();
 }

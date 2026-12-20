@@ -26,13 +26,15 @@ export async function ensureUploadsDir() {
 const COMBINING_MARKS = new RegExp("[\\u0300-\\u036f]", "g");
 
 function slugify(name: string) {
-  return name
-    .normalize("NFD")
-    .replace(COMBINING_MARKS, "")
-    .replace(/[^a-zA-Z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .toLowerCase()
-    .slice(0, 40) || "image";
+  return (
+    name
+      .normalize("NFD")
+      .replace(COMBINING_MARKS, "")
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .toLowerCase()
+      .slice(0, 40) || "image"
+  );
 }
 
 /**

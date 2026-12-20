@@ -226,9 +226,7 @@ export const PAYS_BENEFICIAIRES: PaysBeneficiaire[] = [
   .map((p) => ({ ...p, utiliseIban: paysUtiliseIban(p.code) }))
   .sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 
-const INDEX_PAYS = new Map<string, PaysBeneficiaire>(
-  PAYS_BENEFICIAIRES.map((p) => [p.code, p])
-);
+const INDEX_PAYS = new Map<string, PaysBeneficiaire>(PAYS_BENEFICIAIRES.map((p) => [p.code, p]));
 
 export function normaliserPays(code: string | null | undefined): string | null {
   if (!code) return null;
@@ -366,8 +364,7 @@ export interface CoordonneesValidees {
 }
 
 export type ResultatCoordonnees =
-  | { ok: true; valeur: CoordonneesValidees }
-  | { ok: false; erreur: string; champ?: string };
+  { ok: true; valeur: CoordonneesValidees } | { ok: false; erreur: string; champ?: string };
 
 function texte(valeur: string | null | undefined): string | null {
   if (valeur === null || valeur === undefined) return null;
@@ -692,7 +689,9 @@ export function resumeCoordonnees(c: {
   }
   if (c.iban) return c.bic ? `${c.iban} · BIC ${c.bic}` : c.iban;
   if (c.foreignAccountNumber) {
-    return c.bic ? `Compte ${c.foreignAccountNumber} · BIC ${c.bic}` : `Compte ${c.foreignAccountNumber}`;
+    return c.bic
+      ? `Compte ${c.foreignAccountNumber} · BIC ${c.bic}`
+      : `Compte ${c.foreignAccountNumber}`;
   }
   if (c.bic) return `BIC ${c.bic}`;
   return null;

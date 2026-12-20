@@ -62,7 +62,7 @@ const ledgerQuerySchema = z.object({
  * ajout de membre) continuent à exiger le titulaire principal pour éviter
  * qu'un co-titulaire puisse par exemple expulser l'autre.
  */
-async function accessibleAccountIds(sub: string): Promise<string[]> {
+async function _accessibleAccountIds(sub: string): Promise<string[]> {
   const [owned, members] = await Promise.all([
     prisma.account.findMany({ where: { userId: sub }, select: { id: true } }),
     prisma.accountMembership.findMany({
@@ -89,14 +89,20 @@ export async function clientRoutes(app: FastifyInstance) {
     });
     if (!compte) return reply.code(404).send({ error: "Compte introuvable." });
     if (!compte.iban) return reply.code(409).send({ error: "Aucun IBAN attribué à ce compte." });
-    const payload = formaterEpcQr({
-      nomBeneficiaire: `${compte.user.firstName} ${compte.user.lastName}`.trim(),
-      iban: compte.iban,
-      montantEuros: montant ? Number(montant) : null,
-      motif: motif ?? null,
-    }, compte.currency);
+    const payload = formaterEpcQr(
+      {
+        nomBeneficiaire: `${compte.user.firstName} ${compte.user.lastName}`.trim(),
+        iban: compte.iban,
+        montantEuros: montant ? Number(montant) : null,
+        motif: motif ?? null,
+      },
+      compte.currency
+    );
     const svg = await QRCode.toString(payload, {
-      type: "svg", errorCorrectionLevel: "M", margin: 1, width: 320,
+      type: "svg",
+      errorCorrectionLevel: "M",
+      margin: 1,
+      width: 320,
     });
     reply.header("Content-Type", "image/svg+xml; charset=utf-8");
     reply.header("Cache-Control", "no-store");
@@ -118,7 +124,9 @@ export async function clientRoutes(app: FastifyInstance) {
           await prisma.user.update({ where: { id: sub }, data: { referralCode: code } });
           u = { referralCode: code, referredByUserId: u.referredByUserId };
           break;
-        } catch { /* collision */ }
+        } catch {
+          /* collision */
+        }
       }
     }
     const filleuls = await prisma.user.findMany({
@@ -175,7 +183,10 @@ export async function clientRoutes(app: FastifyInstance) {
       prisma.accountMembership.findMany({
         where: { accountId: id, revokedAt: null },
         select: {
-          id: true, role: true, canInitiateTransfers: true, addedAt: true,
+          id: true,
+          role: true,
+          canInitiateTransfers: true,
+          addedAt: true,
           user: { select: { id: true, firstName: true, lastName: true, email: true } },
         },
         orderBy: { addedAt: "asc" },
@@ -212,7 +223,8 @@ export async function clientRoutes(app: FastifyInstance) {
       where: { email: parse.data.emailMembre.toLowerCase() },
       select: { id: true },
     });
-    if (!cible) return reply.code(404).send({ error: "Aucun titulaire ne correspond à cet e-mail." });
+    if (!cible)
+      return reply.code(404).send({ error: "Aucun titulaire ne correspond à cet e-mail." });
     if (cible.id === compte.userId) {
       return reply.code(400).send({ error: "Le titulaire principal est déjà sur le compte." });
     }
@@ -226,9 +238,10 @@ export async function clientRoutes(app: FastifyInstance) {
     });
     const data = {
       role: parse.data.role,
-      canInitiateTransfers: parse.data.role === "MANDATAIRE"
-        ? !!parse.data.canInitiateTransfers
-        : true, /* un co-titulaire peut toujours initier des virements */
+      canInitiateTransfers:
+        parse.data.role === "MANDATAIRE"
+          ? !!parse.data.canInitiateTransfers
+          : true /* un co-titulaire peut toujours initier des virements */,
       revokedAt: null,
       revokedReason: null,
       addedAt: new Date(),
@@ -280,11 +293,13 @@ export async function clientRoutes(app: FastifyInstance) {
     const vu = new Set<string>(owned.map((a) => a.id));
     const accounts = [
       ...owned.map((a) => ({ ...a, _role: "OWNER" as const, _canInitiate: true })),
-      ...shared.filter((m) => !vu.has(m.account.id)).map((m) => ({
-        ...m.account,
-        _role: m.role,
-        _canInitiate: m.role === "CO_OWNER" || m.canInitiateTransfers,
-      })),
+      ...shared
+        .filter((m) => !vu.has(m.account.id))
+        .map((m) => ({
+          ...m.account,
+          _role: m.role,
+          _canInitiate: m.role === "CO_OWNER" || m.canInitiateTransfers,
+        })),
     ];
     // Les réglages sont lus UNE fois pour toute la liste : un client peut avoir
     // plusieurs comptes, il serait absurde d'interroger la banque à chaque ligne.
@@ -677,7 +692,8 @@ export async function clientRoutes(app: FastifyInstance) {
     return reply.code(201).send({
       id: card.id,
       status: card.status,
-      message: "Demande de carte envoyée. Elle sera activée après validation par un administrateur.",
+      message:
+        "Demande de carte envoyée. Elle sera activée après validation par un administrateur.",
     });
   });
 

@@ -122,7 +122,9 @@ const motifSchema = z.object({ reason: z.string().trim().min(5).max(280) });
 
 const adminPasswordSchema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(10, "Le mot de passe administrateur doit faire au moins 10 caractères"),
+  newPassword: z
+    .string()
+    .min(10, "Le mot de passe administrateur doit faire au moins 10 caractères"),
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -204,7 +206,10 @@ const decimalAmount = z.union([z.number(), z.string()]).transform((value, ctx) =
     return z.NEVER;
   }
   if (!decimal.isFinite() || decimal.lessThanOrEqualTo(0)) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Le montant doit être strictement positif" });
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Le montant doit être strictement positif",
+    });
     return z.NEVER;
   }
   return decimal;
@@ -271,10 +276,7 @@ const cardEditSchema = z
       .date()
       .refine((d) => !Number.isNaN(d.getTime()), "Date de demande invalide")
       .refine((d) => d.getTime() <= Date.now(), "La date de demande ne peut pas être dans le futur")
-      .refine(
-        (d) => d.getFullYear() >= 2000,
-        "Date de demande invalide (antérieure à 2000)"
-      )
+      .refine((d) => d.getFullYear() >= 2000, "Date de demande invalide (antérieure à 2000)")
       .optional(),
     expiryMonth: z.number().int().min(1).max(12).optional(),
     expiryYear: z
@@ -289,7 +291,10 @@ const cardEditSchema = z
       .transform((v) => v.replace(/[\s-]/g, ""))
       .refine((v) => /^[0-9]{12,19}$/.test(v), "Numéro de carte invalide (12 à 19 chiffres)")
       .optional(),
-    cvv: z.string().refine((v) => /^[0-9]{3,4}$/.test(v), "CVV invalide (3 ou 4 chiffres)").optional(),
+    cvv: z
+      .string()
+      .refine((v) => /^[0-9]{3,4}$/.test(v), "CVV invalide (3 ou 4 chiffres)")
+      .optional(),
   })
   .refine((data) => Object.values(data).some((v) => v !== undefined), {
     message: "Aucune modification fournie",
@@ -376,7 +381,9 @@ export async function adminRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: "Mot de passe actuel incorrect." });
     }
     if (await verifyPassword(newPassword, admin.passwordHash)) {
-      return reply.code(400).send({ error: "Le nouveau mot de passe doit être différent de l'actuel." });
+      return reply
+        .code(400)
+        .send({ error: "Le nouveau mot de passe doit être différent de l'actuel." });
     }
 
     await prisma.adminUser.update({
@@ -454,7 +461,9 @@ export async function adminRoutes(app: FastifyInstance) {
        puis `error` : le conseiller récoltait « [object Object] » au lieu de la
        phrase qui lui dit quoi corriger. */
     if (!parsed.success) {
-      return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "Nom affiché invalide." });
+      return reply
+        .code(400)
+        .send({ error: parsed.error.issues[0]?.message ?? "Nom affiché invalide." });
     }
     const { name } = parsed.data;
 
@@ -488,13 +497,15 @@ export async function adminRoutes(app: FastifyInstance) {
   });
 
   app.get("/api/admin/kpi", async () => {
-    const [pendingUsers, pendingTransfers, pendingCards, activeUsers, accounts] = await Promise.all([
-      prisma.user.count({ where: { status: "PENDING" } }),
-      prisma.transfer.count({ where: { status: "PENDING" } }),
-      prisma.card.count({ where: { status: "PENDING" } }),
-      prisma.user.count({ where: { status: "ACTIVE" } }),
-      prisma.account.findMany({ select: { balance: true, currency: true } }),
-    ]);
+    const [pendingUsers, pendingTransfers, pendingCards, activeUsers, accounts] = await Promise.all(
+      [
+        prisma.user.count({ where: { status: "PENDING" } }),
+        prisma.transfer.count({ where: { status: "PENDING" } }),
+        prisma.card.count({ where: { status: "PENDING" } }),
+        prisma.user.count({ where: { status: "ACTIVE" } }),
+        prisma.account.findMany({ select: { balance: true, currency: true } }),
+      ]
+    );
 
     const balanceByCurrency: Record<string, string> = {};
     for (const acc of accounts) {
@@ -891,7 +902,9 @@ export async function adminRoutes(app: FastifyInstance) {
       where: { id },
       data: { status: "REJECTED", decidedAt: new Date(), decidedById: request.auth!.sub },
     });
-    await logAdminAction(request.auth!.sub, "REJECT_USER", "User", id, { reason: parsed.data.reason });
+    await logAdminAction(request.auth!.sub, "REJECT_USER", "User", id, {
+      reason: parsed.data.reason,
+    });
     notifierTelegram("compte_ouvert", "Demande d'ouverture de compte REFUSÉE", async () => [
       { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
       { label: "Demandeur", valeur: `${user.firstName} ${user.lastName}` },
@@ -1319,8 +1332,10 @@ export async function adminRoutes(app: FastifyInstance) {
     const reglages = await getSiteSetting();
     const reference = reglages.defaultCurrency.toUpperCase();
     const taux = lireTaux(reglages.fxRates);
-    const tauxA = ancienneDevise.toUpperCase() === reference ? 1 : taux[ancienneDevise.toUpperCase()];
-    const tauxB = nouvelleDevise.toUpperCase() === reference ? 1 : taux[nouvelleDevise.toUpperCase()];
+    const tauxA =
+      ancienneDevise.toUpperCase() === reference ? 1 : taux[ancienneDevise.toUpperCase()];
+    const tauxB =
+      nouvelleDevise.toUpperCase() === reference ? 1 : taux[nouvelleDevise.toUpperCase()];
 
     // Sans taux pour l'une des deux devises, la conversion serait arbitraire :
     // on refuse plutôt que d'inventer un chiffre. L'admin doit d'abord renseigner
@@ -1507,7 +1522,9 @@ export async function adminRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: "Seul un virement en attente peut être bloqué" });
     }
 
-    await logAdminAction(request.auth!.sub, "BLOCK_TRANSFER", "Transfer", id, { reason: parsed.data.reason });
+    await logAdminAction(request.auth!.sub, "BLOCK_TRANSFER", "Transfer", id, {
+      reason: parsed.data.reason,
+    });
     return reply.send({ message: "Virement bloqué" });
   });
 
@@ -1662,7 +1679,8 @@ export async function adminRoutes(app: FastifyInstance) {
     ]);
 
     return reply.send({
-      message: "Carte activée. Le titulaire peut désormais consulter son numéro et son CVV depuis son espace client.",
+      message:
+        "Carte activée. Le titulaire peut désormais consulter son numéro et son CVV depuis son espace client.",
       cardNumber: groupPan(cardNumber),
       cvv,
       holderName: holder,
@@ -1699,7 +1717,9 @@ export async function adminRoutes(app: FastifyInstance) {
         decisionNote: parsed.data.reason,
       },
     });
-    await logAdminAction(request.auth!.sub, "REJECT_CARD", "Card", id, { reason: parsed.data.reason });
+    await logAdminAction(request.auth!.sub, "REJECT_CARD", "Card", id, {
+      reason: parsed.data.reason,
+    });
     notifierTelegram("carte_decision", "Demande de carte REJETÉE", async () => [
       { label: "Décidé par", valeur: await nomAdmin(request.auth!.sub) },
       { label: "Client", valeur: (await titulaireDuCompte(card.accountId)).nom },
@@ -1907,7 +1927,8 @@ export async function adminRoutes(app: FastifyInstance) {
     const cvv = generateCvv();
     const now = new Date();
     const expiry = new Date(now.getFullYear() + 3, now.getMonth());
-    const holder = card.holderName ||
+    const holder =
+      card.holderName ||
       `${card.account.user.firstName} ${card.account.user.lastName}`.toUpperCase();
 
     /* Transaction : la création de la nouvelle carte, le lien replacedById et
@@ -1965,7 +1986,8 @@ export async function adminRoutes(app: FastifyInstance) {
     ]);
 
     return reply.send({
-      message: "Nouvelle carte émise. Le titulaire peut consulter son numéro et son CVV depuis son espace client.",
+      message:
+        "Nouvelle carte émise. Le titulaire peut consulter son numéro et son CVV depuis son espace client.",
       newCardId: nouvelle.id,
       last4: cardNumber.slice(-4),
       cardNumber: groupPan(cardNumber),
@@ -2236,7 +2258,9 @@ export async function adminRoutes(app: FastifyInstance) {
       void notifyAccountOwner(
         card.accountId,
         "CARD_STATUS",
-        format === "PHYSICAL" ? "Votre carte passe en format physique" : "Votre carte redevient virtuelle",
+        format === "PHYSICAL"
+          ? "Votre carte passe en format physique"
+          : "Votre carte redevient virtuelle",
         card.last4
           ? `Votre carte se terminant par ${card.last4} est désormais une carte ${libelleFormatCarte(format)}.`
           : `Votre carte est désormais une carte ${libelleFormatCarte(format)}.`,

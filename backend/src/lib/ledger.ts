@@ -78,9 +78,7 @@ async function trouverCategorieAuto(
        éviter qu'une règle « virement » classe un paiement en catégorie
        « Salaire » juste parce que le mot apparaît dans la note. */
     const kindAttendu = type === "DEBIT" ? "EXPENSE" : "INCOME";
-    const match = rules.find(
-      (r) => r.category.kind === kindAttendu && noteLc.includes(r.keyword)
-    );
+    const match = rules.find((r) => r.category.kind === kindAttendu && noteLc.includes(r.keyword));
     return match?.categoryId ?? null;
   } catch {
     return null;

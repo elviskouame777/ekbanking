@@ -186,9 +186,7 @@ async function extractPayload(request: FastifyRequest): Promise<AuthPayload | nu
  * signé AVANT le kill-switch est rejeté, peu importe sa validité
  * cryptographique. Lecture via cache 30 s (voir tokenSettings.ts).
  */
-async function respecteKillSwitch(
-  payload: AuthPayload & { iat?: number }
-): Promise<boolean> {
+async function respecteKillSwitch(payload: AuthPayload & { iat?: number }): Promise<boolean> {
   const seuil =
     payload.role === "ADMIN"
       ? (await getTokenSettings()).adminInvalidBefore

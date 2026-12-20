@@ -119,9 +119,7 @@ export async function documentRoutes(app: FastifyInstance) {
     const du = parsed.data.from ? debutDeJour(parsed.data.from) : defaut.du;
     const au = parsed.data.to ? finDeJour(parsed.data.to) : defaut.au;
     if (du > au) {
-      return reply
-        .code(400)
-        .send({ error: "La date de début doit précéder la date de fin." });
+      return reply.code(400).send({ error: "La date de début doit précéder la date de fin." });
     }
 
     // Propriété vérifiée par le couple (id du compte, id du porteur du jeton).

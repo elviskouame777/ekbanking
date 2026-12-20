@@ -158,10 +158,7 @@ async function adminAlertRoutes(app: FastifyInstance) {
          mortes, et le bouton « Retirer » n'existant que sur ces lignes, il
          n'avait plus AUCUN moyen d'arrêter l'annonce urgente qu'il venait de
          diffuser à toute la clientèle. */
-      orderBy: [
-        { deactivatedAt: { sort: "asc", nulls: "first" } },
-        { createdAt: "desc" },
-      ],
+      orderBy: [{ deactivatedAt: { sort: "asc", nulls: "first" } }, { createdAt: "desc" }],
       take: 100,
       include: {
         targetUser: { select: { firstName: true, lastName: true, customerNumber: true } },
@@ -194,8 +191,12 @@ async function adminAlertRoutes(app: FastifyInstance) {
         body: a.body,
         level: a.level,
         cible: a.targetUser
-          ? a.targetUser.firstName + " " + a.targetUser.lastName +
-            " (" + (a.targetUser.customerNumber ?? "—") + ")"
+          ? a.targetUser.firstName +
+            " " +
+            a.targetUser.lastName +
+            " (" +
+            (a.targetUser.customerNumber ?? "—") +
+            ")"
           : "Tous les clients",
         nominative: a.targetUserId !== null,
         endsAt: a.endsAt,

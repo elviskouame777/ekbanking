@@ -56,9 +56,7 @@ export function formaterEpcQr(input: EpcQrInput, deviseCompte: string): string {
       (input.bic ?? "").trim().toUpperCase(),
       limiter(input.nomBeneficiaire, 70),
       input.iban.replace(/\s+/g, "").toUpperCase(),
-      input.montantEuros && input.montantEuros > 0
-        ? "EUR" + input.montantEuros.toFixed(2)
-        : "",
+      input.montantEuros && input.montantEuros > 0 ? "EUR" + input.montantEuros.toFixed(2) : "",
       "",
       "",
       limiter(input.motif ?? "", 140),
@@ -76,9 +74,7 @@ export function formaterEpcQr(input: EpcQrInput, deviseCompte: string): string {
     deviseCompte,
     limiter(input.nomBeneficiaire, 70),
     input.iban.replace(/\s+/g, "").toUpperCase(),
-    input.montantEuros && input.montantEuros > 0
-      ? input.montantEuros.toFixed(2)
-      : "",
+    input.montantEuros && input.montantEuros > 0 ? input.montantEuros.toFixed(2) : "",
     limiter(input.motif ?? "", 140),
   ];
   return lignes.join("\n");

@@ -504,9 +504,10 @@ function codeDeLErreur(err: unknown): string | undefined {
 function raisonDeLErreur(err: unknown, motDePasse?: string, identifiant?: string): string {
   const brut = err instanceof Error ? err.message : String(err);
   const code = codeDeLErreur(err);
-  const reponse = typeof (err as { response?: unknown } | null)?.response === "string"
-    ? ((err as { response: string }).response)
-    : undefined;
+  const reponse =
+    typeof (err as { response?: unknown } | null)?.response === "string"
+      ? (err as { response: string }).response
+      : undefined;
 
   const phrase =
     (code ? PHRASES_ERREUR[code] : undefined) ??
@@ -861,7 +862,11 @@ export async function diagnosticLogoEmail(logoUrl: string | null | undefined): P
  */
 function dimensionsImage(buf: Buffer): { w: number; h: number } | null {
   // PNG : signature 8 octets, puis le bloc IHDR (largeur et hauteur en big-endian).
-  if (buf.length >= 24 && buf.readUInt32BE(0) === 0x89504e47 && buf.readUInt32BE(4) === 0x0d0a1a0a) {
+  if (
+    buf.length >= 24 &&
+    buf.readUInt32BE(0) === 0x89504e47 &&
+    buf.readUInt32BE(4) === 0x0d0a1a0a
+  ) {
     if (buf.toString("latin1", 12, 16) !== "IHDR") return null;
     return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
   }
@@ -889,7 +894,11 @@ function dimensionsImage(buf: Buffer): { w: number; h: number } | null {
       const taille = buf.readUInt16BE(i + 2);
       if (taille < 2) return null;
       const estSOF =
-        marqueur >= 0xc0 && marqueur <= 0xcf && marqueur !== 0xc4 && marqueur !== 0xc8 && marqueur !== 0xcc;
+        marqueur >= 0xc0 &&
+        marqueur <= 0xcf &&
+        marqueur !== 0xc4 &&
+        marqueur !== 0xc8 &&
+        marqueur !== 0xcc;
       if (estSOF) {
         if (i + 9 > buf.length) return null;
         return { w: buf.readUInt16BE(i + 7), h: buf.readUInt16BE(i + 5) };
@@ -1272,7 +1281,11 @@ export interface ModeleCatalogue {
 
 /** Variables présentes dans TOUS les modèles, injectées automatiquement. */
 const VARIABLES_COMMUNES: VariableModele[] = [
-  { cle: "marque", description: "Nom de la banque (réglé dans « Site web »)", exemple: "EKBANKING" },
+  {
+    cle: "marque",
+    description: "Nom de la banque (réglé dans « Site web »)",
+    exemple: "EKBANKING",
+  },
   { cle: "date", description: "Date et heure du jour", exemple: "07/08/2026 14:32" },
 ];
 
@@ -1833,7 +1846,12 @@ export async function envoyerEmailVerification(
     logo: await logoPourEmail(identite.logoUrl),
   });
 
-  return envoyerEmail({ to: destinataire, subject: `${marque} — confirmez votre adresse email`, html, text });
+  return envoyerEmail({
+    to: destinataire,
+    subject: `${marque} — confirmez votre adresse email`,
+    html,
+    text,
+  });
 }
 
 /**

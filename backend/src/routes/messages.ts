@@ -382,7 +382,10 @@ const normaliserCorps = normaliserTexteSaisi;
 function nomAffichePiece(brut: string | null | undefined, extension: string): string {
   const propre = normaliserNomDepose(brut);
   const radical =
-    propre.replace(/\.[A-Za-z0-9]{1,8}$/, "").slice(0, LONGUEUR_NOM_PIECE).trim() || "piece-jointe";
+    propre
+      .replace(/\.[A-Za-z0-9]{1,8}$/, "")
+      .slice(0, LONGUEUR_NOM_PIECE)
+      .trim() || "piece-jointe";
   return `${radical}${extension}`;
 }
 
@@ -616,7 +619,10 @@ function vueConversationAdmin(c: (LigneConversation & { id: string }) | null) {
    ───────────────────────────────────────────────────────────── */
 
 const envoiSchema = z.object({
-  corps: z.string().min(1).max(MAX_CARACTERES * 2),
+  corps: z
+    .string()
+    .min(1)
+    .max(MAX_CARACTERES * 2),
 });
 
 /**
@@ -628,7 +634,10 @@ const envoiSchema = z.object({
  * et sans fichier n'est rien du tout.
  */
 const envoiPieceSchema = z.object({
-  corps: z.string().max(MAX_CARACTERES * 2).optional(),
+  corps: z
+    .string()
+    .max(MAX_CARACTERES * 2)
+    .optional(),
 });
 
 /** Curseurs de lecture. Deux entiers positifs, mutuellement exclusifs. */
@@ -1065,7 +1074,11 @@ async function lireEnvoi(request: {
   const brut = champs.corps && typeof champs.corps.value === "string" ? champs.corps.value : "";
   const parsed = envoiPieceSchema.safeParse({ corps: brut });
   if (!parsed.success) {
-    return { ok: false, code: 400, error: "Le message accompagnant la pièce jointe est trop long." };
+    return {
+      ok: false,
+      code: 400,
+      error: "Le message accompagnant la pièce jointe est trop long.",
+    };
   }
 
   return {
@@ -1276,7 +1289,12 @@ async function clientMessageRoutes(app: FastifyInstance) {
       { label: "Client", valeur: await nomClient(userId) },
       { label: "Longueur", valeur: `${corps.length} caractères` },
       ...(piece
-        ? [{ label: "Pièce jointe", valeur: `${piece.stocke.mimeType}, ${piece.stocke.sizeBytes} octets` }]
+        ? [
+            {
+              label: "Pièce jointe",
+              valeur: `${piece.stocke.mimeType}, ${piece.stocke.sizeBytes} octets`,
+            },
+          ]
         : []),
       "Le contenu se lit dans le back-office, il n'est pas repris ici.",
     ]);
@@ -1315,7 +1333,12 @@ async function clientMessageRoutes(app: FastifyInstance) {
            contre-vérité dans la trace même que le masquage prétend préserver.
            Conséquence voulue : si la banque rétablit l'historique, un message
            jamais relevé redevient un message en attente. */
-        where: { conversationId: fil.id, hiddenAt: null, senderType: EXPEDITEUR_ADMIN, readAt: null },
+        where: {
+          conversationId: fil.id,
+          hiddenAt: null,
+          senderType: EXPEDITEUR_ADMIN,
+          readAt: null,
+        },
         data: { readAt: maintenant },
       }),
       prisma.conversation.update({
@@ -1609,9 +1632,7 @@ async function adminMessageRoutes(app: FastifyInstance) {
     const corps = recu.corps;
     if (!corps && !recu.fichier) return reply.code(400).send({ error: "Le message est vide." });
     if (corps.length > MAX_CARACTERES) {
-      return reply
-        .code(400)
-        .send({ error: `Le message dépasse ${MAX_CARACTERES} caractères.` });
+      return reply.code(400).send({ error: `Le message dépasse ${MAX_CARACTERES} caractères.` });
     }
 
     /* L'adresse et le prénom sont lus ICI plutôt que par une seconde requête
@@ -1789,7 +1810,12 @@ async function adminMessageRoutes(app: FastifyInstance) {
       prisma.message.updateMany({
         /* `hiddenAt: null` — même raison que côté client : la banque ne
            déclare pas avoir lu ce que son propre écran ne lui a pas montré. */
-        where: { conversationId: fil.id, hiddenAt: null, senderType: EXPEDITEUR_CLIENT, readAt: null },
+        where: {
+          conversationId: fil.id,
+          hiddenAt: null,
+          senderType: EXPEDITEUR_CLIENT,
+          readAt: null,
+        },
         data: { readAt: maintenant },
       }),
       prisma.conversation.update({
@@ -2029,11 +2055,17 @@ async function adminMessageRoutes(app: FastifyInstance) {
       return { fil: relu, retablis: retablissement.count };
     });
 
-    await logAdminAction(request.auth!.sub, "RESTORE_CLIENT_MESSAGES", "Conversation", existant.id, {
-      client: id,
-      motif,
-      retablis,
-    });
+    await logAdminAction(
+      request.auth!.sub,
+      "RESTORE_CLIENT_MESSAGES",
+      "Conversation",
+      existant.id,
+      {
+        client: id,
+        motif,
+        retablis,
+      }
+    );
 
     if (retablis > 0) {
       await notify(
@@ -2226,9 +2258,9 @@ async function adminMessageRoutes(app: FastifyInstance) {
       },
     });
     if (revendication.count === 0) {
-      return reply
-        .code(409)
-        .send({ error: "Cette pièce jointe a déjà été supprimée entre-temps. Rechargez la conversation." });
+      return reply.code(409).send({
+        error: "Cette pièce jointe a déjà été supprimée entre-temps. Rechargez la conversation.",
+      });
     }
 
     /* ⚠️ LA TRACE EST ÉCRITE ENTRE LA LIGNE ET LE FICHIER. Avant la ligne, elle

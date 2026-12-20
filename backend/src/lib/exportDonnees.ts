@@ -2,7 +2,11 @@ import { prisma } from "./prisma.js";
 import { formatIban } from "./iban.js";
 import { formatCustomerNumber, referenceVirement } from "./identifiers.js";
 import { ibanMasque, compteMasque } from "./telegram.js";
-import { coordonneeMasquee, libelleCanal, nomDuPays as nomPaysBancaire } from "./coordonneesBancaires.js";
+import {
+  coordonneeMasquee,
+  libelleCanal,
+  nomDuPays as nomPaysBancaire,
+} from "./coordonneesBancaires.js";
 import {
   nomDuPays as nomPaysMonde,
   libelleDe,
@@ -566,7 +570,15 @@ export async function composerExportClient(userId: string, contexte: ContexteExp
       where: { userId },
       orderBy: { createdAt: "desc" },
       take: MAX_LIGNES,
-      select: { id: true, type: true, title: true, body: true, href: true, readAt: true, createdAt: true },
+      select: {
+        id: true,
+        type: true,
+        title: true,
+        body: true,
+        href: true,
+        readAt: true,
+        createdAt: true,
+      },
     }),
   ]);
 

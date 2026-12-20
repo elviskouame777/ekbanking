@@ -811,7 +811,8 @@ export const REGLES: Regle[] = [
      */
     nom: "documents-client-pdf",
     methode: "GET",
-    chemin: /^\/api\/client\/(accounts\/[^/]+\/(statement|iban-certificate)|transfers\/[^/]+\/notice)\/?$/,
+    chemin:
+      /^\/api\/client\/(accounts\/[^/]+\/(statement|iban-certificate)|transfers\/[^/]+\/notice)\/?$/,
     max: 30,
     fenetreMs: UNE_HEURE,
     portee: "utilisateur",

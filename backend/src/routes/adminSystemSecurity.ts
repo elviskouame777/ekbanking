@@ -119,13 +119,10 @@ export async function adminSystemSecurityRoutes(app: FastifyInstance) {
       },
     });
 
-    await logAdminAction(
-      request.auth!.sub,
-      "JWT_ROTATION_STARTED",
-      "TokenSetting",
-      "1",
-      { previousUntil: fin.toISOString(), by: admin.email }
-    );
+    await logAdminAction(request.auth!.sub, "JWT_ROTATION_STARTED", "TokenSetting", "1", {
+      previousUntil: fin.toISOString(),
+      by: admin.email,
+    });
     notifierTelegram("securite", "Rotation du secret JWT démarrée", [
       { label: "Démarrée par", valeur: admin.name || admin.email },
       { label: "Fenêtre PREVIOUS", valeur: `jusqu'à ${fin.toLocaleString("fr-FR")}` },
@@ -150,13 +147,9 @@ export async function adminSystemSecurityRoutes(app: FastifyInstance) {
       data: { previousSecretAcceptedUntil: null },
     });
 
-    await logAdminAction(
-      request.auth!.sub,
-      "JWT_ROTATION_CANCELED",
-      "TokenSetting",
-      "1",
-      { by: admin.email }
-    );
+    await logAdminAction(request.auth!.sub, "JWT_ROTATION_CANCELED", "TokenSetting", "1", {
+      by: admin.email,
+    });
 
     return { ok: true };
   });
@@ -189,13 +182,11 @@ export async function adminSystemSecurityRoutes(app: FastifyInstance) {
 
     await prisma.tokenSetting.update({ where: { id: 1 }, data });
 
-    await logAdminAction(
-      request.auth!.sub,
-      "SESSIONS_INVALIDATED",
-      "TokenSetting",
-      "1",
-      { role, raison, by: admin.email }
-    );
+    await logAdminAction(request.auth!.sub, "SESSIONS_INVALIDATED", "TokenSetting", "1", {
+      role,
+      raison,
+      by: admin.email,
+    });
     notifierTelegram("securite", `Sessions ${role} invalidées en masse`, [
       { label: "Décidé par", valeur: admin.name || admin.email },
       { label: "Portée", valeur: role },

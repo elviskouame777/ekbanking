@@ -38,11 +38,7 @@ function fakeApp() {
   return { app, hooks };
 }
 
-function fakeRequest(opts: {
-  method?: string;
-  url?: string;
-  routeUrl?: string;
-}) {
+function fakeRequest(opts: { method?: string; url?: string; routeUrl?: string }) {
   return {
     method: opts.method ?? "POST",
     url: opts.url ?? "/api/admin/users/42/suspend",

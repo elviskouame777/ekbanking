@@ -87,7 +87,10 @@ const FORMATS_LISIBLES = FORMATS.map((f) => f.libelle).join(", ");
 function reconnaitreFormat(buffer: Buffer): FormatAccepte | null {
   for (const format of FORMATS) {
     for (const signature of format.signatures) {
-      if (buffer.length >= signature.length && buffer.subarray(0, signature.length).equals(signature)) {
+      if (
+        buffer.length >= signature.length &&
+        buffer.subarray(0, signature.length).equals(signature)
+      ) {
         return format;
       }
     }
@@ -163,7 +166,11 @@ export function normaliserNomDepose(brut: string | null | undefined): string {
   /* Certains navigateurs anciens envoient un CHEMIN complet
      (« C:\Users\… \photo.png »). On ne garde que le dernier segment : un
      séparateur affiché n'apprend rien et suggère une arborescence serveur. */
-  const dernierSegment = String(brut ?? "").replace(/\\/g, "/").split("/").pop() ?? "";
+  const dernierSegment =
+    String(brut ?? "")
+      .replace(/\\/g, "/")
+      .split("/")
+      .pop() ?? "";
   return (
     dernierSegment
       // Contrôles C0/C1 — SANS exception : un nom de fichier n'a ni saut de

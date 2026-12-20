@@ -1,12 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import {
-  requireAdmin,
-  signSudoToken,
-  sudoTokenTtlSecondes,
-  verifyPassword,
-} from "../lib/auth.js";
+import { requireAdmin, signSudoToken, sudoTokenTtlSecondes, verifyPassword } from "../lib/auth.js";
 import { encryptSecret, decryptSecret } from "../lib/crypto.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
 import { logAdminAction } from "../lib/audit.js";
@@ -59,11 +54,7 @@ import {
  */
 
 const CORPS_CODE = z.object({
-  code: z
-    .string()
-    .trim()
-    .min(1, "Code requis")
-    .max(32, "Code trop long"),
+  code: z.string().trim().min(1, "Code requis").max(32, "Code trop long"),
 });
 
 const CORPS_DISABLE = z.object({
@@ -133,7 +124,8 @@ export async function adminMeRoutes(app: FastifyInstance) {
          casserait la 2FA sans que l'admin le sache. Pour en changer, il
          faut d'abord désactiver (/disable). */
       return reply.code(409).send({
-        error: "Double authentification déjà active. Désactivez-la d'abord pour en poser une autre.",
+        error:
+          "Double authentification déjà active. Désactivez-la d'abord pour en poser une autre.",
       });
     }
 
@@ -193,13 +185,9 @@ export async function adminMeRoutes(app: FastifyInstance) {
       },
     });
 
-    await logAdminAction(
-      request.auth!.sub,
-      "ADMIN_2FA_ENABLE",
-      "AdminUser",
-      request.auth!.sub,
-      { email: admin.email }
-    );
+    await logAdminAction(request.auth!.sub, "ADMIN_2FA_ENABLE", "AdminUser", request.auth!.sub, {
+      email: admin.email,
+    });
 
     /* Les codes ne sortent qu'ici. Insister côté UI : « notez-les
        maintenant, ils ne réapparaîtront JAMAIS ». */
@@ -243,13 +231,10 @@ export async function adminMeRoutes(app: FastifyInstance) {
       },
     });
 
-    await logAdminAction(
-      request.auth!.sub,
-      "ADMIN_2FA_DISABLE",
-      "AdminUser",
-      request.auth!.sub,
-      { email: admin.email, usedBackupCode: nouveauxBackupsJson !== null }
-    );
+    await logAdminAction(request.auth!.sub, "ADMIN_2FA_DISABLE", "AdminUser", request.auth!.sub, {
+      email: admin.email,
+      usedBackupCode: nouveauxBackupsJson !== null,
+    });
 
     return { disabled: true };
   });

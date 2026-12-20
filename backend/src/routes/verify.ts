@@ -37,7 +37,9 @@ export function empreinteJeton(token: string): string {
  * Renvoie le jeton EN CLAIR : il ne doit sortir que par e-mail, ou par la route
  * admin prévue pour le transmettre à la main. Jamais dans une réponse publique.
  */
-export async function creerJetonVerification(userId: string): Promise<{ token: string; expiresAt: Date }> {
+export async function creerJetonVerification(
+  userId: string
+): Promise<{ token: string; expiresAt: Date }> {
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + DUREE_VALIDITE_MS);
   await prisma.user.update({
@@ -150,7 +152,8 @@ export async function verifyRoutes(app: FastifyInstance) {
     if (!user.verificationExpiresAt || user.verificationExpiresAt.getTime() < Date.now()) {
       return reply.code(410).send({
         statut: "expire",
-        error: "Ce lien de vérification a expiré (il est valable 24 heures). Demandez-en un nouveau.",
+        error:
+          "Ce lien de vérification a expiré (il est valable 24 heures). Demandez-en un nouveau.",
       });
     }
 
@@ -182,7 +185,13 @@ export async function verifyRoutes(app: FastifyInstance) {
 
     const user = await prisma.user.findFirst({
       where: { email: { equals: parsed.data.email, mode: "insensitive" } },
-      select: { id: true, email: true, firstName: true, emailVerifiedAt: true, verificationSentAt: true },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        emailVerifiedAt: true,
+        verificationSentAt: true,
+      },
     });
 
     if (user && !user.emailVerifiedAt) {
@@ -192,7 +201,10 @@ export async function verifyRoutes(app: FastifyInstance) {
       if (Date.now() - dernierEnvoi >= DELAI_RENVOI_MS) {
         await emettreEtEnvoyerVerification(user);
       } else {
-        request.log.info({ userId: user.id }, "Renvoi de vérification ignoré : moins de 2 minutes depuis le précédent");
+        request.log.info(
+          { userId: user.id },
+          "Renvoi de vérification ignoré : moins de 2 minutes depuis le précédent"
+        );
       }
     }
 

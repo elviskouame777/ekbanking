@@ -259,7 +259,12 @@ const registerSchema = z
        pour ne pas bloquer l'inscription : le parrainage est un bonus, pas
        une condition. La résolution du parrain réel se fait POST-validation
        Zod dans la route, car on doit interroger la DB. */
-    parrainCode: z.string().trim().max(8).regex(/^[2-9BCDFGHJKMNPQRSTVWXYZ]{0,8}$/).optional(),
+    parrainCode: z
+      .string()
+      .trim()
+      .max(8)
+      .regex(/^[2-9BCDFGHJKMNPQRSTVWXYZ]{0,8}$/)
+      .optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
@@ -270,7 +275,11 @@ const registerSchema = z
 
     const naissance = analyserDateDeNaissance(data.birthDate);
     if (!naissance.ok) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["birthDate"], message: naissance.message });
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["birthDate"],
+        message: naissance.message,
+      });
     }
 
     const expiration = analyserDateExpirationPiece(data.idDocumentExpiresAt);
@@ -1490,10 +1499,17 @@ export async function authRoutes(app: FastifyInstance) {
      seul.
      ═════════════════════════════════════════════════════════════════════════ */
   async function sessionDeTitulaireDispense(
-    user: { id: string; email: string; firstName: string; lastName: string; customerNumber: string | null; tokenVersion: number },
+    user: {
+      id: string;
+      email: string;
+      firstName: string;
+      lastName: string;
+      customerNumber: string | null;
+      tokenVersion: number;
+    },
     request: { ip: string },
     porte: "mot de passe" | "code à 6 chiffres",
-    reply: import("fastify").FastifyReply,
+    reply: import("fastify").FastifyReply
   ) {
     // Tracé comme l'est l'enrôlement forcé qu'il remplace : une connexion sans
     // second facteur doit être RELISIBLE dans le journal, jamais silencieuse.
@@ -1548,12 +1564,15 @@ export async function authRoutes(app: FastifyInstance) {
       const attente = attenteMotDePasse(customerNumber);
       if (attente > 0) {
         const secondes = Math.max(1, Math.ceil(attente / 1000));
-        return reply.code(429).header("Retry-After", String(secondes)).send({
-          error:
-            "Trop de tentatives de connexion sur ce numéro client. Par sécurité, la connexion " +
-            "est suspendue pendant quinze minutes.",
-          retryAfter: secondes,
-        });
+        return reply
+          .code(429)
+          .header("Retry-After", String(secondes))
+          .send({
+            error:
+              "Trop de tentatives de connexion sur ce numéro client. Par sécurité, la connexion " +
+              "est suspendue pendant quinze minutes.",
+            retryAfter: secondes,
+          });
       }
     }
 
@@ -1969,12 +1988,15 @@ export async function authRoutes(app: FastifyInstance) {
       const attente = attenteMotDePasse(customerNumber);
       if (attente > 0) {
         const secondes = Math.max(1, Math.ceil(attente / 1000));
-        return reply.code(429).header("Retry-After", String(secondes)).send({
-          error:
-            "Trop de tentatives de connexion sur ce numéro client. Par sécurité, la connexion " +
-            "est suspendue pendant quinze minutes.",
-          retryAfter: secondes,
-        });
+        return reply
+          .code(429)
+          .header("Retry-After", String(secondes))
+          .send({
+            error:
+              "Trop de tentatives de connexion sur ce numéro client. Par sécurité, la connexion " +
+              "est suspendue pendant quinze minutes.",
+            retryAfter: secondes,
+          });
       }
     }
 
@@ -2069,7 +2091,9 @@ export async function authRoutes(app: FastifyInstance) {
        enfermerait le titulaire dans une boucle d'enrôlement que l'autre lui
        épargne — et il ne saurait jamais laquelle utiliser. */
     if (user.totpExemptedAt !== null) {
-      return reply.send(await sessionDeTitulaireDispense(user, request, "code à 6 chiffres", reply));
+      return reply.send(
+        await sessionDeTitulaireDispense(user, request, "code à 6 chiffres", reply)
+      );
     }
 
     // Second facteur absent → enrôlement forcé, pas de session. Même contrat que
@@ -2425,14 +2449,21 @@ export async function authRoutes(app: FastifyInstance) {
 
     const adminId = verifyAdminChallenge(parsed.data.challenge);
     if (!adminId) {
-      return reply.code(401).send({ error: "Session de connexion expirée. Reprenez au mot de passe." });
+      return reply
+        .code(401)
+        .send({ error: "Session de connexion expirée. Reprenez au mot de passe." });
     }
 
     const admin = await prisma.adminUser.findUnique({
       where: { id: adminId },
       select: {
-        id: true, email: true, name: true, role: true,
-        totpEnabledAt: true, totpSecretEncrypted: true, totpBackupCodesHashed: true,
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        totpEnabledAt: true,
+        totpSecretEncrypted: true,
+        totpBackupCodesHashed: true,
       },
     });
     if (!admin || !admin.totpEnabledAt) {

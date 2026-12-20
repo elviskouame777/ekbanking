@@ -52,15 +52,59 @@ const BANK_CODE = "99999";
 
 const IBAN_LENGTH: Record<string, number> = {
   // ── Zone SEPA : les 37 pays du sélecteur de virement, tous à IBAN ────────
-  AD: 24, AT: 20, BE: 16, BG: 22, CH: 21, CY: 28, CZ: 24, DE: 22,
-  DK: 18, EE: 20, ES: 24, FI: 18, FR: 27, GB: 22, GI: 23, GR: 27,
-  HR: 21, HU: 28, IE: 22, IS: 26, IT: 27, LI: 21, LT: 20, LU: 20,
-  LV: 21, MC: 27, MT: 31, NL: 18, NO: 15, PL: 28, PT: 25, RO: 24,
-  SE: 24, SI: 19, SK: 24, SM: 27, VA: 22,
+  AD: 24,
+  AT: 20,
+  BE: 16,
+  BG: 22,
+  CH: 21,
+  CY: 28,
+  CZ: 24,
+  DE: 22,
+  DK: 18,
+  EE: 20,
+  ES: 24,
+  FI: 18,
+  FR: 27,
+  GB: 22,
+  GI: 23,
+  GR: 27,
+  HR: 21,
+  HU: 28,
+  IE: 22,
+  IS: 26,
+  IT: 27,
+  LI: 21,
+  LT: 20,
+  LU: 20,
+  LV: 21,
+  MC: 27,
+  MT: 31,
+  NL: 18,
+  NO: 15,
+  PL: 28,
+  PT: 25,
+  RO: 24,
+  SE: 24,
+  SI: 19,
+  SK: 24,
+  SM: 27,
+  VA: 22,
 
   // ── Hors SEPA, au registre officiel ISO 13616 ────────────────────────────
-  AE: 23, BR: 29, DO: 28, EG: 29, IL: 23, KW: 30, LB: 28, MA: 28,
-  MR: 27, MU: 30, QA: 29, SA: 24, TN: 24, TR: 26,
+  AE: 23,
+  BR: 29,
+  DO: 28,
+  EG: 29,
+  IL: 23,
+  KW: 30,
+  LB: 28,
+  MA: 28,
+  MR: 27,
+  MU: 30,
+  QA: 29,
+  SA: 24,
+  TN: 24,
+  TR: 26,
 
   /* ── UEMOA / CEMAC / Algérie — HORS registre officiel ────────────────────
      Ces longueurs ne figurent pas au registre ISO 13616 : ce sont des formats
@@ -68,8 +112,16 @@ const IBAN_LENGTH: Record<string, number> = {
      l'origine du projet. Elles restent en place — les retirer refuserait des
      coordonnées que la banque accepte depuis toujours — mais elles ne valent
      PAS précédent : on n'invente pas une longueur de plus sur ce modèle. */
-  BF: 28, BJ: 28, CI: 28, CM: 27, DZ: 26, GA: 27, ML: 28, NE: 28,
-  SN: 28, TG: 28,
+  BF: 28,
+  BJ: 28,
+  CI: 28,
+  CM: 27,
+  DZ: 26,
+  GA: 27,
+  ML: 28,
+  NE: 28,
+  SN: 28,
+  TG: 28,
 };
 
 /**
@@ -86,8 +138,27 @@ const IBAN_LENGTH: Record<string, number> = {
  * d'administration (routes/adminSite.ts).
  */
 export const SUPPORTED_IBAN_COUNTRIES = [
-  "FR", "MA", "BE", "DE", "ES", "PT", "IT", "CH", "LU", "NL",
-  "SN", "CI", "BJ", "ML", "BF", "TG", "NE", "CM", "GA", "TN", "DZ",
+  "FR",
+  "MA",
+  "BE",
+  "DE",
+  "ES",
+  "PT",
+  "IT",
+  "CH",
+  "LU",
+  "NL",
+  "SN",
+  "CI",
+  "BJ",
+  "ML",
+  "BF",
+  "TG",
+  "NE",
+  "CM",
+  "GA",
+  "TN",
+  "DZ",
 ];
 
 /** Le pays utilise-t-il l'IBAN, au sens du registre ci-dessus ? */
@@ -182,7 +253,14 @@ export function controlerIban(value: string): VerdictIban {
 
   // Pays hors registre : aucun IBAN accepté (voir l'en-tête de la table).
   if (attendue === undefined) {
-    return { ok: false, motif: "PAYS_SANS_IBAN", iban, pays, longueurAttendue: null, longueurSaisie };
+    return {
+      ok: false,
+      motif: "PAYS_SANS_IBAN",
+      iban,
+      pays,
+      longueurAttendue: null,
+      longueurSaisie,
+    };
   }
   if (longueurSaisie !== attendue) {
     return { ok: false, motif: "LONGUEUR", iban, pays, longueurAttendue: attendue, longueurSaisie };
@@ -210,7 +288,9 @@ export function isValidIban(value: string): boolean {
 
 /** Groupe l'IBAN par blocs de 4 pour l'affichage. */
 export function formatIban(value: string): string {
-  return normalizeIban(value).replace(/(.{4})/g, "$1 ").trim();
+  return normalizeIban(value)
+    .replace(/(.{4})/g, "$1 ")
+    .trim();
 }
 
 function randomDigits(length: number): string {
@@ -231,7 +311,10 @@ export function buildIban(countryCode: string): string {
   if (!total) throw new Error(`Pays IBAN non pris en charge : ${country}`);
 
   const bbanLength = total - 4; // 2 lettres pays + 2 chiffres de clé
-  const bban = (BANK_CODE + randomDigits(Math.max(bbanLength - BANK_CODE.length, 0))).slice(0, bbanLength);
+  const bban = (BANK_CODE + randomDigits(Math.max(bbanLength - BANK_CODE.length, 0))).slice(
+    0,
+    bbanLength
+  );
 
   // Clé de contrôle : 98 - (mod97 du BBAN + pays + "00")
   const check = 98 - mod97(toNumeric(bban + country + "00"));

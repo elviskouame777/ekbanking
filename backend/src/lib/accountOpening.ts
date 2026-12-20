@@ -354,7 +354,10 @@ function paysDeLIndicatif(chiffres: string): Pays[] {
 export function normaliserTelephone(saisie: string, paysCode: string): ResultatTelephone {
   const pays = PAYS_PAR_CODE.get(paysCode);
   if (!pays) {
-    return { ok: false, message: "Indicatif téléphonique inconnu : choisissez un pays dans la liste." };
+    return {
+      ok: false,
+      message: "Indicatif téléphonique inconnu : choisissez un pays dans la liste.",
+    };
   }
   const indicatif = pays.indicatif;
 
@@ -562,7 +565,8 @@ export function analyserDateDeNaissance(
   saisie: string
 ): { ok: true; valeur: Date } | { ok: false; message: string } {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(saisie ?? "").trim());
-  if (!m) return { ok: false, message: "Date de naissance invalide (format attendu : JJ/MM/AAAA)." };
+  if (!m)
+    return { ok: false, message: "Date de naissance invalide (format attendu : JJ/MM/AAAA)." };
 
   const [, a, mo, j] = m;
   const annee = Number(a);
@@ -619,7 +623,8 @@ export function analyserDateExpirationPiece(
   saisie: string
 ): { ok: true; valeur: Date } | { ok: false; message: string } {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(saisie ?? "").trim());
-  if (!m) return { ok: false, message: "Date d'expiration invalide (format attendu : JJ/MM/AAAA)." };
+  if (!m)
+    return { ok: false, message: "Date d'expiration invalide (format attendu : JJ/MM/AAAA)." };
 
   const [, a, mo, j] = m;
   const annee = Number(a);

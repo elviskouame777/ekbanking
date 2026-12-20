@@ -42,7 +42,9 @@ function seedPassword(): string {
     );
   }
   if (fourni) {
-    console.warn("⚠️  SEED_ADMIN_PASSWORD fait moins de 10 caractères — toléré en développement seulement.");
+    console.warn(
+      "⚠️  SEED_ADMIN_PASSWORD fait moins de 10 caractères — toléré en développement seulement."
+    );
     return fourni;
   }
   return "ChangeMe123!";
@@ -139,9 +141,7 @@ function documentEncryptionKey(jwtSecret: string): string {
    Le serveur ne lit JAMAIS les secrets depuis la DB — leur source est
    et reste le .env. La DB ne stocke que la FENÊTRE d'acceptation. */
 const jwtSecretCurrent =
-  process.env.JWT_SECRET_CURRENT?.trim() ||
-  process.env.JWT_SECRET?.trim() ||
-  "";
+  process.env.JWT_SECRET_CURRENT?.trim() || process.env.JWT_SECRET?.trim() || "";
 if (!jwtSecretCurrent) {
   throw new Error(
     "Secret JWT absent : posez JWT_SECRET_CURRENT (ou JWT_SECRET en mode compat). " +

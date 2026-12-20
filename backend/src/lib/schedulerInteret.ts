@@ -87,9 +87,7 @@ export async function crediterInteretsDuMois(
        Decimal pour garder la précision 18,2 sans flottant. Le résultat est
        arrondi à 2 décimales (la devise du compte dicte la granularité, et
        EKBANKING utilise toujours 2 décimales dans Decimal(18,2)). */
-    const tauxMensuel = new Prisma.Decimal(livret.interestRateAnnualBps)
-      .div(10_000)
-      .div(12);
+    const tauxMensuel = new Prisma.Decimal(livret.interestRateAnnualBps).div(10_000).div(12);
     const montant = livret.balance.mul(tauxMensuel).toDecimalPlaces(2);
 
     /* Un taux très bas sur une petite balance peut arrondir à 0 : on
