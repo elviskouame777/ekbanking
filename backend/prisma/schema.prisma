@@ -1106,6 +1106,14 @@ model AdminUser {
   role         AdminRole @default(ADMIN)
   createdAt    DateTime  @default(now())
 
+  /// Génération de session vue à l'émission, même mécanique que
+  /// User.tokenVersion : un changement de mot de passe (ou un reset
+  /// imposé par un SUPERADMIN) incrémente ce compteur, invalidant
+  /// tous les JWT émis avant. Pour chasser plus large (tous les admins
+  /// d'un coup, suspicion de fuite du secret), on utilise plutôt
+  /// TokenSetting.adminInvalidBefore ci-dessous.
+  tokenVersion Int @default(0)
+
   // ── Double authentification (TOTP) OPT-IN ───────────────────────────────
   // Mêmes règles qu'User : trois colonnes nullables, aucune dispense (côté
   // admin la dispense n'a pas de sens — on NE réduit PAS la protection d'un
@@ -1816,4 +1824,43 @@ model MediaAsset {
   uploadedBy   AdminUser? @relation(fields: [uploadedById], references: [id])
 
   @@index([uploadedAt])
+}
+
+/// Réglages globaux de signature des sessions — singleton (id = 1).
+///
+/// POURQUOI UN SINGLETON EN DB PLUTÔT QU'UNE VARIABLE EN MÉMOIRE
+///
+/// Le kill-switch doit survivre à un redémarrage ET se propager
+/// instantanément à tous les processus Fastify derrière un reverse-proxy
+/// multi-worker. Une variable globale retomberait à null au prochain
+/// crash — exactement le pire moment. Une ligne en DB + un cache en
+/// mémoire de 30 s dans tokenSettings.ts donne les deux propriétés sans
+/// dégrader la latence (une lecture indexée toutes les 30 s par worker).
+///
+/// CE QU'IL CONTIENT
+///
+///  - clientInvalidBefore / adminInvalidBefore : tout JWT dont `iat`
+///    (instant de signature) est strictement inférieur à cette date est
+///    refusé. Poser `now()` = chasser toutes les sessions de ce rôle
+///    en une requête SQL. Utile en cas de suspicion de fuite du secret,
+///    ou pour forcer un re-login après un changement de politique.
+///
+///  - previousSecretAcceptedUntil : pendant une rotation du
+///    JWT_SECRET, l'exploitant démarre le serveur avec CURRENT (nouveau)
+///    + PREVIOUS (ancien) en .env ET pose cette date à now + 12 h. Les
+///    tokens signés avant la rotation (vérifiés avec PREVIOUS)
+///    continuent de marcher jusqu'à l'expiration ; après ça, PREVIOUS
+///    cesse d'être accepté. Permet une rotation SANS déconnexion de
+///    masse (voir README section « Rotation du secret JWT »).
+model TokenSetting {
+  id                          Int       @id @default(1)
+  clientInvalidBefore         DateTime?
+  adminInvalidBefore          DateTime?
+  previousSecretAcceptedUntil DateTime?
+  /// Instant de la dernière rotation effectuée (bouton admin), à titre
+  /// informatif pour la page « Sécurité ». La rotation elle-même est
+  /// une opération DevOps (modif .env + redémarrage) ; le bouton
+  /// marque juste le début de la fenêtre de grâce.
+  lastRotationAt              DateTime?
+  lastRotationBy              String?
 }

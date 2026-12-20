@@ -113,7 +113,49 @@ function documentEncryptionKey(jwtSecret: string): string {
     .digest("hex");
 }
 
-const jwtSecretValue = required("JWT_SECRET");
+/* ─── Rotation du secret JWT ──────────────────────────────────────────
+   Deux secrets coexistent pendant une fenêtre de rotation :
+
+     JWT_SECRET_CURRENT  → celui qui SIGNE les nouveaux jetons
+     JWT_SECRET_PREVIOUS → encore ACCEPTÉ à la vérification, le temps
+                           que les sessions signées avant la rotation
+                           arrivent à expiration (12 h par défaut)
+
+   Compat historique : si seul JWT_SECRET est posé, il vaut CURRENT et
+   PREVIOUS est vide. Aucun déploiement n'est cassé par cette PR.
+
+   Marche à suivre pour une rotation en production (voir README) :
+     1. openssl rand -hex 32              → nouveau_secret
+     2. Dans le .env de prod :
+          JWT_SECRET_CURRENT=nouveau_secret
+          JWT_SECRET_PREVIOUS=<ancienne valeur de JWT_SECRET>
+     3. Redémarrer le serveur.
+     4. Dans le back-office → Sécurité → « Démarrer la rotation » : pose
+        TokenSetting.previousSecretAcceptedUntil = now + 12 h.
+     5. 12 h plus tard, retirer JWT_SECRET_PREVIOUS du .env + redémarrer.
+     6. Dans un cycle suivant, la variable JWT_SECRET héritée peut être
+        supprimée (JWT_SECRET_CURRENT la remplace pour de bon).
+
+   Le serveur ne lit JAMAIS les secrets depuis la DB — leur source est
+   et reste le .env. La DB ne stocke que la FENÊTRE d'acceptation. */
+const jwtSecretCurrent =
+  process.env.JWT_SECRET_CURRENT?.trim() ||
+  process.env.JWT_SECRET?.trim() ||
+  "";
+if (!jwtSecretCurrent) {
+  throw new Error(
+    "Secret JWT absent : posez JWT_SECRET_CURRENT (ou JWT_SECRET en mode compat). " +
+      "openssl rand -hex 32 en pose un robuste."
+  );
+}
+const jwtSecretPrevious = process.env.JWT_SECRET_PREVIOUS?.trim() || null;
+
+/* Clé pour dériver les clés documents en dev. On garde la MÊME valeur
+   entre deux rotations : ce qui a été chiffré avec l'ancien CURRENT doit
+   rester lisible. On prend donc PREVIOUS en priorité s'il existe (c'est
+   l'ancien CURRENT), sinon CURRENT. En prod DOCUMENT_ENCRYPTION_KEY est
+   obligatoire (voir plus bas), donc ce choix n'affecte que le dev. */
+const jwtSecretValue = jwtSecretPrevious || jwtSecretCurrent;
 
 export const env = {
   port: Number(process.env.PORT ?? 4100),
@@ -121,7 +163,16 @@ export const env = {
   isProduction,
   /** Racine publique (sans barre finale), ou chaîne vide si non configurée. */
   publicBaseUrl: publicBaseUrl(),
-  jwtSecret: jwtSecretValue,
+  /**
+   * @deprecated Utiliser jwtSecretCurrent / jwtSecretPrevious pour
+   * signer et vérifier. Cette alias reste pour compat du code hors
+   * auth.ts qui dérivait encore des choses du secret (dev only).
+   */
+  jwtSecret: jwtSecretCurrent,
+  /** Secret qui signe les NOUVEAUX jetons. */
+  jwtSecretCurrent,
+  /** Secret ENCORE accepté à la vérification pendant la rotation (ou null). */
+  jwtSecretPrevious,
   /// Clé de chiffrement des données de carte (numéro, CVV). Distincte du secret JWT :
   /// une fuite de jeton ne doit pas donner accès aux numéros de carte.
   cardEncryptionKey: required("CARD_ENCRYPTION_KEY"),

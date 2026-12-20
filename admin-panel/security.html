@@ -98,6 +98,62 @@
         <button type="submit" class="danger">Désactiver</button>
       </form>
     </section>
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         SECTION SYSTÈME — RÉSERVÉE AUX SUPERADMIN
+
+         Affichée seulement si getAdmin().role === "SUPERADMIN". Les
+         routes derrière refusent déjà 403 côté serveur ; on masque le
+         bloc pour éviter de montrer des boutons qui ne feraient rien à
+         l'ADMIN standard. ══════════════════════════════════════════════ -->
+    <section class="card" id="section-systeme" style="display:none;">
+      <h2>Système — rotation du secret JWT</h2>
+      <p class="hint">
+        Deux pouvoirs qui n'appartiennent qu'aux SUPERADMIN. Chaque action
+        est tracée dans le journal d'audit et annoncée sur Telegram.
+      </p>
+
+      <h3>Rotation du secret JWT</h3>
+      <p id="rotation-etat">Chargement…</p>
+      <p class="hint">
+        La rotation elle-même se fait en DevOps : générer un nouveau
+        secret (<code>openssl rand -hex 32</code>), poser
+        <code>JWT_SECRET_CURRENT</code> (nouveau) et
+        <code>JWT_SECRET_PREVIOUS</code> (ancien) dans le <code>.env</code>
+        de production, redémarrer. Puis cliquer ici pour ouvrir une
+        fenêtre de 12 h pendant laquelle les sessions signées avec
+        l'ancien secret continuent de marcher jusqu'à leur expiration
+        naturelle — pas de déconnexion de masse.
+      </p>
+      <div class="actions">
+        <button type="button" id="btn-start-rotation">Démarrer la rotation (12 h)</button>
+        <button type="button" id="btn-cancel-rotation" class="secondary">Annuler la rotation</button>
+      </div>
+
+      <hr />
+
+      <h3>Kill-switch global</h3>
+      <p>
+        Invalide toutes les sessions d'un rôle en une fois. Utile en cas
+        de suspicion de fuite du secret, ou pour forcer tout le monde à
+        se reconnecter. Les sessions concernées tombent sous 30 s
+        (TTL du cache de <code>TokenSetting</code>).
+      </p>
+      <form id="form-kill">
+        <label for="kill-role">Portée</label>
+        <select id="kill-role" required>
+          <option value="CLIENT">Tous les clients</option>
+          <option value="ADMIN">Tous les administrateurs</option>
+          <option value="ALL">Clients ET administrateurs</option>
+        </select>
+        <label for="kill-raison">Motif (obligatoire — journal d'audit)</label>
+        <input type="text" id="kill-raison" required
+               placeholder="ex. Secret JWT suspecté compromis, rotation d'urgence en cours"
+               maxlength="300" />
+        <button type="submit" class="danger">Déconnecter toutes les sessions</button>
+      </form>
+      <p class="hint" id="kill-etat"></p>
+    </section>
   </div>
 
   <script src="app.js"></script>
@@ -219,6 +275,85 @@
       rafraichirEtat().catch(function (err) {
         etatResume.textContent = "Impossible de charger l'état : " + (err.message || err);
       });
+
+      /* ═══════════════════════════════════════════════════════════════
+         Section Système — SUPERADMIN uniquement.
+         ═══════════════════════════════════════════════════════════════ */
+      const admin = getAdmin();
+      if (admin && admin.role === "SUPERADMIN") {
+        const secSysteme = document.getElementById("section-systeme");
+        secSysteme.style.display = "";
+        const rotationEtat = document.getElementById("rotation-etat");
+        const killEtat = document.getElementById("kill-etat");
+
+        async function rafraichirSysteme() {
+          try {
+            const s = await api("/api/admin/system/security/jwt");
+            if (s.rotationActive) {
+              rotationEtat.textContent =
+                "Rotation ACTIVE. L'ancien secret reste accepté jusqu'au " +
+                new Date(s.previousSecretAcceptedUntil).toLocaleString("fr-FR") + ".";
+            } else if (s.previousSecretPresent) {
+              rotationEtat.textContent =
+                "JWT_SECRET_PREVIOUS est chargé. Cliquez pour démarrer la fenêtre de 12 h.";
+            } else {
+              rotationEtat.textContent =
+                "Aucune rotation en cours. Posez JWT_SECRET_PREVIOUS dans le .env et redémarrez d'abord.";
+            }
+            if (s.clientInvalidBefore || s.adminInvalidBefore) {
+              const parts = [];
+              if (s.clientInvalidBefore) parts.push("CLIENT depuis " + new Date(s.clientInvalidBefore).toLocaleString("fr-FR"));
+              if (s.adminInvalidBefore) parts.push("ADMIN depuis " + new Date(s.adminInvalidBefore).toLocaleString("fr-FR"));
+              killEtat.textContent = "Dernier kill-switch : " + parts.join(" ; ");
+            } else {
+              killEtat.textContent = "";
+            }
+          } catch (err) {
+            rotationEtat.textContent = "Erreur de chargement : " + (err.message || err);
+          }
+        }
+
+        document.getElementById("btn-start-rotation").addEventListener("click", async function () {
+          try {
+            await api("/api/admin/system/security/jwt/start-rotation", { method: "POST" });
+            showMsg("Rotation démarrée (fenêtre 12 h).", "success");
+            await rafraichirSysteme();
+          } catch (err) {
+            showMsg(err.message || "Impossible de démarrer la rotation.", "error");
+          }
+        });
+
+        document.getElementById("btn-cancel-rotation").addEventListener("click", async function () {
+          if (!confirm("Annuler la rotation en cours ? Les sessions signées avec l'ancien secret cesseront d'être acceptées immédiatement.")) return;
+          try {
+            await api("/api/admin/system/security/jwt/cancel-rotation", { method: "POST" });
+            showMsg("Rotation annulée.", "success");
+            await rafraichirSysteme();
+          } catch (err) {
+            showMsg(err.message || "Impossible d'annuler.", "error");
+          }
+        });
+
+        document.getElementById("form-kill").addEventListener("submit", async function (e) {
+          e.preventDefault();
+          const role = document.getElementById("kill-role").value;
+          const raison = document.getElementById("kill-raison").value.trim();
+          if (!confirm("Déconnecter TOUTES les sessions de la portée « " + role + " » ? Cette action est irréversible — les utilisateurs devront se reconnecter.")) return;
+          try {
+            await api("/api/admin/system/security/invalidate-sessions", {
+              method: "POST",
+              body: { role, raison },
+            });
+            document.getElementById("kill-raison").value = "";
+            showMsg("Sessions " + role + " invalidées. Effet complet sous 30 s.", "success");
+            await rafraichirSysteme();
+          } catch (err) {
+            showMsg(err.message || "Kill-switch refusé.", "error");
+          }
+        });
+
+        rafraichirSysteme();
+      }
     })();
   </script>
 </body>

@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { env } from "./env.js";
 import { prisma } from "./prisma.js";
+import { getTokenSettings } from "./tokenSettings.js";
 
 export type AuthRole = "CLIENT" | "ADMIN";
 
@@ -59,7 +60,12 @@ export function verifyPassword(plain: string, hash: string): Promise<boolean> {
 }
 
 export function signToken(payload: AuthPayload): string {
-  return jwt.sign(payload, env.jwtSecret, { expiresIn: TOKEN_TTL });
+  /* Signe TOUJOURS avec le secret CURRENT. Pendant une rotation, le
+     serveur accepte aussi les jetons signés avec PREVIOUS en lecture
+     (voir extractPayload), mais il ne doit JAMAIS en émettre de
+     nouveaux : un nouveau jeton signé avec l'ancien secret ne
+     disparaîtrait pas quand on retire PREVIOUS du .env. */
+  return jwt.sign(payload, env.jwtSecretCurrent, { expiresIn: TOKEN_TTL });
 }
 
 /**
@@ -137,7 +143,7 @@ export function csrfOk(request: FastifyRequest): boolean {
   return diff === 0;
 }
 
-function extractPayload(request: FastifyRequest): AuthPayload | null {
+async function extractPayload(request: FastifyRequest): Promise<AuthPayload | null> {
   /* Priorité au cookie (nouveau mécanisme). Fallback Bearer pour :
      - les scripts/bots internes qui s'authentifient via jeton d'API,
      - les clients web pas encore rechargés après déploiement. */
@@ -150,11 +156,46 @@ function extractPayload(request: FastifyRequest): AuthPayload | null {
     if (header?.startsWith("Bearer ")) token = header.slice("Bearer ".length);
   }
   if (!token) return null;
+
+  /* Essai avec CURRENT d'abord. Si la signature échoue ET qu'une
+     rotation est en cours (previousSecretAcceptedUntil dans le futur),
+     on essaie PREVIOUS. */
+  let payload: AuthPayload | null = null;
   try {
-    return jwt.verify(token, env.jwtSecret) as AuthPayload;
+    payload = jwt.verify(token, env.jwtSecretCurrent) as AuthPayload;
   } catch {
-    return null;
+    if (env.jwtSecretPrevious) {
+      const settings = await getTokenSettings();
+      const fenetreOuverte =
+        settings.previousSecretAcceptedUntil !== null &&
+        settings.previousSecretAcceptedUntil.getTime() > Date.now();
+      if (fenetreOuverte) {
+        try {
+          payload = jwt.verify(token, env.jwtSecretPrevious) as AuthPayload;
+        } catch {
+          /* chute vers le return null plus bas */
+        }
+      }
+    }
   }
+  return payload;
+}
+
+/**
+ * Compare le `iat` du JWT au kill-switch global de son rôle. Un jeton
+ * signé AVANT le kill-switch est rejeté, peu importe sa validité
+ * cryptographique. Lecture via cache 30 s (voir tokenSettings.ts).
+ */
+async function respecteKillSwitch(
+  payload: AuthPayload & { iat?: number }
+): Promise<boolean> {
+  const seuil =
+    payload.role === "ADMIN"
+      ? (await getTokenSettings()).adminInvalidBefore
+      : (await getTokenSettings()).clientInvalidBefore;
+  if (!seuil) return true;
+  const iatMs = (payload.iat ?? 0) * 1000;
+  return iatMs >= seuil.getTime();
 }
 
 /**
@@ -166,12 +207,21 @@ function extractPayload(request: FastifyRequest): AuthPayload | null {
  * C'est une lecture sur clé primaire, indexée : le coût est négligeable.
  */
 export async function requireClient(request: FastifyRequest, reply: FastifyReply) {
-  const payload = extractPayload(request);
+  const payload = await extractPayload(request);
   if (!payload || payload.role !== "CLIENT") {
     return reply.code(401).send({ error: "Authentification client requise" });
   }
   if (!csrfOk(request)) {
     return reply.code(403).send({ error: "Jeton CSRF manquant ou invalide." });
+  }
+  if (!(await respecteKillSwitch(payload))) {
+    /* Kill-switch global clients posé après l'émission de ce jeton →
+       on refuse et on nettoie le cookie. */
+    clearAuthCookies(reply);
+    return reply.code(401).send({
+      error: "Session invalidée par la banque. Reconnectez-vous.",
+      code: "SESSION_REVOKED",
+    });
   }
 
   const user = await prisma.user.findUnique({
@@ -198,22 +248,35 @@ export async function requireClient(request: FastifyRequest, reply: FastifyReply
 }
 
 export async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
-  const payload = extractPayload(request);
+  const payload = await extractPayload(request);
   if (!payload || payload.role !== "ADMIN") {
     return reply.code(401).send({ error: "Authentification admin requise" });
   }
   if (!csrfOk(request)) {
     return reply.code(403).send({ error: "Jeton CSRF manquant ou invalide." });
   }
+  if (!(await respecteKillSwitch(payload))) {
+    clearAuthCookies(reply);
+    return reply.code(401).send({
+      error: "Session administrateur invalidée. Reconnectez-vous.",
+      code: "SESSION_REVOKED",
+    });
+  }
 
   // Un administrateur supprimé ne doit pas continuer d'agir avec un jeton encore valide.
+  // Même check de tokenVersion que pour les clients : un reset de mot de passe
+  // admin chasse ses propres sessions (incrémente AdminUser.tokenVersion).
   const admin = await prisma.adminUser.findUnique({
     where: { id: payload.sub },
-    select: { id: true },
+    select: { id: true, tokenVersion: true },
   });
   if (!admin) {
     clearAuthCookies(reply);
     return reply.code(401).send({ error: "Session expirée ou compte administrateur inconnu" });
+  }
+  if ((payload.tv ?? 0) !== admin.tokenVersion) {
+    clearAuthCookies(reply);
+    return reply.code(401).send({ error: "Session expirée, veuillez vous reconnecter" });
   }
 
   request.auth = payload;
@@ -263,22 +326,31 @@ interface AdminChallengePayload {
 
 export function signAdminChallenge(adminId: string): string {
   const payload: AdminChallengePayload = { sub: adminId, kind: "admin-2fa-challenge" };
-  return jwt.sign(payload, env.jwtSecret, { expiresIn: CHALLENGE_TTL_SECONDES });
+  return jwt.sign(payload, env.jwtSecretCurrent, { expiresIn: CHALLENGE_TTL_SECONDES });
 }
 
 export function verifyAdminChallenge(token: string): string | null {
-  try {
-    const payload = jwt.verify(token, env.jwtSecret) as AdminChallengePayload;
-    if (payload.kind !== "admin-2fa-challenge") return null;
-    return payload.sub;
-  } catch {
-    return null;
+  /* Challenge TTL = 5 min. Même mécanique de rotation que pour les
+     sessions : on essaie CURRENT puis PREVIOUS si la fenêtre est
+     ouverte. Dans la pratique, un challenge émis juste avant la
+     rotation reste utilisable 5 min de plus — c'est inoffensif. */
+  const essais: Array<string | null> = [env.jwtSecretCurrent, env.jwtSecretPrevious];
+  for (const secret of essais) {
+    if (!secret) continue;
+    try {
+      const payload = jwt.verify(token, secret) as AdminChallengePayload;
+      if (payload.kind !== "admin-2fa-challenge") return null;
+      return payload.sub;
+    } catch {
+      /* essaie le suivant */
+    }
   }
+  return null;
 }
 
 export function signSudoToken(adminId: string): string {
   const payload: SudoPayload = { sub: adminId, kind: "sudo" };
-  return jwt.sign(payload, env.jwtSecret, { expiresIn: SUDO_TTL_SECONDES });
+  return jwt.sign(payload, env.jwtSecretCurrent, { expiresIn: SUDO_TTL_SECONDES });
 }
 
 /** Rendu à titre informatif pour l'UI (compte à rebours côté admin). */
@@ -323,18 +395,40 @@ export async function requireAdminSudo(request: FastifyRequest, reply: FastifyRe
       code: "SUDO_REQUIRED",
     });
   }
-  try {
-    const payload = jwt.verify(token, env.jwtSecret) as SudoPayload;
-    if (payload.kind !== "sudo" || payload.sub !== auth.sub) {
-      return reply.code(401).send({
-        error: "Revérification 2FA invalide.",
-        code: "SUDO_INVALID",
-      });
+  /* Comme pour les sessions, essaie CURRENT puis PREVIOUS si la fenêtre
+     de rotation est ouverte. Sudo TTL = 5 min donc le risque de voir un
+     token sudo signé par l'ancien secret est rare, mais il existe
+     (admin en train de faire une action pendant la bascule). */
+  let payload: SudoPayload | null = null;
+  const essais: Array<string | null> = [env.jwtSecretCurrent];
+  if (env.jwtSecretPrevious) {
+    const settings = await getTokenSettings();
+    if (
+      settings.previousSecretAcceptedUntil !== null &&
+      settings.previousSecretAcceptedUntil.getTime() > Date.now()
+    ) {
+      essais.push(env.jwtSecretPrevious);
     }
-  } catch {
+  }
+  for (const secret of essais) {
+    if (!secret) continue;
+    try {
+      payload = jwt.verify(token, secret) as SudoPayload;
+      break;
+    } catch {
+      /* essaie le suivant */
+    }
+  }
+  if (!payload) {
     return reply.code(401).send({
       error: "Revérification 2FA expirée. Resaisissez votre code.",
       code: "SUDO_EXPIRED",
+    });
+  }
+  if (payload.kind !== "sudo" || payload.sub !== auth.sub) {
+    return reply.code(401).send({
+      error: "Revérification 2FA invalide.",
+      code: "SUDO_INVALID",
     });
   }
 }

@@ -66,6 +66,45 @@ npm test           # une passe, exit code pour CI
 npm run test:watch # mode veille, relance sur chaque modification
 ```
 
+## Rotation du secret JWT (opération DevOps)
+
+Le JWT est signé avec un secret serveur stocké dans le `.env` de prod
+(`JWT_SECRET_CURRENT`). Si vous suspectez une fuite — ou simplement par
+hygiène périodique —, voici la marche à suivre pour le changer **sans
+déconnecter tout le monde** :
+
+1. Générer un nouveau secret :
+```bash
+cd backend
+npm run jwt:generate
+```
+
+2. Dans le `.env` de production, mettre les **deux** secrets en
+   parallèle (le `.env` reste la source de vérité, la DB ne stocke
+   jamais les secrets eux-mêmes) :
+   ```
+   JWT_SECRET_CURRENT=<nouveau secret généré>
+   JWT_SECRET_PREVIOUS=<ancienne valeur de JWT_SECRET_CURRENT>
+   ```
+
+3. Redémarrer le serveur. Les sessions existantes continuent de
+   marcher : elles ont été signées avec `PREVIOUS`, qui est encore
+   accepté.
+
+4. Dans le back-office : **Sécurité → Démarrer la rotation (12 h)**.
+   Cela pose dans la base la fenêtre d'acceptation du secret
+   PREVIOUS (12 h, durée légèrement supérieure au TTL d'un JWT).
+
+5. Après 12 h : retirer `JWT_SECRET_PREVIOUS` du `.env` et redémarrer.
+   Toute session encore signée avec l'ancien secret est désormais
+   refusée — mais dans la pratique elles ont toutes expiré.
+
+**Kill-switch d'urgence.** Si vous ne pouvez pas attendre 12 h (secret
+clairement compromis), la section **Sécurité → Kill-switch global**
+coupe toutes les sessions d'un rôle en 30 s. Les utilisateurs devront
+se reconnecter. Réservé aux SUPERADMIN, avec motif obligatoire traçable
+dans AuditLog.
+
 Les tests vivent dans `backend/test/` (hors de `src/`, exclus du build
 de production). Ils sont posés par la PR « setup vitest » et couvrent
 pour l'instant les fonctions pures des correctifs de l'audit sécurité :
