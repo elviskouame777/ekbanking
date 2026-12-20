@@ -492,7 +492,19 @@ model User {
   /// une par diffusion.
   alertDismissals ClientAlertDismissal[]
 
+  /// ─── AFFILIATION À UNE BANQUE (PR B du multi-tenant) ────────────────────
+  /// NULLABLE à dessein — toutes les lignes CLIENT historiques restent lisibles
+  /// par les admins non affiliés, et une banque supprimée ne détruit pas ses
+  /// clients (ON DELETE SET NULL). L'auto-affiliation à l'APPROBATION (voir
+  /// routes/admin.ts POST /:id/approve) remplit ce champ pour les nouveaux
+  /// clients approuvés par un admin affilié : la responsabilité éditoriale
+  /// « quel client appartient à quelle banque » reste dans la main de l'admin
+  /// de banque, pas du système.
+  bankId String?
+  bank   Bank?   @relation(fields: [bankId], references: [id], onDelete: SetNull)
+
   @@index([status])
+  @@index([bankId])
 }
 
 /// ═══════════════════════════════════════════════════════════════════════════
@@ -1212,6 +1224,7 @@ model Bank {
   updatedAt DateTime @updatedAt
 
   admins AdminUser[]
+  users  User[]
 }
 
 model Account {

@@ -392,4 +392,43 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
     });
     return { ok: true };
   });
+
+  /* ─────────────────────── CLIENTS → BANQUE ───────────────────────
+     Rattacher/détacher un CLIENT à une banque. Réservé au SUPERADMIN
+     pour une raison simple : un ADMIN affilié à la banque X ne doit
+     pas pouvoir déplacer un client vers la banque Y (ni l'inverse).
+     L'auto-affiliation à l'approbation couvre le cas général des
+     nouveaux clients ; cette route gère les corrections manuelles et
+     les clients historiques (bankId null). */
+  const corpsAffilierClient = z.object({
+    bankId: z.string().uuid().nullable(),
+  });
+
+  app.patch("/api/admin/system/users/:id/bank", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const { id } = request.params as { id: string };
+    const parsed = corpsAffilierClient.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const { bankId } = parsed.data;
+
+    const client = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, bankId: true },
+    });
+    if (!client) return reply.code(404).send({ error: "Client introuvable." });
+
+    /* Si une banque est fournie, elle doit exister (FK posée plus tard
+       mais autant filtrer tôt pour un meilleur message). */
+    if (bankId) {
+      const banque = await prisma.bank.findUnique({ where: { id: bankId } });
+      if (!banque) return reply.code(400).send({ error: "Cette banque n'existe pas." });
+    }
+
+    await prisma.user.update({ where: { id }, data: { bankId } });
+    await logAdminAction(request.auth!.sub, "CLIENT_BANK_SET", "User", id, {
+      from: client.bankId,
+      to: bankId,
+    });
+    return { ok: true, bankId };
+  });
 }
