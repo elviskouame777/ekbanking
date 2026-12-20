@@ -121,10 +121,10 @@
   --ek-track-caps: 0.09em;
 
   /* --- Rayons — modernes mais sobres (Stripe/Vercel, pas dessus-dessous) -- */
-  --ek-r-card:  12px;
+  --ek-r-card:  20px;   /* cards plus douces — aligné sur la landing Qonto */
   --ek-r-field: 10px;
-  --ek-r-btn:    8px;   /* boutons rectangulaires arrondis, plus pros */
-  --ek-r-pill: 999px;   /* réservé aux badges/chips/pills             */
+  --ek-r-btn:   999px;  /* boutons PILULE — style Qonto, cohérence vitrine/app */
+  --ek-r-pill:  999px;
 
   /* --- Ombres modernes : couche fine + voile, type Qonto/N26 -------------- */
   --ek-shadow-none:  none;
@@ -215,7 +215,9 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  background: #F9FAFB;
+  /* #FAFAFA : plus chaud que #F9FAFB (gris froid), aligné sur la landing
+     Qonto qui respire en blanc cassé. Les cards blanches tranchent mieux. */
+  background: #FAFAFA;
   color: var(--ek-ink);
   font-family: var(--ek-font);
   font-size: var(--ek-fs-base);
@@ -885,14 +887,14 @@ legend {
 
 .card {
   background: var(--ek-white);
-  border: 1px solid #E5E7EB;
+  border: 1px solid #EDEDED;
   border-radius: var(--ek-r-card);
   padding: var(--ek-sp-5);
   margin-bottom: var(--ek-sp-4);
-  box-shadow: var(--ek-shadow-soft);
-  /* Carte réactive au survol : la bordure fonce légèrement. Pas de
-     translate ici — une carte qui saute perturbe la lecture si la page
-     en contient plusieurs. On garde le mouvement pour les contrôles. */
+  box-shadow: none;
+  /* Aligné landing Qonto : bordure très fine, pas d'ombre au repos. Au
+     hover, légère ombre diffuse — le vrai signal de lift vient de l'écart
+     par rapport au fond #FAFAFA. */
   transition: border-color var(--ek-t-fast), box-shadow var(--ek-t-fast);
   /* Bloc conteneur pour les descendants en position:absolute
      (.visually-hidden des <th> d'actions) : sans lui, ils échappent au
@@ -931,8 +933,8 @@ legend {
 .balance-card {
   background: var(--ek-white);
   border: 1px solid #EDEDED;
-  border-radius: 12px;
-  padding: 28px 32px;
+  border-radius: var(--ek-r-card);
+  padding: 32px 36px;
   margin-bottom: var(--ek-sp-4);
   color: var(--ek-ink);
   box-shadow: none;
@@ -1142,15 +1144,16 @@ h1 .badge, h2 .badge, h3 .badge { font-size: var(--ek-fs-xs); }
 
 .kpi {
   background: var(--ek-white);
-  border: 1px solid #E5E7EB;
+  border: 1px solid #EDEDED;
   border-radius: var(--ek-r-card);
-  padding: 20px 24px;
-  box-shadow: var(--ek-shadow-soft);
-  transition: box-shadow var(--ek-t), border-color var(--ek-t);
+  padding: 24px 28px;
+  box-shadow: none;
+  /* Lift au hover — aligné sur les .rubrique de la landing Qonto. */
+  transition: transform var(--ek-t-fast), box-shadow var(--ek-t-fast);
 }
 .kpi:hover {
-  border-color: #D1D5DB;
-  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.08);
+  transform: translateY(-4px);
+  box-shadow: 0 20px 40px -20px rgba(0,0,0,0.12);
 }
 .kpi .label {
   display: block;
