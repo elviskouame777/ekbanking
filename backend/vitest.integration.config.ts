@@ -16,12 +16,15 @@ import { defineConfig } from "vitest/config";
  *     · npm test               → vitest.config.ts   (unitaire, toujours)
  *     · npm run test:integration → cette config     (intégration, DB requise)
  *
- * SINGLE-FORK
+ * SINGLE-FORK + FILE PARALLELISM OFF
  *
- *   Toutes les suites écrivent dans la MÊME DB et se tronquent au début
- *   de chaque fichier. Pool par worker = conflits de transactions +
- *   violations de contrainte unique sur les seeds parallèles. On force
- *   donc un seul fork, qui tronque proprement entre fichiers.
+ *   Toutes les suites écrivent dans la MÊME DB et se tronquent avant
+ *   chaque test. Deux fichiers qui tournent en parallèle entrelacent
+ *   leur `beforeEach` et leurs insertions → un test « DB vide » peut
+ *   compter les lignes d'un autre fichier. On force donc :
+ *     · un seul fork (pas de pool par worker)
+ *     · fileParallelism: false (fichiers un à un, dans le même fork)
+ *   Résultat : chaque test voit une DB déterministe.
  */
 export default defineConfig({
   test: {
@@ -36,6 +39,7 @@ export default defineConfig({
         singleFork: true,
       },
     },
+    fileParallelism: false,
     setupFiles: ["test/integration/setup.ts"],
   },
 });
