@@ -181,7 +181,14 @@ interface Regle {
 /** Statuts rendus au seau quand la règle n'en déclare pas : voir `statutsRendus`. */
 const STATUTS_RENDUS_PAR_DEFAUT = [400];
 
-const REGLES: Regle[] = [
+/**
+ * Exporté UNIQUEMENT pour les tests (test/unit/rate-limit-regles.test.ts).
+ * Le reste du code accède aux règles via la closure du plugin — ne JAMAIS
+ * importer REGLES depuis une route : le rate-limit est appliqué par le
+ * hook, pas par un check impératif dans la route (qui ferait double
+ * emploi et masquerait un trou de configuration).
+ */
+export const REGLES: Regle[] = [
   {
     nom: "connexion-client",
     methode: "POST",
@@ -758,6 +765,190 @@ const REGLES: Regle[] = [
     fenetreMs: QUINZE_MINUTES,
     portee: "utilisateur",
     comptage: "echecs",
+    facteurIp: 1,
+  },
+
+  /* ═══════════════════════════════════════════════════════════════════
+     RATE-LIMIT PAR ENDPOINT — COÛT ET EXFILTRATION
+
+     Le plafond global par IP posé dans server.ts (300 req/min sur
+     /api/*) est large : il protège d'un déni de service brut, pas des
+     usages ciblés qui exploitent une route coûteuse ou riche en
+     données. Les règles ci-dessous calibrent au cas par cas.
+
+     RÈGLE DE DÉCISION (à rouvrir avant d'en ajouter d'autres) :
+
+     1. `portee: "utilisateur"` dès que la route est AUTHENTIFIÉE —
+        compter par IP ferait partager un compteur à tous les clients
+        d'un même opérateur mobile, et ne gênerait pas l'attaquant qui
+        tourne derrière un pool d'IP.
+     2. `comptage: "tout"` pour les routes qui exfiltrent ou coûtent
+        AU SUCCÈS (PDF, documents, export) — « echecs » remettrait le
+        seau à zéro sur chaque succès, laissant un jeton volé exporter
+        sans fin.
+     3. Pour les écritures légitimes (virement, bénéficiaire,
+        document uploadé), fenêtre horaire plutôt que quart d'heure :
+        on veut couvrir une session d'un client qui fait plusieurs
+        actions d'affilée, pas restreindre son usage.
+     ═════════════════════════════════════════════════════════════════ */
+
+  {
+    /**
+     * TÉLÉCHARGEMENT DE RELEVÉS, CERTIFICATS IBAN, AVIS DE VIREMENT.
+     *
+     * Chaque appel compose un PDF en mémoire — ~500 ms de CPU, ~200 ko
+     * en bande passante. Un titulaire légitime télécharge rarement plus
+     * d'une poignée de PDF par séance ; un jeton volé, lui, en demande
+     * un par compte et par mois, et épuise la machine sans jamais lire.
+     *
+     * Trente par heure couvre un client qui vérifie ses soldes de
+     * douze mois sur plusieurs comptes (12 × 2 comptes = 24 relevés,
+     * marge). Un usage réel au-delà est rare et un PRÉTEXTE à une
+     * revérification métier — pas bloquant, mais signalé par le 429.
+     *
+     * Sur SUCCÈS compté : un PDF qui a été rendu ne doit pas « rendre
+     * sa place » dans le quota. Même raisonnement qu'export-donnees.
+     */
+    nom: "documents-client-pdf",
+    methode: "GET",
+    chemin: /^\/api\/client\/(accounts\/[^/]+\/(statement|iban-certificate)|transfers\/[^/]+\/notice)\/?$/,
+    max: 30,
+    fenetreMs: UNE_HEURE,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
+  },
+
+  {
+    /**
+     * UPLOAD DE PIÈCES JUSTIFICATIVES (chiffrement + écriture disque).
+     *
+     * Une pièce peut peser plusieurs mégaoctets, et chaque dépôt
+     * déclenche le chiffrement AES-GCM côté serveur. Un client en
+     * ouverture de compte en dépose typiquement 3-5 (CNI recto/verso,
+     * justif. de domicile, RIB). Vingt par heure couvre les erreurs
+     * de scan répétées sans borner l'usage réel. Au-delà, c'est soit
+     * une erreur applicative à investiguer, soit un abus.
+     */
+    nom: "upload-documents-client",
+    methode: "POST",
+    chemin: /^\/api\/client\/documents\/[^/]+\/?$/,
+    max: 20,
+    fenetreMs: UNE_HEURE,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
+  },
+
+  {
+    /**
+     * CRÉATION DE VIREMENT. Pas la route qui coûte le plus en CPU,
+     * mais celle qui PRODUIT les effets de bord les plus visibles
+     * (virement en PENDING, notification admin, notification client).
+     * Un jeton volé qui crée 300 virements en une minute inonde le
+     * back-office même si aucun ne sera jamais approuvé.
+     *
+     * Vingt par heure couvre un client qui rebondit entre plusieurs
+     * bénéficiaires pour un même salaire à répartir (~5 virements en
+     * dix minutes, laisse la place). Au-dessus, le 429 est un signal
+     * net — à relâcher que si une vraie remontée client arrive.
+     */
+    nom: "creation-virement",
+    methode: "POST",
+    chemin: /^\/api\/client\/transfers\/?$/,
+    max: 20,
+    fenetreMs: UNE_HEURE,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
+  },
+
+  {
+    /**
+     * CRÉATION DE BÉNÉFICIAIRE. Même famille : écriture avec effets de
+     * bord (notification, gel 24 h), 429 bien préférable à 300
+     * bénéficiaires zombies par minute dans une base clientèle.
+     *
+     * Dix par heure couvre le pire cas « saisie manuelle d'un carnet
+     * d'adresses à l'arrivée sur le service ». Exceptionnel ; un 429
+     * se lève tout seul au bout d'une heure.
+     */
+    nom: "creation-beneficiaire",
+    methode: "POST",
+    chemin: /^\/api\/client\/beneficiaries\/?$/,
+    max: 10,
+    fenetreMs: UNE_HEURE,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
+  },
+
+  {
+    /**
+     * EXPORTS ADMIN — RELEVÉS ET DOSSIER CLIENT COMPLET.
+     *
+     * Côté admin, GET /api/admin/accounts/:id/statement et
+     * /api/admin/users/:id/export sortent les mêmes informations que
+     * côté client, parfois plus (le dossier admin inclut la messagerie
+     * complète). Un admin compromis qui scrape toute la base en passe
+     * par là. Cent par heure couvre une journée de back-office intensif
+     * (une centaine de dossiers consultés en une heure, c'est déjà un
+     * admin qui tape vite) et marque au-delà un pattern anormal qui
+     * mérite le 429 — et la trace dans AuditLog qui va avec.
+     */
+    nom: "exports-admin",
+    methode: "GET",
+    chemin: /^\/api\/admin\/(accounts\/[^/]+\/statement|users\/[^/]+\/export)\/?$/,
+    max: 100,
+    fenetreMs: UNE_HEURE,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
+  },
+
+  {
+    /**
+     * RECHERCHE / LISTE DES CLIENTS CÔTÉ ADMIN.
+     *
+     * GET /api/admin/users accepte ?search=… et scanne la table. Un
+     * admin compromis qui scrape tous les clients y fait des lots de
+     * 100 (pagination par défaut) en boucle ; ce plafond le ralentit
+     * sans gêner un usage légitime (un conseiller qui regarde des
+     * dossiers consécutivement ne dépasse pas 10-20 listages par
+     * minute). On compte par admin, pas par IP : plusieurs conseillers
+     * derrière le même proxy d'entreprise ne doivent pas se gêner.
+     *
+     * Soixante par minute, c'est déjà une recherche par seconde en
+     * moyenne — au-delà, c'est un script, pas un humain.
+     */
+    nom: "recherche-clients-admin",
+    methode: "GET",
+    chemin: /^\/api\/admin\/users\/?$/,
+    max: 60,
+    fenetreMs: MINUTE,
+    portee: "utilisateur",
+    comptage: "tout",
+    facteurIp: 1,
+  },
+
+  {
+    /**
+     * AJUSTEMENT MANUEL DE SOLDE (crédit/débit par un admin).
+     *
+     * Opération déjà sudo-gated (voir routes/admin.ts) ET tracée dans
+     * AuditLog. Le rate-limit ajoute une troisième couche : même avec
+     * une session admin ET un sudo-token valide, on ne peut pas poser
+     * mille ajustements à la minute. Vingt par heure couvre une journée
+     * intensive de rectifications ; au-delà, c'est un signe qu'un
+     * script tourne — ou qu'il faut refaire la procédure autrement.
+     */
+    nom: "ajustement-solde-admin",
+    methode: "POST",
+    chemin: /^\/api\/admin\/accounts\/[^/]+\/adjustment\/?$/,
+    max: 20,
+    fenetreMs: UNE_HEURE,
+    portee: "utilisateur",
+    comptage: "tout",
     facteurIp: 1,
   },
 ];
