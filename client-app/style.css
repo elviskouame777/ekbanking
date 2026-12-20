@@ -546,3 +546,297 @@ body.auth-page {
    puisse écrire « Copié » sans effacer le SVG. */
 .iban-copy .iban-copy-label { white-space: nowrap; }
 .iban-copy .ek-icon { opacity: 0.85; }
+
+
+/* ==========================================================================
+   13. POLISH QONTO — HARMONISATION DES PAGES CLIENT INTERNES
+   --------------------------------------------------------------------------
+   Les tokens (PR #46) + la nav regroupée (PR #47) ont déjà fait le gros
+   du travail visuel. Ce bloc reprend des patterns récurrents de pages
+   internes (transfer, cards, beneficiaries, profile, messages, etc.)
+   pour les aligner sur la charte Qonto client/landing.
+
+   Zéro HTML touché.
+   ========================================================================== */
+
+/* En-tête de page interne — titre plus imposant, lead sobre. */
+main > h1,
+main > header > h1,
+.account-header h1 {
+  font-size: clamp(1.75rem, 1.2rem + 1.4vw, 2.5rem) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.03em !important;
+  line-height: 1.1 !important;
+  color: var(--ek-ink) !important;
+  margin: 0 0 8px !important;
+}
+main > p:first-of-type,
+.account-header > p,
+.page-intro,
+.page-lead {
+  color: #6B6B6B !important;
+  font-size: 1rem !important;
+  line-height: 1.55 !important;
+  margin: 0 0 32px !important;
+  max-width: 60ch;
+}
+
+/* .card interne : padding plus respirant comme sur la landing. */
+main > section.card,
+main > .card,
+.content-card {
+  padding: 28px 32px !important;
+}
+
+/* Section-title à l'intérieur d'une card : eyebrow + h2 pattern Qonto. */
+.card > h2:first-child,
+.card > .card-title,
+section > h2:first-of-type:not(.section-title) {
+  font-size: 1.25rem !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.015em !important;
+  color: var(--ek-ink) !important;
+  margin: 0 0 20px !important;
+}
+
+/* Formulaires client — labels discrets, inputs aérés, gap uniforme. */
+form label {
+  color: var(--ek-ink) !important;
+  font-size: 0.8125rem !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  margin-bottom: 6px !important;
+  display: block;
+}
+
+/* Hint sous les champs — gris explicatif discret. */
+.hint,
+.form-hint,
+.field-hint,
+small.hint {
+  color: #8E8E8E !important;
+  font-size: 0.75rem !important;
+  line-height: 1.5 !important;
+}
+
+/* Groupe de 2 colonnes (compte + bénéficiaire, date + répétition...) :
+   plus d'air entre les colonnes. */
+.form-grid,
+.row-2col,
+form > .row {
+  gap: 20px !important;
+}
+
+/* <details> dans les pages client — « Programmer ce virement », etc. */
+details {
+  border: 1px solid #EDEDED;
+  border-radius: 14px;
+  padding: 14px 18px;
+  background: #fff;
+  transition: border-color 150ms;
+}
+details:hover { border-color: #D6D6D6; }
+details[open] {
+  background: #FAFAFA;
+  border-color: #EDEDED;
+  padding-bottom: 20px;
+}
+details > summary {
+  list-style: none;
+  cursor: pointer;
+  color: var(--ek-ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 150ms;
+}
+details[open] > summary::before { transform: rotate(45deg); }
+
+/* Checkbox + label d'option (ex. « Virement urgent ») — box pilule discrète. */
+.option-row,
+.check-row,
+form label:has(> input[type="checkbox"]):not(.option-flat),
+form > label:has(> input[type="radio"]) {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 10px !important;
+  padding: 12px 14px !important;
+  border: 1px solid #EDEDED !important;
+  border-radius: 12px !important;
+  background: #fff !important;
+  cursor: pointer !important;
+  transition: border-color 150ms, background 150ms !important;
+  color: var(--ek-ink) !important;
+  font-size: 0.875rem !important;
+  font-weight: 500 !important;
+  margin: 0 !important;
+}
+.option-row:hover,
+.check-row:hover,
+form label:has(> input[type="checkbox"]:not(:disabled)):hover,
+form > label:has(> input[type="radio"]:not(:disabled)):hover {
+  border-color: #D6D6D6 !important;
+  background: #FAFAFA !important;
+}
+
+/* État focus/checked sur ces options */
+form label:has(> input[type="checkbox"]:checked),
+form > label:has(> input[type="radio"]:checked) {
+  border-color: var(--ek-ink) !important;
+  background: #FAFAFA !important;
+}
+
+/* Actions de formulaire (footer d'un formulaire) : plus d'air en haut. */
+.form-actions,
+.actions-bar,
+form > .actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid #EDEDED;
+}
+
+/* Les boutons d'aide « ? » ronds — plus discrets, hover crème Qonto. */
+button.aide,
+button[aria-label^="Afficher l'aide"],
+.help-trigger {
+  width: 22px !important;
+  height: 22px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  background: #F4F4F4 !important;
+  color: #6B6B6B !important;
+  border: none !important;
+  font-size: 0.75rem !important;
+  font-weight: 600 !important;
+  min-height: 0 !important;
+  transition: background 150ms;
+}
+button.aide:hover,
+button[aria-label^="Afficher l'aide"]:hover,
+.help-trigger:hover {
+  background: #EDEDED !important;
+  color: var(--ek-ink) !important;
+}
+
+/* Messages de statut (success/error/warning) — pilule crème Qonto. */
+.msg,
+.alert,
+[role="status"].msg {
+  padding: 12px 16px !important;
+  border-radius: 14px !important;
+  font-size: 0.875rem !important;
+  line-height: 1.5 !important;
+  border: 1px solid transparent !important;
+}
+.msg.ok,
+.msg.success,
+.alert.ok { background: #E6F7EB !important; border-color: #B8E8C9 !important; color: #0A5A2A !important; }
+.msg.error,
+.msg.err,
+.alert.error { background: #FEE7E7 !important; border-color: #F5BFBF !important; color: #8A1F1F !important; }
+.msg.warn,
+.msg.warning,
+.alert.warn { background: #FFF4E5 !important; border-color: #FFDAA6 !important; color: #8A4A00 !important; }
+
+/* État VIDE (empty state) — pattern récurrent : icône + texte + CTA. */
+.empty-state,
+.no-results,
+.vide {
+  text-align: center;
+  padding: 48px 24px;
+  color: #6B6B6B;
+}
+.empty-state h3,
+.no-results h3,
+.vide h3 {
+  color: var(--ek-ink);
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin: 12px 0 8px;
+}
+.empty-state p,
+.no-results p,
+.vide p {
+  color: #6B6B6B;
+  font-size: 0.9375rem;
+  margin: 0 auto 20px;
+  max-width: 44ch;
+}
+
+/* Carte d'un bénéficiaire / d'une carte / d'un compte — motif grille. */
+.benef-card,
+.card-tile,
+.item-tile {
+  background: #fff;
+  border: 1px solid #EDEDED;
+  border-radius: 16px;
+  padding: 20px;
+  transition: border-color 150ms, transform 150ms;
+}
+.benef-card:hover,
+.card-tile:hover,
+.item-tile:hover {
+  border-color: #D6D6D6;
+  transform: translateY(-2px);
+}
+
+/* Liste de notifications / messagerie — items propres radius 14. */
+.notification-item,
+.message-item,
+.list-row {
+  padding: 16px 20px;
+  border-radius: 14px;
+  transition: background 150ms;
+}
+.notification-item:hover,
+.message-item:hover,
+.list-row:hover {
+  background: #FAFAFA;
+}
+.notification-item.unread,
+.message-item.unread,
+.list-row.unread {
+  background: #FAFAFA;
+  border-left: 3px solid var(--ek-ink);
+}
+
+/* Fil de conversation (messagerie) — bulles Qonto. */
+.msg-bubble,
+.conv-bubble {
+  padding: 10px 14px;
+  border-radius: 14px;
+  max-width: 68%;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.msg-bubble.mine,
+.conv-bubble.mine {
+  background: var(--ek-ink);
+  color: #fff;
+  border-radius: 14px 14px 4px 14px;
+  margin-left: auto;
+}
+.msg-bubble.theirs,
+.conv-bubble.theirs {
+  background: #F4F4F4;
+  color: var(--ek-ink);
+  border-radius: 14px 14px 14px 4px;
+}
+
