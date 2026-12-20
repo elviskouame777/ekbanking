@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 
 /* ==========================================================================
    OpenBanking — DESIGN SYSTEM DÉFINITIF
@@ -98,7 +98,11 @@
   --ek-on-green-link:   #BFE3D1;  /* liens posés sur aplat vert              */
 
   /* --- Typographie ------------------------------------------------------- */
-  --ek-font: 'Montserrat', 'Segoe UI', system-ui, -apple-system,
+  /* Inter — le standard moderne de la fintech (Stripe, Linear, Vercel, Qonto,
+     Revolut). Montserrat est trop géométrique/display pour un back-office
+     bancaire ; Inter a été dessiné pour les écrans, les tableaux de chiffres
+     et les formulaires denses. */
+  --ek-font: 'Inter', 'Segoe UI', system-ui, -apple-system,
              BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
   --ek-font-mono: ui-monospace, SFMono-Regular, 'Cascadia Mono', Menlo,
                   Consolas, monospace;
@@ -116,16 +120,20 @@
   --ek-track:      0.02em;
   --ek-track-caps: 0.09em;
 
-  /* --- Rayons ------------------------------------------------------------ */
-  --ek-r-card:  10px;   /* signature Saham                                   */
-  --ek-r-field:  8px;
-  --ek-r-pill: 999px;   /* boutons pilule                                    */
+  /* --- Rayons — modernes mais sobres (Stripe/Vercel, pas dessus-dessous) -- */
+  --ek-r-card:  12px;
+  --ek-r-field: 10px;
+  --ek-r-btn:    8px;   /* boutons rectangulaires arrondis, plus pros */
+  --ek-r-pill: 999px;   /* réservé aux badges/chips/pills             */
 
-  /* --- Ombres (la banque est « à plat » : le filet porte la profondeur) --- */
+  /* --- Ombres modernes : couche fine + voile, type Qonto/N26 -------------- */
   --ek-shadow-none:  none;
-  --ek-shadow-soft:  0 1px 2px rgba(12, 20, 20, 0.04);
-  --ek-shadow-lift:  0 6px 20px rgba(12, 20, 20, 0.10);
-  --ek-shadow-modal: 0 24px 60px rgba(12, 20, 20, 0.22);
+  --ek-shadow-soft:  0 1px 3px rgba(16, 24, 40, 0.06),
+                     0 1px 2px rgba(16, 24, 40, 0.04);
+  --ek-shadow-lift:  0 4px 12px rgba(16, 24, 40, 0.08),
+                     0 2px 4px rgba(16, 24, 40, 0.04);
+  --ek-shadow-modal: 0 24px 48px rgba(16, 24, 40, 0.18),
+                     0 12px 24px rgba(16, 24, 40, 0.08);
 
   /* --- Espacements ------------------------------------------------------- */
   --ek-sp-1:  4px;   --ek-sp-2:  8px;   --ek-sp-3: 12px;   --ek-sp-4: 16px;
@@ -285,40 +293,71 @@ code, kbd, samp {
 .container > h1:first-child { margin-top: 0; margin-bottom: var(--ek-sp-5); }
 
 /* --- Écran d'authentification (login client, register, login admin) -----
-   Design INTENTIONNELLEMENT MINIMALISTE. Les banques de référence (La
-   Banque Postale, BNP, Crédit Agricole) servent un formulaire de login
-   compact — une seule chose à faire sur cet écran : saisir ses
-   identifiants. On réduit donc la largeur à 340px et le padding pour
-   éviter l'effet « page marketing » sur un écran de 2 champs. Chaque
-   thème (pro-banque, afrique-premium, banque-privee, neo-sombre) a
-   sa propre règle qui peut redéfinir ces valeurs ; elles ont toutes
-   été ramenées à 360px pour cohérence. */
+   Design PRO MODERNE type Qonto / N26 / Revolut. Card centrée blanche sur
+   fond gris très clair (pas de gradient vert pétant), ombre douce, hiérarchie
+   typo claire. Les banques de référence (BNP Mabanque, Qonto, N26) font
+   toutes ça : une carte blanche sobre, pas une pub. */
 .auth-container {
-  max-width: 340px;
-  margin: 5vh auto;
-  padding: clamp(20px, 4vw, 28px);
+  max-width: 400px;
+  margin: 8vh auto;
+  padding: 40px 36px 32px;
   background: var(--ek-white);
-  border: 1px solid var(--ek-line);
-  border-top: 3px solid var(--ek-green);
-  border-radius: var(--ek-r-card);
-  box-shadow: var(--ek-shadow-soft);
+  border: 1px solid #E5E7EB;
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.08),
+              0 4px 8px rgba(16, 24, 40, 0.04);
 }
-/* Le <h1> de ces pages EST le logotype (soit du texte brut côté admin,
-   soit un <a class="brand"> côté client) : on le traite comme tel. */
+/* Le <h1> est le logotype de la banque — on le pose comme une ligne de
+   marque, pas comme un gros titre marketing. */
 .auth-container h1 {
-  margin: 0 0 var(--ek-sp-1);
-  font-size: 1.375rem;
+  margin: 0 0 6px;
+  font-size: 1.25rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--ek-green);
+  letter-spacing: -0.01em;
+  color: var(--ek-ink);
   text-align: center;
 }
-.auth-container h1 span { color: var(--ek-mint-ink); font-weight: 400; }
+.auth-container h1 span { color: var(--ek-green); font-weight: 700; }
 .auth-container h1 .brand { font-size: inherit; letter-spacing: inherit; }
-.auth-container > p { text-align: center; }
-.auth-container form { margin-top: var(--ek-sp-4); }
+.auth-container > p { text-align: center; color: #6B7280; font-size: 0.875rem; margin: 0 0 24px; }
+.auth-container form { margin-top: 28px; }
+.auth-container form label {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #374151;
+  margin-top: 16px;
+  margin-bottom: 6px;
+}
+.auth-container form input[type="email"],
+.auth-container form input[type="password"],
+.auth-container form input[type="text"] {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #D1D5DB;
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: var(--ek-ink);
+  font-size: 0.9375rem;
+  font-family: var(--ek-font);
+  transition: border-color 150ms, box-shadow 150ms;
+}
+.auth-container form input[type="email"]:focus,
+.auth-container form input[type="password"]:focus,
+.auth-container form input[type="text"]:focus {
+  outline: none;
+  border-color: var(--ek-green);
+  box-shadow: 0 0 0 3px rgba(33, 58, 56, 0.08);
+}
 .auth-container button[type="submit"],
-.auth-container .btn { width: 100%; margin-top: var(--ek-sp-5); }
+.auth-container .btn[type="submit"] {
+  width: 100%;
+  margin-top: 24px;
+  padding: 11px 20px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
 .auth-container .hint { text-align: center; }
 /* La carte d'authentification est étroite (430px) : sans cette réduction, la
    paire Prénom / Nom passe à la ligne au lieu de rester côte à côte. */
@@ -525,22 +564,24 @@ input[type="button"] {
   align-items: center;
   justify-content: center;
   gap: var(--ek-sp-2);
-  padding: 10px 26px;
+  padding: 10px 20px;
   border: 1px solid var(--ek-green);
-  border-radius: var(--ek-r-pill);
+  border-radius: var(--ek-r-btn);
   background: var(--ek-green);
   color: var(--ek-white);
   font-family: var(--ek-font);
   font-size: var(--ek-fs-sm);
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.35;
-  letter-spacing: var(--ek-track);
+  letter-spacing: 0;
   text-align: center;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
   transition: background-color var(--ek-t-fast), border-color var(--ek-t-fast),
-              color var(--ek-t-fast), transform var(--ek-t-fast);
+              color var(--ek-t-fast), box-shadow var(--ek-t-fast),
+              transform var(--ek-t-fast);
 }
 
 button:hover,
@@ -551,6 +592,7 @@ input[type="button"]:hover {
   border-color: var(--ek-green-hover);
   color: var(--ek-white);
   text-decoration: none;
+  box-shadow: 0 2px 6px rgba(16, 24, 40, 0.10);
 }
 button:active,
 .btn:active {
@@ -1247,33 +1289,44 @@ body > footer :focus-visible { outline-color: var(--ek-gold); }
    Déclencheur principal : <body class="admin">.
    ========================================================================== */
 
+/* Topbar admin PRO — blanche avec border-bottom subtil, pas d'aplat vert fluo.
+   Signal "back-office" : petit badge ADMIN discret en haut à gauche.
+   Modèle : Stripe Dashboard, Qonto, Linear, Vercel. */
 body.admin .topbar {
-  background: var(--ek-green);
-  border-bottom-color: var(--ek-green-press);
-  /* REDÉFINITION DES ALIAS : indispensable. renderNav() écrit
-     style="color:var(--text-dim)" EN LIGNE — aucune règle CSS ordinaire ne
-     peut le battre, seule la valeur de la variable peut être changée. */
-  --text: var(--ek-white);
-  --text-dim: var(--ek-on-green-muted);
-  --border: rgba(255, 255, 255, 0.22);
+  background: var(--ek-white);
+  border-bottom: 1px solid #E5E7EB;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  --text: var(--ek-ink);
+  --text-dim: #6B7280;
+  --border: #E5E7EB;
 }
 
-body.admin .topbar .brand { color: var(--ek-white); }
-body.admin .topbar .brand span { color: var(--ek-on-green-accent); }
-body.admin .topbar .brand small { color: rgba(255, 255, 255, 0.78); }
+body.admin .topbar .brand { color: var(--ek-ink); font-weight: 700; }
+body.admin .topbar .brand span { color: var(--ek-green); font-weight: 700; }
+body.admin .topbar .brand small {
+  color: #6B7280;
+  background: #F3F4F6;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-left: 8px;
+}
 
-body.admin .topbar .nav a { color: rgba(255, 255, 255, 0.86); }
-body.admin .topbar .nav a:hover,
-body.admin .topbar .nav a.active { color: var(--ek-white); }
-body.admin .topbar .nav a::after { background: var(--ek-on-green-accent); }
-body.admin .topbar .nav a.active::after { background: var(--ek-white); }
+body.admin .topbar .nav a { color: #4B5563; font-weight: 500; }
+body.admin .topbar .nav a:hover { color: var(--ek-ink); }
+body.admin .topbar .nav a.active { color: var(--ek-green); }
+body.admin .topbar .nav a::after { background: var(--ek-green); }
+body.admin .topbar .nav a.active::after { background: var(--ek-green); }
 
-/* Ceinture ET bretelle sur le nom de l'admin (span à style en ligne) */
-body.admin .topbar .nav span { color: var(--ek-on-green-muted) !important; }
+body.admin .topbar .nav span { color: #6B7280 !important; }
 
-/* Focus sur aplat sombre : le vert ne se voit plus, on bascule en or.
-   Couvre TOUT descendant focusable (liens, bouton, tabindex). */
-body.admin .topbar :focus-visible,
+/* Focus sur fond clair : anneau vert, cohérent avec la marque */
+body.admin .topbar :focus-visible {
+  outline-color: var(--ek-green);
+  outline-offset: 2px;
+}
 .balance-card :focus-visible {
   outline-color: var(--ek-gold);
   box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.25);
@@ -1290,24 +1343,34 @@ body.admin .auth-container { border-top-color: var(--ek-green); }
    la liste de sélecteurs où il apparaît. Les mêlant aux règles body.admin
    ci-dessus, on perdrait TOUTE l'identité admin sur ces navigateurs. */
 .topbar:has(.brand small) {
-  background: var(--ek-green);
-  border-bottom-color: var(--ek-green-press);
-  --text: var(--ek-white);
-  --text-dim: var(--ek-on-green-muted);
-  --border: rgba(255, 255, 255, 0.22);
+  background: var(--ek-white);
+  border-bottom: 1px solid #E5E7EB;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  --text: var(--ek-ink);
+  --text-dim: #6B7280;
+  --border: #E5E7EB;
 }
-.topbar:has(.brand small) .brand { color: var(--ek-white); }
-.topbar:has(.brand small) .brand span { color: var(--ek-on-green-accent); }
-.topbar:has(.brand small) .brand small { color: rgba(255, 255, 255, 0.78); }
-.topbar:has(.brand small) .nav a { color: rgba(255, 255, 255, 0.86); }
-.topbar:has(.brand small) .nav a:hover,
-.topbar:has(.brand small) .nav a.active { color: var(--ek-white); }
-.topbar:has(.brand small) .nav a::after { background: var(--ek-on-green-accent); }
-.topbar:has(.brand small) .nav a.active::after { background: var(--ek-white); }
-.topbar:has(.brand small) .nav span { color: var(--ek-on-green-muted) !important; }
+.topbar:has(.brand small) .brand { color: var(--ek-ink); font-weight: 700; }
+.topbar:has(.brand small) .brand span { color: var(--ek-green); font-weight: 700; }
+.topbar:has(.brand small) .brand small {
+  color: #6B7280;
+  background: #F3F4F6;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-left: 8px;
+}
+.topbar:has(.brand small) .nav a { color: #4B5563; font-weight: 500; }
+.topbar:has(.brand small) .nav a:hover { color: var(--ek-ink); }
+.topbar:has(.brand small) .nav a.active { color: var(--ek-green); }
+.topbar:has(.brand small) .nav a::after { background: var(--ek-green); }
+.topbar:has(.brand small) .nav a.active::after { background: var(--ek-green); }
+.topbar:has(.brand small) .nav span { color: #6B7280 !important; }
 .topbar:has(.brand small) :focus-visible {
-  outline-color: var(--ek-gold);
-  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.25);
+  outline-color: var(--ek-green);
+  outline-offset: 2px;
 }
 
 
