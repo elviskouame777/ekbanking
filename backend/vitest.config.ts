@@ -7,19 +7,17 @@ import { defineConfig } from "vitest/config";
 //  - globals: false : chaque fichier importe explicitement describe, it,
 //    expect depuis "vitest". Pas de magie globale, les erreurs d'import
 //    deviennent visibles au typage.
-//  - include cible uniquement le dossier test/ (tests hors de src/) pour
-//    que la compilation de production (tsc -p tsconfig.json, qui a
-//    include: src) ne les embarque pas.
-//  - Pas de setupFiles : les tests actuels sont tous des tests unitaires
-//    de fonctions pures, sans DB ni serveur. Dès qu'on ajoutera des tests
-//    d'intégration (Fastify + Prisma), on introduira un test/setup.ts qui
-//    bootstrappe une DB de test et la tronque entre chaque cas — mais pas
-//    avant d'en avoir besoin.
+//  - include cible test/unit/ UNIQUEMENT pour que la compilation de
+//    production (tsc -p tsconfig.json, qui a include: src) ne les embarque
+//    pas, et pour que les tests d'intégration (test/integration/, qui
+//    exigent une DB Postgres) ne tournent pas avec les unitaires. Les
+//    intégration se lancent via `npm run test:integration` et sa propre
+//    config (vitest.integration.config.ts).
 export default defineConfig({
   test: {
     environment: "node",
     globals: false,
-    include: ["test/**/*.test.ts"],
+    include: ["test/unit/**/*.test.ts"],
     testTimeout: 10_000,
   },
 });
