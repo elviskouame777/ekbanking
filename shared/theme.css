@@ -2627,56 +2627,94 @@ body:has(> footer.pied-client):not([data-coquille="hauteur-ferme"]) > .container
 }
 body:has(> footer.pied-client) > footer.pied-client { flex: none; }
 
-/* La mention légale. Séparée par un filet du bloc de navigation : c'est un
-   texte de nature différente, pas une quatrième colonne.
-   ALIGNÉE À GAUCHE EN TOUTES LARGEURS, y compris sous 720px où .foot-inner
-   se centre : un paragraphe de six lignes centré est illisible sur
-   téléphone. La couleur est celle des textes secondaires sur aplat vert
-   (8,1:1), et les passages en gras repassent en blanc plein. */
+/* ------------------------------------------------------------------
+   PIED CLIENT — version Qonto strict.
+   Blanc, bordures 1px #EDEDED, deux lignes centrées : la mention
+   légale repliée dans un <details>, et la barre finale (© + liens
+   en ligne séparés par des points milieu). Pas de colonnes.
+   ------------------------------------------------------------------ */
+.pied-client {
+  max-width: var(--ek-container);
+  margin: 0 auto;
+  padding: 24px clamp(16px, 4vw, 48px);
+  background: transparent;
+  color: #6B6B6B;
+  text-align: center;
+  font-size: 0.8125rem;
+}
+
+/* <details> replié par défaut. Le résumé affiche un petit libellé
+   discret, cliquable (cursor:pointer), avec un chevron natif que
+   l'on remplace pour tenir la typographie. */
+.pied-client .foot-mention-details {
+  border-top: 1px solid #EDEDED;
+  padding-top: 16px;
+  margin-bottom: 16px;
+  text-align: left;
+}
+.pied-client .foot-mention-summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #6B6B6B;
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 4px 0;
+  user-select: none;
+}
+.pied-client .foot-mention-summary::-webkit-details-marker { display: none; }
+.pied-client .foot-mention-summary::before {
+  content: "›";
+  display: inline-block;
+  font-size: 1rem;
+  line-height: 1;
+  transform: rotate(0deg);
+  transition: transform 150ms ease;
+  color: #8E8E8E;
+}
+.pied-client .foot-mention-details[open] .foot-mention-summary::before {
+  transform: rotate(90deg);
+}
+.pied-client .foot-mention-summary:hover { color: var(--ek-ink); }
+
+/* Le paragraphe révélé : petit, aéré, aligné à gauche — un paragraphe
+   long centré est illisible. Les passages en gras repassent en noir. */
 .pied-client .foot-mention {
-  max-width: var(--ek-container);
-  margin: var(--ek-sp-5) auto 0;
-  padding-top: var(--ek-sp-4);
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
-  color: var(--ek-on-green-muted);
-  /* --ek-fs-sm (13px) et NON --ek-fs-xs (11px). §1 réserve le xs aux
-     sur-titres, labels et badges ; le sm est la taille des « mentions ».
-     Mesuré à 375px, cette mention fait six lignes : la passer sous la
-     taille de base du pied (`body > footer` est déjà en sm) reviendrait à
-     écrire en plus petit précisément le paragraphe qu'il faut lire. */
-  font-size: var(--ek-fs-sm);
-  line-height: 1.65;
-  text-align: left;
-}
-.pied-client .foot-mention strong {
-  color: var(--ek-white);
-  font-weight: 600;
-}
-
-/* Renvoi vers la messagerie : même rendu que le .foot-note de la vitrine,
-   sous un autre nom (voir l'en-tête de section). */
-.pied-client .foot-aide {
-  margin: var(--ek-sp-3) 0 0;
-  font-size: var(--ek-fs-xs);
+  margin: 10px 0 0;
+  color: #6B6B6B;
+  font-size: 0.75rem;
   line-height: 1.6;
-  color: var(--ek-on-green-muted);
-}
-
-/* Ligne de mentions : ici enfant direct du pied (et non de .foot-about
-   comme sur la vitrine), donc à réaligner sur la grille — sans quoi elle
-   hériterait du text-align: center de `body > footer`. */
-.pied-client > .foot-legal {
-  max-width: var(--ek-container);
-  margin: var(--ek-sp-4) auto 0;
   text-align: left;
+  max-width: 68ch;
 }
+.pied-client .foot-mention strong { color: var(--ek-ink); font-weight: 600; }
 
-@media (max-width: 720px) {
-  /* .foot-inner se centre (§18.2) : la ligne de mentions le suit. La
-     mention légale, elle, reste à gauche — c'est un paragraphe, pas une
-     signature. */
-  .pied-client > .foot-legal { text-align: center; }
-  .pied-client .foot-aide { text-align: center; }
+/* La barre finale : © + liens en ligne séparés par un point milieu.
+   Repasse en flex row sur desktop, column sur mobile. */
+.pied-client > .foot-legal {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  color: #8E8E8E;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.pied-client .foot-sep { color: #D1D5DB; margin: 0 2px; }
+.pied-client .foot-legal-link {
+  color: #6B6B6B;
+  text-decoration: none;
+  transition: color 120ms;
+}
+.pied-client .foot-legal-link:hover { color: var(--ek-ink); text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 480px) {
+  .pied-client .foot-sep { display: none; }
+  .pied-client > .foot-legal { flex-direction: column; gap: 8px; }
 }
 
 
