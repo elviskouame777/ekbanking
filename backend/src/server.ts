@@ -1,4 +1,5 @@
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
@@ -30,6 +31,8 @@ import { securityRoutes } from "./routes/security.js";
 import { adminSecurityRoutes } from "./routes/adminSecurity.js";
 import { adminMeRoutes } from "./routes/adminMe.js";
 import { adminSystemSecurityRoutes } from "./routes/adminSystemSecurity.js";
+import { construireOptionsLogger } from "./lib/logger.js";
+import { brancherAlertes5xx } from "./lib/httpErrorAlerting.js";
 import { qrLoginRoutes } from "./routes/qrLogin.js";
 import { closureRoutes } from "./routes/closure.js";
 import { alertRoutes } from "./routes/alerts.js";
@@ -39,32 +42,6 @@ import { CODE_ROOT } from "./lib/storage.js";
 // Racine du dépôt, déduite de l'emplacement du code (voir lib/storage.ts).
 // Identique que l'on tourne depuis src/ (tsx) ou depuis dist/ (production).
 const projectRoot = CODE_ROOT;
-
-/**
- * Journal des requêtes SANS la chaîne de requête.
- *
- * Le sérialiseur `req` par défaut de pino écrit l'URL COMPLÈTE. Or le lien de
- * vérification d'adresse porte son jeton en paramètre
- * (`/api/auth/verify?token=…`) : ce jeton — que le code prend soin de ne stocker
- * qu'en empreinte SHA-256 — se retrouvait alors écrit EN CLAIR dans les journaux,
- * valable 24 h et rejouable tel quel par quiconque lit le tableau de bord Render.
- * On ne journalise donc que le chemin ; tout ce qui suit « ? » est retiré.
- */
-function reqSansQuery(req: {
-  method?: string;
-  url?: string;
-  host?: string;
-  ip?: string;
-  socket?: { remoteAddress?: string; remotePort?: number };
-}) {
-  return {
-    method: req.method,
-    url: (req.url ?? "").split("?")[0],
-    host: req.host,
-    remoteAddress: req.ip ?? req.socket?.remoteAddress,
-    remotePort: req.socket?.remotePort,
-  };
-}
 
 const app = Fastify({
   // Derrière le routeur de Render, TOUTES les requêtes arrivent de l'IP interne du
@@ -99,10 +76,14 @@ const app = Fastify({
   // tous les compteurs qui en dérivent s'effondreraient.
   // Si l'hébergement change un jour de topologie, remesurer avant de retoucher.
   trustProxy: 2,
-  logger:
-    env.nodeEnv === "development"
-      ? { transport: { target: "pino-pretty" }, serializers: { req: reqSansQuery } }
-      : { serializers: { req: reqSansQuery } },
+  logger: construireOptionsLogger(),
+  /* Identifiant corrélé par requête, mis automatiquement dans tous les
+     logs via le sérialiseur `req`. Le client reçoit aussi `x-request-id`
+     en réponse (utile pour que le support puisse retrouver une ligne
+     dans les logs à partir de ce qu'il a sous les yeux). */
+  genReqId: () => randomUUID(),
+  requestIdHeader: "x-request-id",
+  requestIdLogLabel: "reqId",
 });
 
 /**
@@ -193,6 +174,24 @@ await app.register(rateLimit, { global: false });
  * enregistrées ensuite.
  */
 await app.register(authRateLimitPlugin);
+
+/* Audit observabilité : détection des 5xx + alerte Telegram agrégée
+   (5 min anti-spam par motif URL + statut). Branché AVANT les routes
+   pour que son onError/onResponse voient toutes les requêtes. Voir
+   lib/httpErrorAlerting.ts pour la logique anti-spam. */
+brancherAlertes5xx(app);
+
+/* Renvoie l'identifiant corrélé au client : un support qui a une
+   réponse en main peut s'en servir pour retrouver la ligne dans les
+   logs sans avoir à chercher par timestamp et IP. Hook onSend plutôt
+   qu'onRequest : au moment d'onRequest reply.getHeader ne peut pas
+   écraser un header déjà posé par le handler, onSend part juste avant
+   l'envoi. */
+app.addHook("onSend", async (request, reply) => {
+  if (!reply.getHeader("x-request-id") && request.id) {
+    reply.header("x-request-id", request.id);
+  }
+});
 
 // Beaucoup d'actions admin (approuver, suspendre, bloquer/débloquer) sont des POST sans corps.
 // Par défaut Fastify renvoie 400 si le Content-Type est JSON et le corps vide : on tolère ce cas
