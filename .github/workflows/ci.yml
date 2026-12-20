@@ -1,4 +1,4 @@
-# Intégration continue EKBANKING — type-check, build et tests sur chaque PR
+# Intégration continue OpenBanking — type-check, build et tests sur chaque PR
 # et chaque push sur main.
 #
 # POURQUOI CE WORKFLOW

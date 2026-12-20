@@ -437,7 +437,7 @@ export async function adminRoutes(app: FastifyInstance) {
    * un compte déjà créé. Sur toute installation déjà en service — c'est-à-dire
    * toutes celles qui ont des clients — le nom était gravé, sans aucun écran
    * pour le corriger. Les clients continuaient de se voir répondre par
-   * « Administrateur EKBANKING » : le vocabulaire interne de la banque, et le
+   * « Administrateur OpenBanking » : le vocabulaire interne de la banque, et le
    * nom d'une marque parfois abandonnée depuis.
    *
    * PÉRIMÈTRE : SOI-MÊME, jamais un collègue. Même raison que
@@ -1247,7 +1247,7 @@ export async function adminRoutes(app: FastifyInstance) {
     if (parsed.data.mode === "manual") {
       iban = normalizeIban(parsed.data.iban);
 
-      /* ── L'IBAN D'UN COMPTE EKBANKING EST UN IBAN QUE LA BANQUE ÉMET ──────
+      /* ── L'IBAN D'UN COMPTE OpenBanking EST UN IBAN QUE LA BANQUE ÉMET ──────
          isValidIban s'appuie sur le REGISTRE (61 pays) : il sert à ACCEPTER
          l'IBAN d'un TIERS, jamais à choisir celui d'un compte de la maison.
          Sans le contrôle ci-dessous, un administrateur posait à la main
@@ -1285,7 +1285,7 @@ export async function adminRoutes(app: FastifyInstance) {
       if (!SUPPORTED_IBAN_COUNTRIES.includes(verdict.pays)) {
         return reply.code(400).send({
           error:
-            `EKBANKING n'émet pas d'IBAN ${nomDuPays(verdict.pays) ?? verdict.pays} : cet IBAN ne ` +
+            `OpenBanking n'émet pas d'IBAN ${nomDuPays(verdict.pays) ?? verdict.pays} : cet IBAN ne ` +
             `désignerait aucun compte joignable, et il serait pourtant imprimé sur l'attestation ` +
             `que le titulaire remet à ses payeurs. Le pays attendu est ` +
             `${nomDuPays(paysBanque) ?? paysBanque} (${paysBanque}).`,

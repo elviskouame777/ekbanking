@@ -1,4 +1,4 @@
-# Publie l'image Docker EKBANKING sur GitHub Container Registry (GHCR) à chaque
+# Publie l'image Docker OpenBanking sur GitHub Container Registry (GHCR) à chaque
 # push sur main et à chaque tag vX.Y.Z. EKPANEL tire l'image depuis GHCR dans
 # son compose (voir CloudHostPro/app/docker.js, entrée « ekbanking »).
 #
@@ -56,7 +56,7 @@ jobs:
             type=sha,prefix=sha-,format=short
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
           labels: |
-            org.opencontainers.image.title=EKBANKING
+            org.opencontainers.image.title=OpenBanking
             org.opencontainers.image.description=Plateforme bancaire mock à validation manuelle
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.licenses=Proprietary

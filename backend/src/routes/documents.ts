@@ -382,7 +382,7 @@ export async function documentRoutes(app: FastifyInstance) {
       beneficiaire: {
         nom: transfer.beneficiaryName,
         iban: transfer.beneficiaryIban,
-        // Virement interne : le compte crédité chez EKBANKING.
+        // Virement interne : le compte crédité chez OpenBanking.
         accountNumber: transfer.toAccount?.accountNumber ?? null,
         // Le nom de la banque du bénéficiaire ne vit PAS sur Transfer : il est
         // porté par le carnet (Beneficiary.bankName).

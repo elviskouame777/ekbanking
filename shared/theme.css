@@ -1,7 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap');
 
 /* ==========================================================================
-   EKBANKING — DESIGN SYSTEM DÉFINITIF
+   OpenBanking — DESIGN SYSTEM DÉFINITIF
    --------------------------------------------------------------------------
    Langage visuel Saham Bank : thème CLAIR, vert forêt + crème, Montserrat,
    titres légers, boutons pilule, cartes à plat, sections alternées blanc/crème.
@@ -385,7 +385,7 @@ body > header {
   z-index: 40;
 }
 
-/* --- Marque : « EKBANKING » sur UNE ligne, mention sur la suivante ------
+/* --- Marque : « OpenBanking » sur UNE ligne, mention sur la suivante ------
    Markup réel : EK<span>BANKING</span><small>ADMIN</small>. Un display:flex
    ferait de « EK » un item séparé et empilerait le logotype sur 2 ou 3
    lignes : inline-block + small en block donne exactement le rendu voulu. */

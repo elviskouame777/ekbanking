@@ -1,5 +1,5 @@
 /* =====================================================================
-   EKBANKING — JEU D'ICÔNES PARTAGÉ
+   OpenBanking — JEU D'ICÔNES PARTAGÉ
    ---------------------------------------------------------------------
    Icônes SVG au trait, dessinées à la main sur une grille de 24×24.
    Aucune police d'icônes, aucun CDN : tout est inline, donc l'application

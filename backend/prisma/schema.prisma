@@ -1070,7 +1070,7 @@ model Beneficiary {
   user                 User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   label                String
   kind                 TransferKind
-  /// Virement interne : numéro de compte EKBANKING du destinataire.
+  /// Virement interne : numéro de compte OpenBanking du destinataire.
   accountNumber        String?
   /// Virement externe : coordonnées libres du bénéficiaire.
   iban                 String?
@@ -1094,7 +1094,7 @@ model Beneficiary {
   routingNumber        String?
   /// Numéro de compte ÉTRANGER (Canada, États-Unis, hors zone IBAN).
   /// ⚠️ JAMAIS dans `accountNumber` ci-dessus : cette colonne-là sert de clé de
-  /// recherche d'un compte EKBANKING (routes/transfers.ts), un numéro étranger
+  /// recherche d'un compte OpenBanking (routes/transfers.ts), un numéro étranger
   /// y tomberait en 404 — ou pire, sur le compte d'un autre client.
   foreignAccountNumber String?
   status               BeneficiaryStatus @default(COOLDOWN)
@@ -1181,7 +1181,7 @@ model AdminUser {
   @@index([bankId])
 }
 
-/// Une BANQUE distincte opérée par cette instance EKBANKING.
+/// Une BANQUE distincte opérée par cette instance OpenBanking.
 ///
 /// Cette table apparaît avec la PR « multi-banques » : jusqu'ici l'instance
 /// servait une seule banque (celle décrite par SiteSetting, la marque
@@ -1438,7 +1438,7 @@ model Transfer {
   beneficiaryTransitNumber        String?
   beneficiaryInstitutionNumber    String?
   beneficiaryRoutingNumber        String?
-  /// Numéro de compte ÉTRANGER du bénéficiaire. Le compte EKBANKING crédité
+  /// Numéro de compte ÉTRANGER du bénéficiaire. Le compte OpenBanking crédité
   /// d'un virement interne reste, lui, désigné par toAccountId.
   beneficiaryForeignAccountNumber String?
   amount                          Decimal        @db.Decimal(18, 2)
@@ -1503,7 +1503,7 @@ model Transfer {
   childTransfers   Transfer[] @relation("TransferRecurrence")
 
   /// INSTANTANÉ : le client coche une case « urgent ». Affiche un badge dans
-  /// la file admin. Aucune promesse de délai : EKBANKING étant à validation
+  /// la file admin. Aucune promesse de délai : OpenBanking étant à validation
   /// manuelle, l'exécution dépend de l'admin. Simple signalement.
   isInstantRequested Boolean @default(false)
 
@@ -1562,7 +1562,7 @@ model Card {
   /// PLAFONDS côté client, exprimés en CENTIMES de la devise du compte (comme
   /// Account.balance). Null = plafond désactivé (aucune limite applicative,
   /// comme aujourd'hui). Modifiables par le titulaire depuis l'espace client.
-  /// La mise en vigueur reste à la charge de l'admin : EKBANKING est une
+  /// La mise en vigueur reste à la charge de l'admin : OpenBanking est une
   /// banque mock, aucune autorisation interbancaire ne passe vraiment par ici,
   /// mais ces valeurs servent à (a) rassurer le client, (b) borner la saisie
   /// côté UI (un virement « par carte » sera refusé au-delà), (c) rendre la
@@ -1624,11 +1624,11 @@ model AuditLog {
 
 /// Ligne unique (id = "singleton") portant l'identité de la banque.
 /// Le nom affiché est brandPrefix + brandSuffix : la 1re partie est rendue
-/// en vert foncé, la 2e en vert clair (rendu « EK|BANKING »).
+/// en vert foncé, la 2e en vert clair (rendu « Open|Banking »).
 model SiteSetting {
   id          String @id @default("singleton")
-  brandPrefix String @default("EK")
-  brandSuffix String @default("BANKING")
+  brandPrefix String @default("Open")
+  brandSuffix String @default("Banking")
   tagline     String @default("La banque en ligne à validation manuelle")
 
   logoUrl     String?
@@ -1820,7 +1820,7 @@ model SiteSetting {
   smtpPasswordEncrypted String?
   /// Adresse expéditrice (« banque@exemple.fr »). Vide = repli sur SMTP_FROM.
   smtpFromEmail         String?
-  /// Nom affiché de l'expéditeur (« EKBANKING »). Facultatif.
+  /// Nom affiché de l'expéditeur (« OpenBanking »). Facultatif.
   smtpFromName          String?
   /// Interrupteur général de la configuration EN BASE. À false, lib/mailer.ts
   /// ignore ces colonnes et retombe sur les variables d'environnement.

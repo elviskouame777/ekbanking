@@ -1,5 +1,5 @@
 /* =============================================================================
-   EKBANKING — MESSAGERIE : MOTEUR DE RENDU PARTAGÉ
+   OpenBanking — MESSAGERIE : MOTEUR DE RENDU PARTAGÉ
    -----------------------------------------------------------------------------
    Le fil de discussion s'affiche à DEUX endroits — l'espace client
    (/app/messages.html) et le back-office (/admin/messages.html) — et il doit
@@ -1281,7 +1281,7 @@
    * @param {HTMLElement} ul       liste .ek-conv-liste, vidée à chaque rendu
    * @param {Array} conversations  telles que servies par l'API
    * @param {Object} options
-   *        cleDe(conv)     identifiant de la conversation — côté EKBANKING
+   *        cleDe(conv)     identifiant de la conversation — côté OpenBanking
    *                        c'est `userId` : le back-office désigne un fil par
    *                        le CLIENT, pas par un second identifiant.
    *        selectionne     valeur de cleDe() de la conversation ouverte

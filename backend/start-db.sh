@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Démarre la base PostgreSQL locale d'EKBANKING (port 5434, sans service système).
+# Démarre la base PostgreSQL locale d'OpenBanking (port 5434, sans service système).
 # Équivalent macOS/Linux de start-db.ps1. À relancer après un redémarrage. Puis : npm run dev
 set -euo pipefail
 

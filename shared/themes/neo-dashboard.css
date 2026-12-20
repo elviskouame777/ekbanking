@@ -1,5 +1,5 @@
 /* ==========================================================================
-   EKBANKING — PRESET DE THÈME « neo-dashboard »
+   OpenBanking — PRESET DE THÈME « neo-dashboard »
 
    Inspiration : Revolut, Monzo, N26, Qonto. Néobanque pleine disposition
    dashboard, pas juste un re-coloriage.
@@ -40,7 +40,7 @@
   --nd-violet:        #A78BFA;
   --nd-sidebar:       80px;
 
-  /* Les tokens EKBANKING existants sont câblés sur ces valeurs pour
+  /* Les tokens OpenBanking existants sont câblés sur ces valeurs pour
      que les composants qui lisent --ek-green etc. prennent le ton. */
   --ek-green:         var(--nd-accent);
   --ek-green-hover:   var(--nd-accent-hi);

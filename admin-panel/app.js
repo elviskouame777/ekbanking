@@ -256,7 +256,7 @@ function showAdminCard() {
      idempotent : une fois le compte né, PLUS AUCUNE variable d'environnement ne
      le renomme. Cet écran est donc le seul moyen de corriger un nom déjà en
      place — et c'est ce qu'il fallait ici, puisque des clients se voyaient
-     répondre par « Administrateur EKBANKING », sous une marque qui n'était même
+     répondre par « Administrateur OpenBanking », sous une marque qui n'était même
      plus celle de la banque. */
   const sepNom = document.createElement("hr");
   sepNom.style.cssText = "border:0;border-top:1px solid var(--ek-line);margin:var(--ek-sp-5) 0;";

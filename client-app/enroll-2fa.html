@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Activation de la double authentification — EKBANKING</title>
+<title>Activation de la double authentification — OpenBanking</title>
 <link rel="stylesheet" href="/shared/theme.css" />
 <link rel="stylesheet" href="style.css" />
 <style>
@@ -507,7 +507,7 @@
           if (compte) {
             compte.textContent = data.compte
               ? "Le compte apparaîtra dans votre application sous le nom « " +
-                (data.issuer || "EKBANKING") + " : " + data.compte + " »."
+                (data.issuer || "OpenBanking") + " : " + data.compte + " »."
               : "";
           }
           montrer("step-enroll", true);
@@ -623,7 +623,7 @@
           window.EKSite && window.EKSite.config && window.EKSite.config.brand
             ? window.EKSite.config.brand
             : null;
-        var titre = (marque && marque.full) ? String(marque.full) : "EKBANKING";
+        var titre = (marque && marque.full) ? String(marque.full) : "OpenBanking";
         var contenu =
           titre + " — codes de secours\n" +
           "Émis le " + new Date().toLocaleString("fr-FR") + "\n" +

@@ -1,5 +1,5 @@
 /**
- * EKBANKING — i18n côté serveur (Pack 9).
+ * OpenBanking — i18n côté serveur (Pack 9).
  *
  * Deux usages distincts :
  *

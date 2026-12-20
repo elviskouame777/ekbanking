@@ -18,7 +18,7 @@
     }
   },
   "sms": {
-    "code_2fa": "رمز التحقق EKBANKING الخاص بك: {{code}}. صالح لمدة {{minutes}} دقيقة.",
+    "code_2fa": "رمز التحقق OpenBanking الخاص بك: {{code}}. صالح لمدة {{minutes}} دقيقة.",
     "virement_recu": "{{banque}}: +{{montant}} مستلم من {{expediteur}}. الرصيد: {{solde}}."
   }
 }

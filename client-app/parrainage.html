@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Parrainage — EKBANKING</title>
+<title>Parrainage — OpenBanking</title>
 <link rel="stylesheet" href="/shared/theme.css" />
 <link rel="stylesheet" href="style.css" />
 <style>
@@ -134,7 +134,7 @@
       const code = $("code").textContent;
       const url = location.origin + "/signup?parrain=" + encodeURIComponent(code);
       if (navigator.share) {
-        try { await navigator.share({ title: "Rejoignez-moi sur EKBANKING", text: "Mon code parrain : " + code, url }); }
+        try { await navigator.share({ title: "Rejoignez-moi sur OpenBanking", text: "Mon code parrain : " + code, url }); }
         catch (_) {}
       } else {
         try { await navigator.clipboard.writeText(url); alert("Lien copié : " + url); }

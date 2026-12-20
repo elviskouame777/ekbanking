@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Initialise le cluster PostgreSQL local dédié à EKBANKING (port 5434, sans service système).
+# Initialise le cluster PostgreSQL local dédié à OpenBanking (port 5434, sans service système).
 # Équivalent macOS/Linux de init-db.ps1. À lancer UNE SEULE FOIS.
 # Ensuite : ./start-db.sh  puis  npm run prisma:migrate
 set -euo pipefail

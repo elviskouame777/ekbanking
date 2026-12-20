@@ -1,5 +1,5 @@
 /* ==========================================================================
-   EKBANKING — COUCHE DE CONFIGURATION PARTAGÉE DU FRONTEND
+   OpenBanking — COUCHE DE CONFIGURATION PARTAGÉE DU FRONTEND
    Fichier : /shared/site-config.js
    Chargement : <script src="/shared/site-config.js" defer></script>
                 (fonctionne aussi bien dans <head> avec defer qu'en fin de <body>)
@@ -25,7 +25,7 @@
        (typiquement <a class="brand">) :
            préfixe (nœud texte) + <span>suffixe</span>
        C'est EXACTEMENT la structure attendue par .brand dans theme.css
-       (`EK<span>BANKING</span>`) : le préfixe hérite du 700 de .brand, le
+       (`Open<span>Banking</span>`) : le préfixe hérite du 700 de .brand, le
        suffixe passe en menthe/400 via `.brand span`.
        ⚠️ Le préfixe est un NŒUD TEXTE, pas un <strong> : la règle globale
        `strong, b { font-weight: 600 }` de theme.css abaisserait la graisse
@@ -46,7 +46,7 @@
        revient dans tous les cas.
 
    data-ek="brand-full"
-       Nom complet en texte simple (brand.full, ex. « EKBANKING »).
+       Nom complet en texte simple (brand.full, ex. « OpenBanking »).
        À utiliser dans une phrase, jamais pour le logotype.
 
    data-ek="tagline"          → brand.tagline (accroche)
@@ -71,7 +71,7 @@
        Destiné au visuel de carte bancaire de client-app/cards.html.
 
    AUTOMATISMES SANS ATTRIBUT (appliqués au document entier)
-   · <title> : toute occurrence littérale de « EKBANKING » est remplacée par
+   · <title> : toute occurrence littérale de « OpenBanking » est remplacée par
      le nom complet configuré.
    · favicon : si brand.faviconUrl est renseigné, le <link rel="icon"> est mis
      à jour (créé s'il n'existe pas).
@@ -126,7 +126,7 @@
 
   var ENDPOINT = "/api/site-config";
   var TIMEOUT_MS = 8000;      // au-delà, on abandonne et on garde le HTML en dur
-  var PLACEHOLDER = "EKBANKING"; // jeton remplacé dans le <title>
+  var PLACEHOLDER = "OpenBanking"; // jeton remplacé dans le <title>
 
   /* Bornes de la hauteur du logo. Le serveur les applique déjà deux fois
      (validation à l'écriture, bornage à la lecture — backend/src/lib/
@@ -787,7 +787,7 @@
       }
 
       /* Le nom de la banque est aussi écrit EN TOUTES LETTRES dans les textes
-         rédigés (« un numéro EKBANKING propre », « Ce qu'EKBANKING est… »).
+         rédigés (« un numéro OpenBanking propre », « Ce qu'OpenBanking est… »).
          Envelopper chacune de ces mentions dans un data-ek serait ingérable et
          se casserait au premier retouchage de copie : on substitue donc le jeton
          directement dans les nœuds de texte, comme on le fait pour le <title>.

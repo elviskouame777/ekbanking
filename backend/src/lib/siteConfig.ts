@@ -187,7 +187,7 @@ export async function getSiteSetting() {
  * dans une variable d'environnement — le ferait réapparaître le jour du
  * changement de marque, en contradiction avec l'enseigne affichée partout
  * ailleurs. C'est exactement ce qui s'était produit : le compte initial portait
- * « Administrateur EKBANKING » alors que la banque s'appelait déjà autrement, et
+ * « Administrateur OpenBanking » alors que la banque s'appelait déjà autrement, et
  * ce nom partait tel quel dans la messagerie du client.
  *
  * Deux appelants, et ils ne font pas la même chose :

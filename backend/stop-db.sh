@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Arrête la base PostgreSQL locale d'EKBANKING.
+# Arrête la base PostgreSQL locale d'OpenBanking.
 set -euo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

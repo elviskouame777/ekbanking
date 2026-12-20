@@ -48,7 +48,7 @@
    rouvrirait exactement ce défaut, avec cette circonstance aggravante que
    l'espace client est le seul endroit où l'on manipule réellement des
    comptes, des virements et des cartes. La seule chose que le serveur peut
-   changer ici, c'est le NOM de la banque (jeton EKBANKING), comme partout
+   changer ici, c'est le NOM de la banque (jeton OpenBanking), comme partout
    ailleurs dans les textes rédigés.
 
    AUCUN innerHTML
@@ -64,7 +64,7 @@
   /* Jeton de marque : même valeur que site-config.js (PLACEHOLDER). Les
      textes rédigés l'écrivent en toutes lettres et le serveur le remplace
      par le nom configuré. Voir remplacerMarque() plus bas. */
-  var JETON_MARQUE = "EKBANKING";
+  var JETON_MARQUE = "OpenBanking";
 
   /* ------------------------------------------------------------------
      LA MENTION LÉGALE DE L'ESPACE CLIENT — source unique.
@@ -87,7 +87,7 @@
      ------------------------------------------------------------------ */
   var MENTION_LEGALE = [
     { fort: "Mention importante." },
-    " EKBANKING est une plateforme de gestion de comptes à validation manuelle, ",
+    " OpenBanking est une plateforme de gestion de comptes à validation manuelle, ",
     { fort: "sans licence bancaire" },
     " et ",
     { fort: "sans connexion aux réseaux bancaires réels" },
@@ -95,7 +95,7 @@
       "systèmes de paiement interbancaires. Toute demande d'inscription, de virement " +
       "ou de carte est examinée et validée par un administrateur. Les comptes, " +
       "virements et cartes de votre espace client sont internes à la plateforme " +
-      "EKBANKING. EKBANKING n'accorde aucun prêt et ne distribue aucun contrat " +
+      "OpenBanking. OpenBanking n'accorde aucun prêt et ne distribue aucun contrat " +
       "d'assurance : ces demandes sont étudiées au cas par cas avec un conseiller, " +
       "en dehors de toute souscription en ligne."
   ];
@@ -116,7 +116,7 @@
     {
       titre: "Informations",
       liens: [
-        { href: "/", libelle: "Site EKBANKING" },
+        { href: "/", libelle: "Site OpenBanking" },
         { href: "/politique-cookies.html", libelle: "Politique des cookies" }
       ]
     }
@@ -141,7 +141,7 @@
   /* ------------------------------------------------------------------
      Le jeton de marque dans les textes rédigés
 
-     site-config.js substitue EKBANKING → nom configuré en parcourant
+     site-config.js substitue OpenBanking → nom configuré en parcourant
      document.body UNE FOIS, au chargement. Notre pied peut être injecté
      après ce passage (la configuration arrive par le réseau : l'ordre
      n'est pas garanti). On refait donc le même remplacement, borné à
@@ -308,7 +308,7 @@
     legal.appendChild(document.createTextNode("© 2026 "));
     var nom = document.createElement("span");
     nom.setAttribute("data-ek", "brand-full");
-    nom.textContent = "EKBANKING";
+    nom.textContent = "OpenBanking";
     legal.appendChild(nom);
     pied.appendChild(legal);
 

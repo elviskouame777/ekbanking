@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// Config vitest pour EKBANKING.
+// Config vitest pour OpenBanking.
 //
 // Choix délibérés :
 //  - environment node : c'est un backend Fastify, aucun DOM.

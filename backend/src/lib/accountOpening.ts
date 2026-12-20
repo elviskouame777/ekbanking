@@ -543,7 +543,7 @@ export function libelleDe(options: Option[], code: string | null | undefined): s
    ÂGE À L'OUVERTURE
 
    Un compte ouvert au nom d'un mineur exige un représentant légal, une pièce
-   supplémentaire et une convention distincte : EKBANKING ne sait rien faire de
+   supplémentaire et une convention distincte : OpenBanking ne sait rien faire de
    tout cela. Le refus est donc posé à l'inscription, avec sa raison, plutôt
    que découvert par un conseiller trois jours plus tard.
 

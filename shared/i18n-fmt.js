@@ -1,5 +1,5 @@
 /**
- * EKBANKING — Formateurs localisés (Pack 8).
+ * OpenBanking — Formateurs localisés (Pack 8).
  *
  * Expose window.EKFmt avec :
  *   · money(cents, devise?)  — « 1 234,56 € » (FR), « €1,234.56 » (EN), …
@@ -57,7 +57,7 @@
         maximumFractionDigits: 2,
       });
     }
-    /* cents est l'unité comptable d'EKBANKING : on divise par 100 pour
+    /* cents est l'unité comptable d'OpenBanking : on divise par 100 pour
        obtenir des unités majeures (euros, dollars). */
     return cacheMoney[k].format((cents || 0) / 100);
   }

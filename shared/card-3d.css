@@ -1,5 +1,5 @@
 /* ==========================================================================
-   EKBANKING — CARTE BANCAIRE 3D FLIPPABLE
+   OpenBanking — CARTE BANCAIRE 3D FLIPPABLE
    Fichier : /shared/card-3d.css
    Usage : wrapper <div class="ek-card3d"> contenant .ek-card-front et
            .ek-card-back. Clic ou focus → rotation 3D de 180°.
@@ -8,7 +8,7 @@
      <div class="ek-card3d" tabindex="0" role="button" aria-label="Voir le dos de la carte">
        <div class="ek-card3d-inner">
          <div class="ek-card-front">
-           <div class="ek-card-brand">EKBANKING</div>
+           <div class="ek-card-brand">OpenBanking</div>
            <div class="ek-card-chip"></div>
            <div class="ek-card-number">**** **** **** 1234</div>
            <div class="ek-card-holder">MARIE DUPONT</div>

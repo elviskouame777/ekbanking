@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# EKBANKING — installeur VPS Debian/Ubuntu
+# OpenBanking — installeur VPS Debian/Ubuntu
 #
 # UNE COMMANDE, à lancer en root sur un VPS fraîchement démarré :
 #
@@ -240,7 +240,7 @@ step "Service systemd « ${SERVICE_NAME} »"
 UNIT_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 cat > "$UNIT_FILE" <<EOF
 [Unit]
-Description=EKBANKING backend (Fastify + Prisma)
+Description=OpenBanking backend (Fastify + Prisma)
 Documentation=https://github.com/elviskouame777/ekbanking
 After=network-online.target postgresql.service
 Wants=network-online.target
@@ -295,7 +295,7 @@ PUBLIC_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 cat <<EOF
 
 ${C_OK}╔══════════════════════════════════════════════════════════╗
-║              EKBANKING installé et démarré               ║
+║              OpenBanking installé et démarré               ║
 ╚══════════════════════════════════════════════════════════╝${C_RST}
 
   URL interne   : http://${BIND_HOST}:${APP_PORT}/

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   EKBANKING — BANDEAU DE CONSENTEMENT
+   OpenBanking — BANDEAU DE CONSENTEMENT
    Fichier : /shared/cookies.js
    Chargement : <script src="/shared/cookies.js" defer></script>
 

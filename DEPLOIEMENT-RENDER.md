@@ -1,4 +1,4 @@
-# Déployer EKBANKING sur Render
+# Déployer OpenBanking sur Render
 
 Guide complet, à suivre dans l'ordre. Aucune connaissance de Render n'est requise.
 À la fin, votre banque en ligne tourne sur une URL publique en `https://`.
@@ -100,7 +100,7 @@ Depuis le dossier `ekbanking` :
 ```bash
 git init
 git add .
-git commit -m "EKBANKING - version initiale"
+git commit -m "OpenBanking - version initiale"
 git branch -M main
 git remote add origin https://github.com/VOTRE-COMPTE/ekbanking.git
 git push -u origin main
@@ -237,7 +237,7 @@ Suivez tout ça dans l'onglet **Logs**. Le déploiement est réussi quand vous l
 5 migrations found in prisma/migrations
 Admin créé: votre-email@exemple.com
 Server listening at http://0.0.0.0:10000
-EKBANKING API sur http://localhost:10000
+OpenBanking API sur http://localhost:10000
 ```
 
 Render bascule alors le service en **Live**.
@@ -252,7 +252,7 @@ Votre URL est affichée en haut de la page du service, du type
 | Adresse | Attendu |
 |---|---|
 | `https://VOTRE-URL/health` | `{"ok":true}` |
-| `https://VOTRE-URL/` | La vitrine EKBANKING |
+| `https://VOTRE-URL/` | La vitrine OpenBanking |
 | `https://VOTRE-URL/app/login.html` | La page de connexion client |
 | `https://VOTRE-URL/admin/login.html` | La page de connexion administrateur |
 
@@ -406,7 +406,7 @@ des secrets, ils n'ont rien à faire dans le dépôt.
 | Variable | Obligatoire | Valeur |
 |---|---|---|
 | `SMTP_HOST` | oui | serveur d'envoi, ex. `smtp.votrefournisseur.com` |
-| `SMTP_FROM` | oui | expéditeur affiché, ex. `EKBANKING <noreply@votredomaine.com>` |
+| `SMTP_FROM` | oui | expéditeur affiché, ex. `OpenBanking <noreply@votredomaine.com>` |
 | `SMTP_PORT` | non | `587` par défaut, `465` si `SMTP_SECURE=true` |
 | `SMTP_SECURE` | non | `true` pour du TLS implicite (port 465) |
 | `SMTP_USER` | non | identifiant — **avec** `SMTP_PASS`, ou aucun des deux |

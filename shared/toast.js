@@ -1,5 +1,5 @@
 /* ==========================================================================
-   EKBANKING — SYSTÈME DE TOAST PARTAGÉ
+   OpenBanking — SYSTÈME DE TOAST PARTAGÉ
    Fichier : /shared/toast.js
    Chargement : <script src="/shared/toast.js" defer></script>
 
