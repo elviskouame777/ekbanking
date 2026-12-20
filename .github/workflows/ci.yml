@@ -58,6 +58,27 @@ jobs:
       run:
         working-directory: backend
 
+    # Variables d'environnement DUMMY pour la CI.
+    #
+    # env.ts lève au chargement si JWT_SECRET_CURRENT ou CARD_ENCRYPTION_KEY
+    # sont absents — même sur un simple `import`. Les tests sont unitaires et
+    # n'exercent pas la vraie signature ni le vrai chiffrement, donc la valeur
+    # n'a pas besoin d'être forte ; il suffit qu'elle EXISTE pour que
+    # l'import passe.
+    #
+    # DATABASE_URL : prisma generate lit le schema sans se connecter, mais
+    # le binaire se plaint si la variable manque sur certaines versions.
+    # On pose un DSN qui parse correctement, pointant sur une DB imaginaire.
+    #
+    # Ces valeurs ne sont PAS secrètes — elles sont dans un fichier publié.
+    # Le jour où on ajoute des tests d'intégration qui signent ou chiffrent
+    # réellement, on utilisera des `secrets` GitHub.
+    env:
+      NODE_ENV: test
+      JWT_SECRET_CURRENT: ci-dummy-secret-not-used-at-runtime-only-for-import
+      CARD_ENCRYPTION_KEY: ci-dummy-card-encryption-key-not-used-at-runtime
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?schema=public
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
