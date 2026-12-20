@@ -154,6 +154,80 @@
       </form>
       <p class="hint" id="kill-etat"></p>
     </section>
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         BANQUES AFFILIÉES — SUPERADMIN uniquement
+         Crée et personnalise les banques auxquelles affilier des admins.
+         ══════════════════════════════════════════════════════════════════ -->
+    <section class="card" id="section-banques" style="display:none;">
+      <h2>Banques affiliées</h2>
+      <p class="hint">
+        Chaque banque a une identité propre (nom, slug, marque). Vous
+        affilierez ensuite un ADMIN à une banque — ce dernier en devient le
+        gestionnaire. Le filtrage des listings clients par banque arrive
+        dans une étape ultérieure.
+      </p>
+
+      <h3>Créer une banque</h3>
+      <form id="form-banque">
+        <label for="banque-slug">Slug (URL-safe, minuscules et tirets)</label>
+        <input type="text" id="banque-slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*"
+               maxlength="48" placeholder="ex. acme" />
+        <label for="banque-nom">Nom d'affichage</label>
+        <input type="text" id="banque-nom" required maxlength="120"
+               placeholder="ex. Banque Acme" />
+        <label for="banque-prefix">Préfixe de marque (gras)</label>
+        <input type="text" id="banque-prefix" maxlength="60" placeholder="ex. Acme" />
+        <label for="banque-suffix">Suffixe de marque</label>
+        <input type="text" id="banque-suffix" maxlength="60" placeholder="ex. Banque" />
+        <label for="banque-primary">Couleur primaire</label>
+        <input type="color" id="banque-primary" value="#0F4C81" />
+        <label for="banque-secondary">Couleur secondaire</label>
+        <input type="color" id="banque-secondary" value="#F5A623" />
+        <label for="banque-notes">Notes internes (adresse, référent)</label>
+        <textarea id="banque-notes" rows="2" maxlength="2000"></textarea>
+        <button type="submit">Créer la banque</button>
+      </form>
+
+      <h3 style="margin-top:1.5rem;">Banques existantes</h3>
+      <div id="liste-banques"><p class="hint">Chargement…</p></div>
+    </section>
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         ADMINISTRATEURS — SUPERADMIN uniquement
+         Crée, affilie, suspend, supprime les admins.
+         ══════════════════════════════════════════════════════════════════ -->
+    <section class="card" id="section-admins" style="display:none;">
+      <h2>Administrateurs</h2>
+      <p class="hint">
+        Un mot de passe temporaire est généré à la création. Il s'affiche
+        UNE SEULE FOIS dans cette page — transmettez-le au nouvel admin par
+        un canal sécurisé (Signal, en main propre). Il devra le changer dès
+        la première connexion via sa page de sécurité.
+      </p>
+
+      <h3>Créer un administrateur</h3>
+      <form id="form-admin">
+        <label for="admin-email">E-mail</label>
+        <input type="email" id="admin-email" required maxlength="120" />
+        <label for="admin-nom">Nom complet</label>
+        <input type="text" id="admin-nom" required maxlength="120" />
+        <label for="admin-role">Rôle</label>
+        <select id="admin-role" required>
+          <option value="ADMIN" selected>ADMIN (back-office quotidien)</option>
+          <option value="SUPERADMIN">SUPERADMIN (sécurité système)</option>
+        </select>
+        <label for="admin-banque">Banque affiliée (optionnel)</label>
+        <select id="admin-banque">
+          <option value="">— Non affilié —</option>
+        </select>
+        <button type="submit">Créer l'administrateur</button>
+      </form>
+      <div id="admin-cree" style="display:none;" class="hint"></div>
+
+      <h3 style="margin-top:1.5rem;">Administrateurs existants</h3>
+      <div id="liste-admins"><p class="hint">Chargement…</p></div>
+    </section>
   </div>
 
   <script src="app.js"></script>
@@ -353,6 +427,166 @@
         });
 
         rafraichirSysteme();
+
+        /* ═══════════════════════════════════════════════════════════════
+           BANQUES + ADMINS — SUPERADMIN uniquement.
+
+           Pattern : charger les banques (sert au <select> du formulaire
+           de création d'admin ET au listing), charger les admins, puis
+           wirer les événements des deux formulaires. On délègue les
+           clics sur les listings à un gestionnaire sur le conteneur —
+           les lignes sont régénérées après chaque action.
+           ═══════════════════════════════════════════════════════════════ */
+        document.getElementById("section-banques").style.display = "";
+        document.getElementById("section-admins").style.display = "";
+
+        /** Échappe une chaîne pour l'injecter dans du HTML. Sécurité :
+         *  les noms/slugs viennent de l'API (données en DB), donc à
+         *  ne pas injecter tels quels dans innerHTML. */
+        function ech(s) {
+          return String(s == null ? "" : s)
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        }
+
+        let banquesCache = [];
+
+        async function chargerBanques() {
+          const r = await api("/api/admin/system/banks");
+          banquesCache = r.banks || [];
+          const liste = document.getElementById("liste-banques");
+          if (banquesCache.length === 0) {
+            liste.innerHTML = '<p class="hint">Aucune banque pour le moment.</p>';
+          } else {
+            liste.innerHTML = banquesCache.map(function (b) {
+              return '<div class="row" style="border-top:1px solid #eee;padding:.6rem 0;">'
+                + '<strong>' + ech(b.name) + '</strong> '
+                + '<code>' + ech(b.slug) + '</code>'
+                + ' <span class="hint">· ' + b._count.admins + ' admin(s)</span>'
+                + '<span style="display:inline-block;width:.8em;height:.8em;background:' + ech(b.primaryColor) + ';border-radius:2px;margin:0 .3em 0 .5em;vertical-align:middle;" aria-hidden="true"></span>'
+                + '<span style="display:inline-block;width:.8em;height:.8em;background:' + ech(b.secondaryColor) + ';border-radius:2px;vertical-align:middle;" aria-hidden="true"></span>'
+                + ' <button type="button" class="secondary" data-del-banque="' + ech(b.id) + '">Supprimer</button>'
+                + '</div>';
+            }).join("");
+          }
+          /* Remplir le <select> du formulaire admin. */
+          const sel = document.getElementById("admin-banque");
+          sel.innerHTML = '<option value="">— Non affilié —</option>'
+            + banquesCache.map(function (b) {
+              return '<option value="' + ech(b.id) + '">' + ech(b.name) + ' (' + ech(b.slug) + ')</option>';
+            }).join("");
+        }
+
+        async function chargerAdmins() {
+          const r = await api("/api/admin/system/admins");
+          const liste = document.getElementById("liste-admins");
+          liste.innerHTML = (r.admins || []).map(function (a) {
+            const banqueLib = a.bank ? a.bank.name + " (" + a.bank.slug + ")" : "— non affilié —";
+            const suspendu = a.suspendedAt ? ' <span style="color:#b00;font-weight:500">SUSPENDU</span>' : '';
+            const totp = a.totpEnabledAt ? ' <span class="hint">· 2FA</span>' : '';
+            return '<div class="row" style="border-top:1px solid #eee;padding:.6rem 0;">'
+              + '<strong>' + ech(a.name) + '</strong> <code>' + ech(a.email) + '</code>'
+              + ' <span class="hint">· ' + ech(a.role) + ' · ' + ech(banqueLib) + '</span>'
+              + totp + suspendu
+              + '<div style="margin-top:.3rem;">'
+              + '<button type="button" class="secondary" data-reset-admin="' + ech(a.id) + '">Réinitialiser le mot de passe</button> '
+              + (a.suspendedAt
+                  ? '<button type="button" data-unsuspend-admin="' + ech(a.id) + '">Réactiver</button> '
+                  : '<button type="button" class="secondary" data-suspend-admin="' + ech(a.id) + '">Suspendre</button> ')
+              + '<button type="button" class="danger" data-del-admin="' + ech(a.id) + '">Supprimer</button>'
+              + '</div></div>';
+          }).join("");
+        }
+
+        document.getElementById("form-banque").addEventListener("submit", async function (e) {
+          e.preventDefault();
+          try {
+            await api("/api/admin/system/banks", {
+              method: "POST",
+              body: {
+                slug: document.getElementById("banque-slug").value.trim(),
+                name: document.getElementById("banque-nom").value.trim(),
+                brandPrefix: document.getElementById("banque-prefix").value,
+                brandSuffix: document.getElementById("banque-suffix").value,
+                primaryColor: document.getElementById("banque-primary").value,
+                secondaryColor: document.getElementById("banque-secondary").value,
+                notes: document.getElementById("banque-notes").value,
+              },
+            });
+            showMsg("Banque créée.", "success");
+            e.target.reset();
+            await chargerBanques();
+          } catch (err) {
+            showMsg(err.message || "Création refusée.", "error");
+          }
+        });
+
+        document.getElementById("liste-banques").addEventListener("click", async function (e) {
+          const id = e.target.dataset.delBanque;
+          if (!id) return;
+          if (!confirm("Supprimer cette banque ? Elle doit n'avoir aucun admin affilié.")) return;
+          try {
+            await api("/api/admin/system/banks/" + id, { method: "DELETE" });
+            showMsg("Banque supprimée.", "success");
+            await chargerBanques();
+          } catch (err) {
+            showMsg(err.message || "Suppression refusée.", "error");
+          }
+        });
+
+        document.getElementById("form-admin").addEventListener("submit", async function (e) {
+          e.preventDefault();
+          const bankId = document.getElementById("admin-banque").value || null;
+          try {
+            const r = await api("/api/admin/system/admins", {
+              method: "POST",
+              body: {
+                email: document.getElementById("admin-email").value.trim(),
+                name: document.getElementById("admin-nom").value.trim(),
+                role: document.getElementById("admin-role").value,
+                bankId: bankId,
+              },
+            });
+            const zone = document.getElementById("admin-cree");
+            zone.style.display = "";
+            zone.innerHTML = '<strong>Admin créé.</strong> Mot de passe temporaire : '
+              + '<code style="user-select:all">' + ech(r.temporaryPassword) + '</code>'
+              + ' — transmettez-le par canal sécurisé. Il ne sera plus affichable.';
+            e.target.reset();
+            await chargerAdmins();
+          } catch (err) {
+            showMsg(err.message || "Création refusée.", "error");
+          }
+        });
+
+        document.getElementById("liste-admins").addEventListener("click", async function (e) {
+          const t = e.target;
+          try {
+            if (t.dataset.resetAdmin) {
+              if (!confirm("Forcer un nouveau mot de passe ? L'admin sera déconnecté immédiatement.")) return;
+              const r = await api("/api/admin/system/admins/" + t.dataset.resetAdmin + "/password/reset", { method: "POST" });
+              alert("Nouveau mot de passe temporaire : " + r.temporaryPassword + "\n\nTransmettez-le par canal sécurisé. Il ne sera plus affichable.");
+            } else if (t.dataset.suspendAdmin) {
+              if (!confirm("Suspendre cet admin ? Il ne pourra plus se connecter.")) return;
+              await api("/api/admin/system/admins/" + t.dataset.suspendAdmin, { method: "PATCH", body: { suspended: true } });
+              showMsg("Admin suspendu.", "success");
+              await chargerAdmins();
+            } else if (t.dataset.unsuspendAdmin) {
+              await api("/api/admin/system/admins/" + t.dataset.unsuspendAdmin, { method: "PATCH", body: { suspended: false } });
+              showMsg("Admin réactivé.", "success");
+              await chargerAdmins();
+            } else if (t.dataset.delAdmin) {
+              if (!confirm("Supprimer définitivement cet admin ? Un admin ayant des décisions historiques ne pourra pas être supprimé — préférez la suspension.")) return;
+              await api("/api/admin/system/admins/" + t.dataset.delAdmin, { method: "DELETE" });
+              showMsg("Admin supprimé.", "success");
+              await chargerAdmins();
+            }
+          } catch (err) {
+            showMsg(err.message || "Action refusée.", "error");
+          }
+        });
+
+        chargerBanques().then(chargerAdmins);
       }
     })();
   </script>

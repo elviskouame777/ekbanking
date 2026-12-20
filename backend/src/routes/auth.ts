@@ -2412,6 +2412,24 @@ export async function authRoutes(app: FastifyInstance) {
     // Mot de passe correct : l'ardoise de cet email repart de zéro.
     effacerEchecsAdmin(email);
 
+    /* Admin suspendu par un SUPERADMIN : on NE LIVRE PAS de session. On
+       compte le passage pour qu'une suspension ne devienne pas un moyen
+       commode de brute-forcer un mot de passe (le SUPERADMIN peut relire
+       les AuditLog pour voir si quelqu'un essaie). On rend 403 et un
+       libellé explicite : « suspendu », pas « incorrect ». */
+    if (admin.suspendedAt) {
+      await journaliser(
+        app,
+        admin.id,
+        "ADMIN_LOGIN_REFUSE_SUSPENDU",
+        { ip: request.ip },
+        "AdminUser"
+      );
+      return reply.code(403).send({
+        error: "Ce compte est suspendu. Contactez un SUPERADMIN pour le réactiver.",
+      });
+    }
+
     /* Étape 1 → 2 quand la 2FA est activée sur ce compte. On NE POSE PAS
        encore les cookies : tant que le second facteur n'est pas validé,
        il n'y a pas de session. Le challenge est un JWT court (5 min) qui
