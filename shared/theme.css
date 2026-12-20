@@ -531,12 +531,12 @@ body > header nav a::after {
   transition: transform var(--ek-t);
 }
 .nav a:hover,
-body > header nav a:hover { color: var(--ek-green); text-decoration: none; }
+body > header nav a:hover { color: var(--ek-ink); text-decoration: none; }
 .nav a:hover::after,
-body > header nav a:hover::after { transform: scaleX(1); }
-.nav a.active { color: var(--ek-green); font-weight: 600; }
-/* L'onglet courant garde le vert de la marque : c'est un état, pas une action. */
-.nav a.active::after { transform: scaleX(1); background: var(--ek-green); }
+body > header nav a:hover::after { transform: scaleX(1); background: var(--ek-ink); }
+.nav a.active { color: var(--ek-ink); font-weight: 600; }
+/* L'onglet courant est marqué d'un filet NOIR 2px — style Qonto / Stripe. */
+.nav a.active::after { transform: scaleX(1); background: var(--ek-ink); height: 2px; }
 /* Sur la topbar verte de l'admin, le rouge foncé serait illisible : on l'éclaircit. */
 body.admin .topbar .nav a::after { background: #F0705E; }
 
@@ -875,40 +875,40 @@ legend {
   border-bottom: 1px solid var(--ek-line);
 }
 
-/* --- Carte de solde : le seul aplat vert de l'espace client ------------- */
+/* --- Carte de solde : style Qonto strict
+     Card BLANCHE ultra sobre, aucun décor coloré, chiffre NOIR PUR énorme.
+     Aucune ombre : la lecture repose sur les bordures 1px et le vide. */
 .balance-card {
-  /* Alias redéfinis : un style en ligne color:var(--text-dim) posé dans
-     cette carte doit rester lisible sur le vert. */
-  --text: var(--ek-white);
-  --text-dim: rgba(255, 255, 255, 0.80);
-  background: var(--ek-green);
-  border: 1px solid var(--ek-green);
-  border-radius: var(--ek-r-card);
-  padding: var(--ek-sp-5);
+  background: var(--ek-white);
+  border: 1px solid #EDEDED;
+  border-radius: 12px;
+  padding: 28px 32px;
   margin-bottom: var(--ek-sp-4);
-  color: var(--ek-white);
+  color: var(--ek-ink);
+  box-shadow: none;
 }
 .balance-card .account-number {
   display: flex;
   align-items: center;
   gap: var(--ek-sp-2);
   flex-wrap: wrap;
-  font-size: var(--ek-fs-xs);
-  font-weight: 500;
-  letter-spacing: var(--ek-track-caps);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--ek-on-green-muted);
+  color: #8E8E8E;
 }
 .balance-card .amount {
   margin: var(--ek-sp-3) 0 0;
-  font-size: clamp(1.9rem, 1.2rem + 2.4vw, 2.5rem);
-  font-weight: 300;
-  line-height: 1.1;
-  letter-spacing: -0.015em;
+  font-size: clamp(2.25rem, 1.4rem + 3vw, 3rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
-  color: var(--ek-white);
+  color: #1A1A1A;
 }
-.balance-card a { color: var(--ek-on-green-link); }
+.balance-card a { color: var(--ek-ink); }
+.balance-card a:hover { color: #000; }
 .balance-card .badge { border-color: transparent; }
 
 
@@ -1287,13 +1287,15 @@ h1 .badge, h2 .badge, h3 .badge { font-size: var(--ek-fs-xs); }
 
 body > footer {
   padding: var(--ek-sp-6) clamp(16px, 6vw, 48px);
-  background: var(--ek-green);
-  color: rgba(255, 255, 255, 0.86);
+  background: var(--ek-white);
+  color: #6B6B6B;
   font-size: var(--ek-fs-sm);
   text-align: center;
+  border-top: 1px solid #EDEDED;
 }
-body > footer a { color: var(--ek-on-green-link); }
-body > footer :focus-visible { outline-color: var(--ek-gold); }
+body > footer a { color: var(--ek-ink); text-decoration: none; }
+body > footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
+body > footer :focus-visible { outline-color: var(--ek-ink); }
 
 
 /* ==========================================================================
@@ -1315,7 +1317,7 @@ body.admin .topbar {
 }
 
 body.admin .topbar .brand { color: var(--ek-ink); font-weight: 700; }
-body.admin .topbar .brand span { color: var(--ek-green); font-weight: 700; }
+body.admin .topbar .brand span { color: var(--ek-ink); font-weight: 700; }
 body.admin .topbar .brand small {
   color: #6B7280;
   background: #F3F4F6;
