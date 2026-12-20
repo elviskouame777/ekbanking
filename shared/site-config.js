@@ -548,13 +548,18 @@
      avec les éventuels tokens customisables par-dessus.
   */
   var PRESETS_CONNUS = {
+    /* Les DEUX thèmes officiels OpenBanking — gérés par le super admin
+       dans admin-panel/site.html. MODERN EK renforce explicitement la
+       charte Qonto posée par theme.css ; CLASSIC EK restaure l'identité
+       Shambank historique (vert forêt, boutons rectangulaires, crème,
+       Montserrat, titres légers, footer sombre). */
+    "modern-ek":               true,
+    "classic-ek":              true,
+    /* Presets historiques, conservés pour compatibilité. */
     "pro-banque":              true,
     "neo-sombre":              true,
     "banque-privee":           true,
     "afrique-premium":         true,
-    /* Pack 13 — presets avec dispositions différenciées (double bandeau,
-       barres verticales, cartes à filet latéral, chiffres financiers
-       en grand). */
     "banque-fr-classique":     true,
     "banque-ca-royale":        true,
     "cooperative-mutualiste":  true,

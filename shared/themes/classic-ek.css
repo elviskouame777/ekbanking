@@ -1,0 +1,588 @@
+/* ==========================================================================
+   OpenBanking — PRESET « CLASSIC EK » (ex-Shambank)
+   --------------------------------------------------------------------------
+   Thème historique restauré en tant que preset.
+
+   La base shared/theme.css porte désormais la charte MODERN EK (Qonto
+   strict : noir sur blanc, boutons PILULE 999, cards radius 20, fond
+   #FAFAFA chaud, typo Inter). Ce preset ÉCRASE cette charte pour
+   restaurer l'identité d'origine :
+
+     · Palette vert forêt + crème + or (Saham / Shambank)
+     · Boutons RECTANGULAIRES arrondis radius 8 (pas pilule)
+     · Cards radius 12 (pas 20), shadow douce au repos
+     · Topbar admin vert forêt plein (pas blanche)
+     · Hero vitrine bande verte pleine largeur + titre léger (fw 400)
+     · Panneau auth client vert forêt dégradé (pas noir pur)
+     · Footer vert sombre épais
+     · Nav active = souligné vert (pas noir)
+     · Hover sans lift (pas de translateY)
+
+   PÉRIMÈTRE :
+   - Chargé par shared/site-config.js quand Bank.themePreset = "classic-ek"
+   - Dernier chargé → plus spécifique que theme.css par ordre de cascade
+   - `!important` évité quand la spécificité suffit
+   - Appliqué à TOUS les frontends : vitrine, client, admin
+   ========================================================================== */
+
+
+/* ==========================================================================
+   1. TOKENS — restauration de la palette Shambank
+   ========================================================================== */
+
+:root {
+  /* Couleurs principales — vert forêt comme la DB default. */
+  --ek-green:        #213A38;
+  --ek-green-hover:  #1a2e2c;
+  --ek-green-press:  #142222;
+  --ek-green-soft:   #E8EDEC;
+  --ek-mint:         #5CA785;
+  --ek-mint-ink:     #2F6B4F;
+  --ek-gold:         #C7A454;
+
+  /* Surface : crème au lieu du blanc chaud Qonto. */
+  --ek-cream:        #F0EDDE;
+  --ek-cream-soft:   #FAF8F1;
+  --ek-cream-line:   #E4DFCA;
+
+  /* Tokens de forme — RECTANGULAIRES. */
+  --ek-r-card:  12px;
+  --ek-r-field: 10px;
+  --ek-r-btn:    8px;    /* pas pilule — c'est la signature CLASSIC */
+  --ek-r-pill: 999px;    /* reste réservé aux badges/chips */
+
+  /* Typo — Montserrat remplace Inter. */
+  --ek-font: 'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+
+/* ==========================================================================
+   2. BODY — fond CRÈME au lieu du #FAFAFA Qonto
+   ========================================================================== */
+
+body {
+  background: #F7F6F0;
+  font-family: var(--ek-font);
+}
+
+
+/* ==========================================================================
+   3. TOPBAR CLIENT — reste blanche mais filet vert (signature Saham)
+   ========================================================================== */
+
+.topbar {
+  background: #fff;
+  border-bottom: 2px solid var(--ek-green);
+  box-shadow: 0 2px 6px rgba(33, 58, 56, 0.06);
+}
+.topbar .brand,
+.topbar .brand span {
+  color: var(--ek-green);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.nav a {
+  color: #4B5563;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.75rem;
+}
+.nav a:hover { color: var(--ek-green); }
+.nav a.active { color: var(--ek-green); font-weight: 700; }
+.nav a::after { background: var(--ek-green); height: 3px; }
+.nav a.active::after { background: var(--ek-green); }
+
+
+/* ==========================================================================
+   4. TOPBAR ADMIN — vert forêt plein
+   ========================================================================== */
+
+body.admin .topbar {
+  background: var(--ek-green);
+  border-bottom: 1px solid var(--ek-green-press);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  --text: #fff;
+  --text-dim: rgba(255, 255, 255, 0.7);
+  --border: rgba(255, 255, 255, 0.15);
+}
+body.admin .topbar .brand,
+body.admin .topbar .brand span { color: #fff; }
+body.admin .topbar .brand small {
+  background: var(--ek-gold);
+  color: #000;
+  padding: 2px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.08em;
+}
+body.admin .topbar .nav a { color: rgba(255, 255, 255, 0.75); }
+body.admin .topbar .nav a:hover { color: #fff; }
+body.admin .topbar .nav a.active { color: var(--ek-gold); }
+body.admin .topbar .nav a::after { background: var(--ek-gold); height: 2px; }
+body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.12); }
+
+
+/* ==========================================================================
+   5. CARDS — radius 12, ombre douce, pas de lift au hover
+   ========================================================================== */
+
+.card {
+  background: #fff;
+  border: 1px solid var(--ek-cream-line);
+  border-radius: 12px;
+  box-shadow: 0 2px 6px rgba(33, 58, 56, 0.06);
+  padding: 24px 28px;
+}
+.card:hover {
+  border-color: var(--ek-green);
+  box-shadow: 0 4px 12px rgba(33, 58, 56, 0.1);
+}
+
+.balance-card {
+  background: linear-gradient(135deg, var(--ek-green) 0%, #2F5250 100%);
+  color: #fff;
+  border: none;
+  border-radius: 12px;
+  padding: 28px 32px;
+  box-shadow: 0 8px 20px rgba(33, 58, 56, 0.2);
+}
+.balance-card .amount { color: #fff; font-weight: 600; letter-spacing: -0.02em; }
+.balance-card .account-number,
+.account-number { color: rgba(255, 255, 255, 0.8); }
+.balance-card .label,
+.balance-card .balance-meta { color: rgba(255, 255, 255, 0.75); }
+
+.kpi {
+  background: #fff;
+  border: 1px solid var(--ek-cream-line);
+  border-radius: 12px;
+  box-shadow: 0 2px 4px rgba(33, 58, 56, 0.04);
+  padding: 20px 24px;
+  transition: box-shadow 150ms ease, border-color 150ms ease;
+  transform: none !important;
+}
+.kpi:hover {
+  border-color: var(--ek-green);
+  box-shadow: 0 4px 10px rgba(33, 58, 56, 0.08);
+  transform: none !important;
+}
+.kpi .label {
+  color: var(--ek-green);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+
+/* ==========================================================================
+   6. BOUTONS — RECTANGULAIRES radius 8, plein vert, pas noir
+   ========================================================================== */
+
+button:not(.secondary):not(.icon-btn):not(.aide),
+.btn:not(.secondary),
+input[type="submit"] {
+  background: var(--ek-green);
+  color: #fff;
+  border: 1px solid var(--ek-green);
+  border-radius: 8px;
+  padding: 10px 24px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.8125rem;
+  box-shadow: 0 1px 2px rgba(33, 58, 56, 0.12);
+  transition: background 150ms, border-color 150ms, box-shadow 150ms;
+}
+button:not(.secondary):not(.icon-btn):not(.aide):hover,
+.btn:not(.secondary):hover,
+input[type="submit"]:hover {
+  background: var(--ek-green-hover);
+  border-color: var(--ek-green-hover);
+  box-shadow: 0 2px 6px rgba(33, 58, 56, 0.2);
+  transform: none;
+}
+
+button.secondary,
+.btn.secondary {
+  background: #fff;
+  color: var(--ek-green);
+  border: 1px solid var(--ek-green);
+  border-radius: 8px;
+}
+button.secondary:hover,
+.btn.secondary:hover {
+  background: var(--ek-green-soft);
+  color: var(--ek-green);
+  border-color: var(--ek-green);
+  transform: none;
+}
+
+
+/* ==========================================================================
+   7. INPUTS — radius 10, filet crème
+   ========================================================================== */
+
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+input[type="search"],
+select,
+textarea {
+  border: 1px solid var(--ek-cream-line);
+  border-radius: 10px;
+  background: #fff;
+}
+input[type="text"]:focus,
+input[type="email"]:focus,
+input[type="password"]:focus,
+input[type="number"]:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--ek-green);
+  box-shadow: 0 0 0 3px var(--ek-green-soft);
+}
+
+
+/* ==========================================================================
+   8. BADGES — rectangulaires radius 4, couleurs saturées
+   ========================================================================== */
+
+.badge,
+[class*="badge-"],
+.chip {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border: 1px solid transparent;
+}
+.badge.pending,
+.badge-pending { background: #FEF3C7; color: #78350F; border-color: #FBBF24; }
+.badge.validated,
+.badge.success,
+.badge-ok { background: #D1FAE5; color: #064E3B; border-color: #34D399; }
+.badge.rejected,
+.badge.error,
+.badge-bad { background: #FEE2E2; color: #7F1D1D; border-color: #F87171; }
+.badge.blocked,
+.badge.closed { background: #E5E7EB; color: #374151; border-color: #9CA3AF; }
+
+
+/* ==========================================================================
+   9. TABLEAUX — filet crème, hover crème
+   ========================================================================== */
+
+thead th {
+  background: var(--ek-cream);
+  color: var(--ek-green);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.6875rem;
+  padding: 10px 14px;
+  border-bottom: 2px solid var(--ek-green);
+}
+tbody td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--ek-cream-line);
+}
+tbody tr:hover {
+  background: var(--ek-cream-soft);
+}
+tr.row-editor,
+tr.editing td {
+  background: var(--ek-cream-soft);
+}
+
+
+/* ==========================================================================
+   10. H1, section-title — titres LÉGERS fw 400, grands
+   ========================================================================== */
+
+h1,
+main > h1 {
+  font-family: var(--ek-font);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  color: var(--ek-green);
+}
+main > p:first-of-type,
+.page-lead,
+.page-intro {
+  color: #4B5563;
+}
+.section-title {
+  color: var(--ek-green);
+  font-weight: 600;
+  border-bottom: 2px solid var(--ek-cream-line);
+}
+
+
+/* ==========================================================================
+   11. VITRINE — header + hero + footer Shambank
+   ========================================================================== */
+
+/* Header vitrine : fond blanc avec filet vert bas */
+body > header {
+  background: #fff;
+  border-bottom: 2px solid var(--ek-green);
+  box-shadow: 0 2px 4px rgba(33, 58, 56, 0.05);
+}
+body > header .brand,
+body > header .brand span {
+  color: var(--ek-green);
+}
+
+/* Hero rubrique (quotidien/épargne/emprunter/assurer) — bande VERTE pleine */
+.rub-hero {
+  background: var(--ek-green);
+  border-bottom: 1px solid var(--ek-green-press);
+  text-align: left;
+  padding: clamp(48px, 9vh, 96px) 0 clamp(44px, 8vh, 84px);
+}
+.rub-hero .ek-wrap { display: block; }
+.rub-hero-text { max-width: 42rem; margin: 0; text-align: left; }
+.rub-eyebrow {
+  color: var(--ek-mint);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+.rub-hero h1 {
+  color: #fff;
+  font-weight: 400;
+  font-size: clamp(1.85rem, 1.1rem + 3.1vw, 3rem);
+  letter-spacing: -0.015em;
+  line-height: 1.14;
+  text-align: left;
+  max-width: none;
+}
+.rub-hero p {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 1.0625rem;
+  max-width: 54ch;
+  text-align: left;
+}
+.rub-hero .btn,
+.rub-hero .btn.primary {
+  background: #fff;
+  color: var(--ek-green);
+  border: 1px solid #fff;
+  border-radius: 8px;
+}
+.rub-hero .btn.secondary,
+.rub-hero .btn.ghost {
+  background: transparent;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 8px;
+}
+
+/* Footer vitrine : vert foncé épais */
+body > footer {
+  background: var(--ek-green);
+  color: rgba(255, 255, 255, 0.85);
+  border-top: none;
+  padding: 72px clamp(16px, 5vw, 32px) 40px;
+}
+.foot-brand,
+.foot-brand span,
+.foot-title { color: #fff; }
+.foot-text,
+.foot-contact,
+.foot-note,
+.foot-legal { color: rgba(255, 255, 255, 0.75); }
+.foot-links a,
+.foot-legal a,
+.foot-contact a { color: rgba(255, 255, 255, 0.85); }
+.foot-links a:hover,
+.foot-legal a:hover,
+.foot-contact a:hover { color: #fff; }
+
+/* Rubriques (cards de renvoi en bas de page) */
+.ek-rubrique {
+  background: #fff;
+  border: 1px solid var(--ek-cream-line);
+  border-radius: 12px;
+  box-shadow: 0 2px 6px rgba(33, 58, 56, 0.06);
+  transform: none !important;
+}
+.ek-rubrique:hover {
+  border-color: var(--ek-mint);
+  box-shadow: 0 6px 16px rgba(33, 58, 56, 0.1);
+  transform: translateY(-2px) !important;
+}
+.ek-rubrique .ek-rubrique-go {
+  color: var(--ek-green);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+}
+
+
+/* ==========================================================================
+   12. AUTH CLIENT — panneau aside VERT FORÊT dégradé (pas noir pur)
+   ========================================================================== */
+
+.auth-aside {
+  background: linear-gradient(145deg, #0C1414 0%, #213A38 100%);
+  color: #9CA3AF;
+}
+.auth-aside .brand,
+.auth-aside .brand:hover { color: #fff; }
+.auth-aside .brand span { color: var(--ek-mint); font-weight: 700; }
+.auth-aside .auth-tagline { color: #9CA3AF; font-weight: 500; }
+.auth-aside h2 {
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.auth-aside p { color: #9CA3AF; }
+.auth-points li::before {
+  content: "✓";
+  color: var(--ek-mint);
+  width: auto;
+  height: auto;
+  border: none;
+  transform: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+.auth-aside :focus-visible {
+  outline-color: var(--ek-gold);
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.25);
+}
+
+
+/* ==========================================================================
+   13. NAV REGROUPÉE — dropdowns avec accent VERT (pas noir)
+   ========================================================================== */
+
+.nav-group-head.active { color: var(--ek-green); }
+.nav-group-panel {
+  border: 1px solid var(--ek-cream-line);
+  border-radius: 10px;
+  box-shadow: 0 10px 24px rgba(33, 58, 56, 0.12);
+}
+.nav-group-item {
+  color: var(--ek-green);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 6px;
+}
+.nav-group-item:hover {
+  background: var(--ek-cream);
+  color: var(--ek-green);
+}
+.nav-group-item.active {
+  background: var(--ek-green-soft);
+  color: var(--ek-green);
+}
+
+
+/* ==========================================================================
+   14. BANDEAU COOKIES — vert forêt comme avant
+   ========================================================================== */
+
+#ek-cookies-banner,
+[id*="cookies"][id*="banner"] {
+  border-top: 2px solid var(--ek-green) !important;
+  box-shadow: 0 -2px 8px rgba(33, 58, 56, 0.1) !important;
+}
+
+
+/* ==========================================================================
+   15. AUTH CONTAINER (login admin) — radius 12
+   ========================================================================== */
+
+body.admin.auth-page {
+  background: var(--ek-cream-soft);
+}
+body.admin.auth-page .auth-container {
+  background: #fff;
+  border: 1px solid var(--ek-cream-line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(33, 58, 56, 0.1);
+}
+.staff-kicker {
+  background: var(--ek-cream);
+  color: var(--ek-green);
+  border-radius: 4px;
+  border: 1px solid var(--ek-cream-line);
+}
+
+
+/* ==========================================================================
+   16. DETAILS, OPTION-ROW, MESSAGES, BULLES
+   ========================================================================== */
+
+details {
+  border: 1px solid var(--ek-cream-line);
+  border-radius: 10px;
+  background: #fff;
+}
+details[open] { background: var(--ek-cream-soft); }
+
+form label:has(> input[type="checkbox"]:not(:disabled)):hover,
+form > label:has(> input[type="radio"]:not(:disabled)):hover {
+  border-color: var(--ek-green) !important;
+  background: var(--ek-cream-soft) !important;
+}
+form label:has(> input[type="checkbox"]:checked),
+form > label:has(> input[type="radio"]:checked) {
+  border-color: var(--ek-green) !important;
+  background: var(--ek-green-soft) !important;
+}
+
+/* Bulles de messagerie */
+.msg-bubble.mine,
+.conv-bubble.mine {
+  background: var(--ek-green);
+  color: #fff;
+  border-radius: 10px 10px 2px 10px;
+}
+.msg-bubble.theirs,
+.conv-bubble.theirs {
+  background: var(--ek-cream);
+  color: var(--ek-green);
+  border-radius: 10px 10px 10px 2px;
+}
+
+
+/* ==========================================================================
+   17. ONGLETS — pilule rempli (pas souligné)
+   ========================================================================== */
+
+.tabs {
+  border-bottom: 2px solid var(--ek-cream-line);
+}
+.tabs .tab {
+  border-radius: 8px 8px 0 0;
+  background: var(--ek-cream-soft);
+  color: var(--ek-green);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+  font-size: 0.75rem;
+  padding: 10px 20px;
+  border: 1px solid transparent;
+  border-bottom: none;
+}
+.tabs .tab:hover { background: var(--ek-cream); }
+.tabs .tab.active {
+  background: #fff;
+  color: var(--ek-green);
+  border-color: var(--ek-cream-line);
+  border-bottom: 2px solid #fff;
+  font-weight: 700;
+}

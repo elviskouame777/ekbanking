@@ -587,12 +587,22 @@
           connexion. Choisissez « Personnalisé » pour piquer vos propres couleurs ci-dessous.
         </p>
         <div class="preset-grid" role="radiogroup" aria-label="Thème d'ensemble">
+          <!-- Les DEUX thèmes officiels OpenBanking. Un super admin les
+               applique banque par banque en cliquant sur une tuile puis
+               « Appliquer ce thème ». -->
           <button type="button" class="preset-tile" data-preset="defaut" role="radio" aria-checked="true">
+            <span class="preset-swatches" aria-hidden="true">
+              <span style="background:#1A1A1A;"></span><span style="background:#FFFFFF;border:1px solid #EDEDED;"></span><span style="background:#FAFAFA;border:1px solid #EDEDED;"></span>
+            </span>
+            <span class="preset-name">MODERN EK · Par défaut</span>
+            <span class="preset-desc">Charte Qonto actuelle : noir pur sur blanc, boutons pilule, cards radius 20, titres bold, Inter. Appliquée à toutes les banques sans choix explicite.</span>
+          </button>
+          <button type="button" class="preset-tile" data-preset="classic-ek" role="radio" aria-checked="false">
             <span class="preset-swatches" aria-hidden="true">
               <span style="background:#213A38;"></span><span style="background:#5CA785;"></span><span style="background:#F0EDDE;"></span>
             </span>
-            <span class="preset-name">Par défaut</span>
-            <span class="preset-desc">Thème Saham historique, modulable au cas par cas ci-dessous.</span>
+            <span class="preset-name">CLASSIC EK · Shambank</span>
+            <span class="preset-desc">Thème historique restauré : vert forêt + crème + or, boutons rectangulaires radius 8, titres légers, Montserrat, footer sombre épais.</span>
           </button>
           <button type="button" class="preset-tile" data-preset="pro-banque" role="radio" aria-checked="false">
             <span class="preset-swatches" aria-hidden="true">

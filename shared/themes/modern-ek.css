@@ -1,0 +1,330 @@
+/* ==========================================================================
+   OpenBanking — PRESET « MODERN EK »
+   --------------------------------------------------------------------------
+   Thème Qonto strict, charte officielle OpenBanking posée par les PR #42-53.
+
+   Normalement la base shared/theme.css porte déjà cette charte, donc ce
+   preset est un ALIAS explicite : il permet au super admin de choisir
+   « MODERN EK » dans l'interface pour qu'une banque soit explicitement
+   rattachée à cette charte, par opposition à « CLASSIC EK » (preset
+   classic-ek.css qui restaure l'identité Shambank historique).
+
+   Charte MODERN EK rappelée :
+     · Palette NOIR pur #1A1A1A sur blanc #FFFFFF, fond #FAFAFA chaud
+     · Boutons PILULE radius 999 (noir plein / blanc outline)
+     · Cards radius 20, border fine #EDEDED, shadow NONE au repos
+     · Lift au hover : translateY(-4px) + shadow diffuse
+     · Typo Inter 400-800
+     · Nav active = souligné 2px NOIR
+     · Hero vitrine : fond blanc centré, h1 énorme bold (5.5rem)
+     · Panneau auth client : NOIR pur plein (pas dégradé vert)
+     · Footer : blanc avec border-top fin
+     · Pas d'uppercase sur la nav (natural case)
+
+   PÉRIMÈTRE :
+   - Chargé par shared/site-config.js quand Bank.themePreset = "modern-ek"
+   - La plupart des règles sont déjà dans theme.css (c'est le défaut).
+     Ce fichier RENFORCE quelques tokens au cas où un preset tiers serait
+     en cours de transition (ex. une banque passait de pro-banque à
+     modern-ek, les custom colors Prisma pourraient sinon rester actives).
+   - Appliqué à TOUS les frontends : vitrine, client, admin
+   ========================================================================== */
+
+
+/* ==========================================================================
+   1. TOKENS — renforcement explicite de la palette MODERN EK
+   Ces valeurs sont aussi écrites en dur par theme.css. On les répète
+   pour garantir qu'un autre preset chargé juste avant soit bien écrasé.
+   ========================================================================== */
+
+:root {
+  /* L'accent principal n'est pas un vert : c'est le NOIR pur. L'ancien
+     token --ek-green est neutralisé (plus de rendu vert). */
+  --ek-ink:          #1A1A1A;
+  --ek-ink-soft:     #333333;
+  --ek-green:        #1A1A1A;  /* alias noir pour les règles qui lisent encore --ek-green */
+  --ek-green-hover:  #333333;
+  --ek-green-press:  #000000;
+  --ek-green-soft:   #F4F4F4;
+  --ek-mint:         #1A1A1A;
+  --ek-mint-ink:     #1A1A1A;
+
+  /* Surface : blanc cassé chaud Qonto. */
+  --ek-cream:        #F6F4EE;
+  --ek-cream-soft:   #FAFAFA;
+  --ek-cream-line:   #EDEDED;
+
+  /* Tokens de forme — PILULE pour les boutons, radius 20 pour les cards. */
+  --ek-r-card:  20px;
+  --ek-r-field: 10px;
+  --ek-r-btn:   999px;
+  --ek-r-pill:  999px;
+
+  /* Typo Inter. */
+  --ek-font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+
+/* ==========================================================================
+   2. RENFORCEMENT — garantir l'identité Qonto même si une banque a des
+   couleurs customisées dans Bank.themePrimary/Accent/Surface stockées en DB
+   ========================================================================== */
+
+body { background: #FAFAFA; font-family: var(--ek-font); }
+
+
+/* ==========================================================================
+   3. CARDS, boutons, inputs — identité pilule/radius 20 explicite
+   ========================================================================== */
+
+.card {
+  background: #fff;
+  border: 1px solid #EDEDED;
+  border-radius: 20px;
+  box-shadow: none;
+}
+.card:hover {
+  border-color: #D6D6D6;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.08);
+}
+
+.balance-card {
+  background: #fff;
+  color: var(--ek-ink);
+  border: 1px solid #EDEDED;
+  border-radius: 20px;
+  box-shadow: none;
+}
+.balance-card .amount { color: var(--ek-ink); font-weight: 700; letter-spacing: -0.04em; }
+.balance-card .account-number,
+.account-number {
+  color: #8E8E8E;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+button:not(.secondary):not(.icon-btn):not(.aide),
+.btn:not(.secondary),
+input[type="submit"] {
+  background: var(--ek-ink);
+  color: #fff;
+  border: 1px solid var(--ek-ink);
+  border-radius: 999px;
+  padding: 10px 22px;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  text-transform: none;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+button:not(.secondary):not(.icon-btn):not(.aide):hover,
+.btn:not(.secondary):hover {
+  background: #333;
+  border-color: #333;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.25);
+}
+
+button.secondary,
+.btn.secondary {
+  background: #fff;
+  color: var(--ek-ink);
+  border: 1px solid #D6D6D6;
+  border-radius: 999px;
+}
+button.secondary:hover,
+.btn.secondary:hover {
+  border-color: var(--ek-ink);
+  transform: translateY(-1px);
+}
+
+
+/* ==========================================================================
+   4. TOPBAR CLIENT + ADMIN — blanche Qonto, pas verte
+   ========================================================================== */
+
+.topbar {
+  background: #fff;
+  border-bottom: 1px solid #EDEDED;
+  box-shadow: none;
+}
+.topbar .brand,
+.topbar .brand span { color: var(--ek-ink); font-weight: 700; }
+.nav a {
+  color: #6B6B6B;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  font-size: 0.9375rem;
+}
+.nav a:hover { color: var(--ek-ink); }
+.nav a.active { color: var(--ek-ink); font-weight: 600; }
+.nav a::after { background: var(--ek-ink); height: 2px; }
+.nav a.active::after { background: var(--ek-ink); }
+
+body.admin .topbar {
+  background: #fff;
+  border-bottom: 1px solid #EDEDED;
+  box-shadow: none;
+  --text: var(--ek-ink);
+  --text-dim: #6B7280;
+  --border: #EDEDED;
+}
+body.admin .topbar .brand,
+body.admin .topbar .brand span { color: var(--ek-ink); }
+body.admin .topbar .brand small {
+  background: #F3F4F6;
+  color: #6B7280;
+  padding: 3px 10px;
+  border-radius: 999px;
+  letter-spacing: 0.06em;
+}
+body.admin .topbar .nav a { color: #6B6B6B; }
+body.admin .topbar .nav a:hover { color: var(--ek-ink); }
+body.admin .topbar .nav a.active { color: var(--ek-ink); font-weight: 600; }
+body.admin .topbar .nav a::after { background: var(--ek-ink); height: 2px; }
+body.admin .icon-btn:hover { background: #F6F4EE; }
+
+
+/* ==========================================================================
+   5. VITRINE — hero blanc centré, footer blanc
+   ========================================================================== */
+
+body > header {
+  background: #fff;
+  border-bottom: 1px solid #EDEDED;
+  box-shadow: none;
+}
+body > header .brand,
+body > header .brand span { color: var(--ek-ink); }
+
+.rub-hero {
+  background: #fff;
+  border-bottom: 1px solid #EDEDED;
+  text-align: center;
+  padding: clamp(64px, 11vh, 128px) 0 clamp(56px, 10vh, 112px);
+}
+.rub-hero .ek-wrap { display: flex; flex-direction: column; align-items: center; }
+.rub-hero-text { max-width: 44rem; margin: 0 auto; text-align: center; }
+.rub-eyebrow {
+  color: #8E8E8E;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+.rub-hero h1 {
+  color: var(--ek-ink);
+  font-weight: 700;
+  font-size: clamp(2.5rem, 1.5rem + 4vw, 5rem);
+  letter-spacing: -0.035em;
+  line-height: 1.02;
+  text-align: center;
+  max-width: 20ch;
+}
+.rub-hero p {
+  color: #6B6B6B;
+  font-size: 1.125rem;
+  text-align: center;
+  max-width: 44ch;
+}
+.rub-hero .btn,
+.rub-hero .btn.primary {
+  background: var(--ek-ink);
+  color: #fff;
+  border: 1px solid var(--ek-ink);
+  border-radius: 999px;
+}
+.rub-hero .btn.secondary,
+.rub-hero .btn.ghost {
+  background: #fff;
+  color: var(--ek-ink);
+  border: 1px solid var(--ek-ink);
+  border-radius: 999px;
+}
+
+body > footer {
+  background: #fff;
+  color: var(--ek-ink);
+  border-top: 1px solid #EDEDED;
+  padding: 56px clamp(16px, 5vw, 32px) 32px;
+}
+.foot-brand,
+.foot-brand span,
+.foot-title { color: var(--ek-ink); }
+.foot-text,
+.foot-contact,
+.foot-note,
+.foot-legal { color: #6B6B6B; }
+.foot-links a,
+.foot-legal a,
+.foot-contact a { color: #6B6B6B; }
+.foot-links a:hover,
+.foot-legal a:hover,
+.foot-contact a:hover { color: var(--ek-ink); text-decoration: underline; }
+
+
+/* ==========================================================================
+   6. AUTH CLIENT — panneau NOIR pur plein
+   ========================================================================== */
+
+.auth-aside {
+  background: #1A1A1A;
+  color: #A0A0A0;
+}
+.auth-aside .brand span { color: #fff; font-weight: 700; }
+.auth-aside h2 {
+  color: #fff;
+  font-size: clamp(1.75rem, 1.2rem + 2vw, 2.75rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+.auth-points li::before {
+  content: "";
+  width: 10px;
+  height: 5px;
+  border-left: 1.5px solid #fff;
+  border-bottom: 1.5px solid #fff;
+  transform: rotate(-45deg);
+  position: absolute;
+  left: 4px;
+  top: 7px;
+}
+
+
+/* ==========================================================================
+   7. BADGES pilule, tabs soulignés
+   ========================================================================== */
+
+.badge,
+[class*="badge-"],
+.chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  border: none;
+}
+
+.tabs { border-bottom: 1px solid #EDEDED; }
+.tabs .tab {
+  background: transparent;
+  color: #6B6B6B;
+  border-radius: 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.tabs .tab:hover { color: var(--ek-ink); background: transparent; }
+.tabs .tab.active {
+  color: var(--ek-ink);
+  font-weight: 600;
+  border-bottom-color: var(--ek-ink);
+  background: transparent;
+}
