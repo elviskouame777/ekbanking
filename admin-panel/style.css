@@ -22,61 +22,48 @@
    bandeau vert forêt en tête de page, carte posée dessus.
    ========================================================================== */
 
+/* Login admin : fond gris très clair uniforme type Qonto / Stripe Dashboard,
+   la carte blanche centrée porte toute l'attention. La bannière verte fluo
+   historique ("staff-band") qui cassait la lisibilité est supprimée. */
 body.admin.auth-page {
-  background: var(--ek-cream);
+  background: #F9FAFB;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
-/* Bandeau vert plein derrière la carte : signale la zone back-office
-   exactement comme le fait la topbar sur les pages internes. */
-.staff-band {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 210px;
-  background: var(--ek-green);
-  border-bottom: 1px solid var(--ek-green-press);
-  z-index: 0;
-}
+/* Reliquat d'avant : on neutralise .staff-band si elle est encore dans le
+   HTML, sans la supprimer (compatibilité). */
+.staff-band { display: none !important; }
 
-body.admin.auth-page .auth-container {
-  position: relative;
-  z-index: 1;
-  margin-top: 88px;
-  border-top-width: 3px;
-  box-shadow: var(--ek-shadow-lift);
-}
-
-/* Sur-titre « Back-office administrateur » */
+/* Sur-titre « Back-office administrateur » — petit label discret gris */
 .staff-kicker {
-  margin: var(--ek-sp-2) 0 0;
-  color: var(--ek-mint-ink);
-  font-size: var(--ek-fs-xs);
-  font-weight: 600;
-  letter-spacing: var(--ek-track-caps);
+  margin: 4px 0 0;
+  color: #6B7280;
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
+  text-align: center;
 }
 
-/* Filet crème de séparation avant le formulaire */
+/* Filet de séparation avant le formulaire */
 .staff-rule {
-  margin: var(--ek-sp-5) 0 0;
+  margin: 20px 0 0;
   border: 0;
-  border-top: 1px solid var(--ek-line);
+  border-top: 1px solid #E5E7EB;
 }
 
 /* Mention légale de bas de carte */
 .staff-note {
-  margin-top: var(--ek-sp-5);
-  padding-top: var(--ek-sp-4);
-  border-top: 1px solid var(--ek-line-soft);
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid #F3F4F6;
   text-align: center;
-  font-size: var(--ek-fs-xs);
+  font-size: 0.75rem;
   line-height: 1.6;
-}
-
-@media (max-width: 720px) {
-  .staff-band { height: 150px; }
-  body.admin.auth-page .auth-container { margin-top: 56px; }
+  color: #6B7280;
 }
 
 

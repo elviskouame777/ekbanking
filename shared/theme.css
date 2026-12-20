@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 
 /* ==========================================================================
    OpenBanking — DESIGN SYSTEM DÉFINITIF
@@ -98,7 +98,11 @@
   --ek-on-green-link:   #BFE3D1;  /* liens posés sur aplat vert              */
 
   /* --- Typographie ------------------------------------------------------- */
-  --ek-font: 'Montserrat', 'Segoe UI', system-ui, -apple-system,
+  /* Inter — le standard moderne de la fintech (Stripe, Linear, Vercel, Qonto,
+     Revolut). Montserrat est trop géométrique/display pour un back-office
+     bancaire ; Inter a été dessiné pour les écrans, les tableaux de chiffres
+     et les formulaires denses. */
+  --ek-font: 'Inter', 'Segoe UI', system-ui, -apple-system,
              BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
   --ek-font-mono: ui-monospace, SFMono-Regular, 'Cascadia Mono', Menlo,
                   Consolas, monospace;
@@ -116,16 +120,20 @@
   --ek-track:      0.02em;
   --ek-track-caps: 0.09em;
 
-  /* --- Rayons ------------------------------------------------------------ */
-  --ek-r-card:  10px;   /* signature Saham                                   */
-  --ek-r-field:  8px;
-  --ek-r-pill: 999px;   /* boutons pilule                                    */
+  /* --- Rayons — modernes mais sobres (Stripe/Vercel, pas dessus-dessous) -- */
+  --ek-r-card:  12px;
+  --ek-r-field: 10px;
+  --ek-r-btn:    8px;   /* boutons rectangulaires arrondis, plus pros */
+  --ek-r-pill: 999px;   /* réservé aux badges/chips/pills             */
 
-  /* --- Ombres (la banque est « à plat » : le filet porte la profondeur) --- */
+  /* --- Ombres modernes : couche fine + voile, type Qonto/N26 -------------- */
   --ek-shadow-none:  none;
-  --ek-shadow-soft:  0 1px 2px rgba(12, 20, 20, 0.04);
-  --ek-shadow-lift:  0 6px 20px rgba(12, 20, 20, 0.10);
-  --ek-shadow-modal: 0 24px 60px rgba(12, 20, 20, 0.22);
+  --ek-shadow-soft:  0 1px 3px rgba(16, 24, 40, 0.06),
+                     0 1px 2px rgba(16, 24, 40, 0.04);
+  --ek-shadow-lift:  0 4px 12px rgba(16, 24, 40, 0.08),
+                     0 2px 4px rgba(16, 24, 40, 0.04);
+  --ek-shadow-modal: 0 24px 48px rgba(16, 24, 40, 0.18),
+                     0 12px 24px rgba(16, 24, 40, 0.08);
 
   /* --- Espacements ------------------------------------------------------- */
   --ek-sp-1:  4px;   --ek-sp-2:  8px;   --ek-sp-3: 12px;   --ek-sp-4: 16px;
@@ -203,12 +211,13 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--ek-white);
+  background: #F9FAFB;
   color: var(--ek-ink);
   font-family: var(--ek-font);
   font-size: var(--ek-fs-base);
   font-weight: 400;
   line-height: var(--ek-lh);
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
   /* Un IBAN, un email ou un numéro de compte sont des chaînes SANS espace :
      sur un écran de 320 px ils élargiraient la page entière. On autorise la
      coupure en dernier recours — `white-space: nowrap` continue de primer
@@ -224,17 +233,17 @@ img, svg, video { max-width: 100%; height: auto; }
 
 hr { border: 0; border-top: 1px solid var(--ek-line); margin: var(--ek-sp-5) 0; }
 
-/* --- Titres : LÉGERS. C'est la signature du modèle. --------------------- */
+/* Titres — hiérarchie solide type Stripe/Linear : bold, serré, lisible. */
 h1, h2, h3, h4 {
   color: var(--ek-ink);
   margin: 0 0 var(--ek-sp-4);
   line-height: var(--ek-lh-tight);
-  letter-spacing: -0.005em;
+  letter-spacing: -0.02em;
 }
-h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, var(--ek-fs-h1)); font-weight: 300; }
-h2 { font-size: clamp(1.5rem, 1.1rem + 1.4vw, var(--ek-fs-h2)); font-weight: 400; line-height: 1.2; }
-h3 { font-size: var(--ek-fs-h3); font-weight: 600; letter-spacing: 0; }
-h4 { font-size: 1rem; font-weight: 600; }
+h1 { font-size: clamp(1.5rem, 1rem + 1.5vw, 1.875rem); font-weight: 700; }
+h2 { font-size: clamp(1.25rem, 0.9rem + 1vw, 1.5rem); font-weight: 600; line-height: 1.25; }
+h3 { font-size: 1.125rem; font-weight: 600; letter-spacing: -0.01em; }
+h4 { font-size: 1rem; font-weight: 600; letter-spacing: -0.005em; }
 
 p { margin: 0 0 var(--ek-sp-4); }
 p:last-child { margin-bottom: 0; }
@@ -285,40 +294,71 @@ code, kbd, samp {
 .container > h1:first-child { margin-top: 0; margin-bottom: var(--ek-sp-5); }
 
 /* --- Écran d'authentification (login client, register, login admin) -----
-   Design INTENTIONNELLEMENT MINIMALISTE. Les banques de référence (La
-   Banque Postale, BNP, Crédit Agricole) servent un formulaire de login
-   compact — une seule chose à faire sur cet écran : saisir ses
-   identifiants. On réduit donc la largeur à 340px et le padding pour
-   éviter l'effet « page marketing » sur un écran de 2 champs. Chaque
-   thème (pro-banque, afrique-premium, banque-privee, neo-sombre) a
-   sa propre règle qui peut redéfinir ces valeurs ; elles ont toutes
-   été ramenées à 360px pour cohérence. */
+   Design PRO MODERNE type Qonto / N26 / Revolut. Card centrée blanche sur
+   fond gris très clair (pas de gradient vert pétant), ombre douce, hiérarchie
+   typo claire. Les banques de référence (BNP Mabanque, Qonto, N26) font
+   toutes ça : une carte blanche sobre, pas une pub. */
 .auth-container {
-  max-width: 340px;
-  margin: 5vh auto;
-  padding: clamp(20px, 4vw, 28px);
+  max-width: 400px;
+  margin: 8vh auto;
+  padding: 40px 36px 32px;
   background: var(--ek-white);
-  border: 1px solid var(--ek-line);
-  border-top: 3px solid var(--ek-green);
-  border-radius: var(--ek-r-card);
-  box-shadow: var(--ek-shadow-soft);
+  border: 1px solid #E5E7EB;
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.08),
+              0 4px 8px rgba(16, 24, 40, 0.04);
 }
-/* Le <h1> de ces pages EST le logotype (soit du texte brut côté admin,
-   soit un <a class="brand"> côté client) : on le traite comme tel. */
+/* Le <h1> est le logotype de la banque — on le pose comme une ligne de
+   marque, pas comme un gros titre marketing. */
 .auth-container h1 {
-  margin: 0 0 var(--ek-sp-1);
-  font-size: 1.375rem;
+  margin: 0 0 6px;
+  font-size: 1.25rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--ek-green);
+  letter-spacing: -0.01em;
+  color: var(--ek-ink);
   text-align: center;
 }
-.auth-container h1 span { color: var(--ek-mint-ink); font-weight: 400; }
+.auth-container h1 span { color: var(--ek-green); font-weight: 700; }
 .auth-container h1 .brand { font-size: inherit; letter-spacing: inherit; }
-.auth-container > p { text-align: center; }
-.auth-container form { margin-top: var(--ek-sp-4); }
+.auth-container > p { text-align: center; color: #6B7280; font-size: 0.875rem; margin: 0 0 24px; }
+.auth-container form { margin-top: 28px; }
+.auth-container form label {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #374151;
+  margin-top: 16px;
+  margin-bottom: 6px;
+}
+.auth-container form input[type="email"],
+.auth-container form input[type="password"],
+.auth-container form input[type="text"] {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #D1D5DB;
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: var(--ek-ink);
+  font-size: 0.9375rem;
+  font-family: var(--ek-font);
+  transition: border-color 150ms, box-shadow 150ms;
+}
+.auth-container form input[type="email"]:focus,
+.auth-container form input[type="password"]:focus,
+.auth-container form input[type="text"]:focus {
+  outline: none;
+  border-color: var(--ek-green);
+  box-shadow: 0 0 0 3px rgba(33, 58, 56, 0.08);
+}
 .auth-container button[type="submit"],
-.auth-container .btn { width: 100%; margin-top: var(--ek-sp-5); }
+.auth-container .btn[type="submit"] {
+  width: 100%;
+  margin-top: 24px;
+  padding: 11px 20px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
 .auth-container .hint { text-align: center; }
 /* La carte d'authentification est étroite (430px) : sans cette réduction, la
    paire Prénom / Nom passe à la ligne au lieu de rester côte à côte. */
@@ -385,9 +425,10 @@ body > header {
   justify-content: space-between;
   gap: var(--ek-sp-4);
   flex-wrap: wrap;
-  padding: 16px clamp(16px, 4vw, 40px);
+  padding: 14px clamp(20px, 4vw, 40px);
   background: var(--ek-white);
-  border-bottom: 1px solid var(--ek-line);
+  border-bottom: 1px solid #E5E7EB;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
   position: sticky;
   top: 0;
   z-index: 40;
@@ -398,15 +439,16 @@ body > header {
    ferait de « EK » un item séparé et empilerait le logotype sur 2 ou 3
    lignes : inline-block + small en block donne exactement le rendu voulu. */
 .brand {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   line-height: 1.1;
-  font-size: 1.2rem;
+  font-size: 1.0625rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--ek-green);
+  letter-spacing: -0.01em;
+  color: var(--ek-ink);
   text-decoration: none;
 }
-.brand:hover { color: var(--ek-green); text-decoration: none; }
+.brand:hover { color: var(--ek-ink); text-decoration: none; }
 /* Logo téléversé par l'administrateur (data-ek="logo") : posé en premier
    enfant de .brand, il précède le nom écrit sur la même ligne.
 
@@ -434,15 +476,19 @@ body > header {
   margin-right: var(--ek-sp-2);
   vertical-align: middle;
 }
-.brand span { color: var(--ek-mint-ink); font-weight: 400; }
+.brand span { color: var(--ek-green); font-weight: 700; }
 .brand small {
-  display: block;
-  margin-top: 3px;
-  font-size: 0.5625rem;
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  background: #F3F4F6;
+  border-radius: 4px;
+  font-size: 0.6875rem;
   font-weight: 600;
-  letter-spacing: 0.20em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--ek-gray);
+  color: #6B7280;
+  vertical-align: middle;
 }
 
 /* --- Navigation : libellés en petites capitales (repère Saham) --------- */
@@ -459,15 +505,13 @@ body > header nav a {
   position: relative;
   display: inline-flex;
   align-items: center;
-  /* 44 px de haut : c'est la cible tactile minimale. Le padding vertical
-     seul donnait 34 px — un doigt rate une cible de cette hauteur. */
   min-height: 44px;
   padding: 8px 0;
-  color: var(--ek-ink-soft);
-  font-size: var(--ek-fs-xs);
+  color: #4B5563;
+  font-size: 0.875rem;
   font-weight: 500;
-  letter-spacing: var(--ek-track-caps);
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   text-decoration: none;
   white-space: nowrap;
   transition: color var(--ek-t-fast);
@@ -525,22 +569,24 @@ input[type="button"] {
   align-items: center;
   justify-content: center;
   gap: var(--ek-sp-2);
-  padding: 10px 26px;
+  padding: 10px 20px;
   border: 1px solid var(--ek-green);
-  border-radius: var(--ek-r-pill);
+  border-radius: var(--ek-r-btn);
   background: var(--ek-green);
   color: var(--ek-white);
   font-family: var(--ek-font);
   font-size: var(--ek-fs-sm);
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.35;
-  letter-spacing: var(--ek-track);
+  letter-spacing: 0;
   text-align: center;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
   transition: background-color var(--ek-t-fast), border-color var(--ek-t-fast),
-              color var(--ek-t-fast), transform var(--ek-t-fast);
+              color var(--ek-t-fast), box-shadow var(--ek-t-fast),
+              transform var(--ek-t-fast);
 }
 
 button:hover,
@@ -551,6 +597,7 @@ input[type="button"]:hover {
   border-color: var(--ek-green-hover);
   color: var(--ek-white);
   text-decoration: none;
+  box-shadow: 0 2px 6px rgba(16, 24, 40, 0.10);
 }
 button:active,
 .btn:active {
@@ -709,15 +756,15 @@ label:has(> textarea) { margin-bottom: 0; }
 
 input, select, textarea {
   width: 100%;
-  padding: 11px 14px;
+  padding: 10px 14px;
   background: var(--ek-field);
-  border: 1px solid var(--ek-field-line);
+  border: 1px solid #D1D5DB;
   border-radius: var(--ek-r-field);
   color: var(--ek-ink);
   font-family: var(--ek-font);
   font-size: var(--ek-fs-base);
   font-weight: 400;
-  line-height: 1.4;
+  line-height: 1.5;
   transition: border-color var(--ek-t-fast), box-shadow var(--ek-t-fast);
 }
 
@@ -729,7 +776,7 @@ input:hover, select:hover, textarea:hover { border-color: var(--ek-field-line-ho
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--ek-green);
-  box-shadow: var(--ek-focus-ring);
+  box-shadow: 0 0 0 3px rgba(33, 58, 56, 0.08);
 }
 input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 3px solid var(--ek-focus);
@@ -792,11 +839,11 @@ legend {
 
 .card {
   background: var(--ek-white);
-  border: 1px solid var(--ek-line);
+  border: 1px solid #E5E7EB;
   border-radius: var(--ek-r-card);
   padding: var(--ek-sp-5);
   margin-bottom: var(--ek-sp-4);
-  box-shadow: var(--ek-shadow-none);
+  box-shadow: var(--ek-shadow-soft);
   /* Bloc conteneur pour les descendants en position:absolute
      (.visually-hidden des <th> d'actions) : sans lui, ils échappent au
      rognage du conteneur de défilement et élargissent la PAGE entière
@@ -884,28 +931,29 @@ th {
   font-weight: 600;
 }
 thead th {
-  padding: 10px 12px;
-  background: transparent;
-  border-bottom: 1px solid var(--ek-line-strong);
-  color: var(--ek-gray-strong);
-  font-size: var(--ek-fs-xs);
+  padding: 12px 16px;
+  background: #F9FAFB;
+  border-bottom: 1px solid #E5E7EB;
+  color: #6B7280;
+  font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: var(--ek-track-caps);
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   text-align: left;
   white-space: nowrap;
 }
 
 td {
-  padding: 14px 12px;
+  padding: 16px;
   text-align: left;
   vertical-align: middle;
-  border-bottom: 1px solid var(--ek-line);
+  border-bottom: 1px solid #F3F4F6;
   font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
 }
 
 tbody tr { transition: background-color var(--ek-t-fast); }
-tbody tr:hover { background: var(--ek-cream-soft); }
+tbody tr:hover { background: #F9FAFB; }
 tbody tr:last-child td { border-bottom: 0; }
 
 caption {
@@ -922,15 +970,17 @@ caption {
    ========================================================================== */
 
 .badge {
-  display: inline-block;
-  padding: 4px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
   border: 1px solid transparent;
-  border-radius: var(--ek-r-pill);
-  background: var(--ek-info-bg);
-  color: var(--ek-info-ink);
-  font-size: var(--ek-fs-xs);
+  border-radius: 6px;
+  background: #F3F4F6;
+  color: #374151;
+  font-size: 0.6875rem;
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.02em;
   line-height: 1.5;
   text-transform: uppercase;
   text-decoration: none;
@@ -1042,28 +1092,33 @@ h1 .badge, h2 .badge, h3 .badge { font-size: var(--ek-fs-xs); }
 
 .kpi {
   background: var(--ek-white);
-  border: 1px solid var(--ek-line);
-  border-top: 3px solid var(--ek-green);
+  border: 1px solid #E5E7EB;
   border-radius: var(--ek-r-card);
-  padding: var(--ek-sp-5);
+  padding: 20px 24px;
+  box-shadow: var(--ek-shadow-soft);
+  transition: box-shadow var(--ek-t), border-color var(--ek-t);
 }
-.kpi .value {
-  display: block;
-  font-size: 2rem;
-  font-weight: 300;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-  color: var(--ek-green);
+.kpi:hover {
+  border-color: #D1D5DB;
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.08);
 }
 .kpi .label {
   display: block;
-  margin-top: var(--ek-sp-2);
-  font-size: var(--ek-fs-xs);
+  font-size: 0.75rem;
   font-weight: 500;
-  letter-spacing: var(--ek-track-caps);
+  letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--ek-gray);
+  color: #6B7280;
+  margin-bottom: 8px;
+}
+.kpi .value {
+  display: block;
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ek-ink);
 }
 
 
@@ -1247,33 +1302,44 @@ body > footer :focus-visible { outline-color: var(--ek-gold); }
    Déclencheur principal : <body class="admin">.
    ========================================================================== */
 
+/* Topbar admin PRO — blanche avec border-bottom subtil, pas d'aplat vert fluo.
+   Signal "back-office" : petit badge ADMIN discret en haut à gauche.
+   Modèle : Stripe Dashboard, Qonto, Linear, Vercel. */
 body.admin .topbar {
-  background: var(--ek-green);
-  border-bottom-color: var(--ek-green-press);
-  /* REDÉFINITION DES ALIAS : indispensable. renderNav() écrit
-     style="color:var(--text-dim)" EN LIGNE — aucune règle CSS ordinaire ne
-     peut le battre, seule la valeur de la variable peut être changée. */
-  --text: var(--ek-white);
-  --text-dim: var(--ek-on-green-muted);
-  --border: rgba(255, 255, 255, 0.22);
+  background: var(--ek-white);
+  border-bottom: 1px solid #E5E7EB;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  --text: var(--ek-ink);
+  --text-dim: #6B7280;
+  --border: #E5E7EB;
 }
 
-body.admin .topbar .brand { color: var(--ek-white); }
-body.admin .topbar .brand span { color: var(--ek-on-green-accent); }
-body.admin .topbar .brand small { color: rgba(255, 255, 255, 0.78); }
+body.admin .topbar .brand { color: var(--ek-ink); font-weight: 700; }
+body.admin .topbar .brand span { color: var(--ek-green); font-weight: 700; }
+body.admin .topbar .brand small {
+  color: #6B7280;
+  background: #F3F4F6;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-left: 8px;
+}
 
-body.admin .topbar .nav a { color: rgba(255, 255, 255, 0.86); }
-body.admin .topbar .nav a:hover,
-body.admin .topbar .nav a.active { color: var(--ek-white); }
-body.admin .topbar .nav a::after { background: var(--ek-on-green-accent); }
-body.admin .topbar .nav a.active::after { background: var(--ek-white); }
+body.admin .topbar .nav a { color: #4B5563; font-weight: 500; }
+body.admin .topbar .nav a:hover { color: var(--ek-ink); }
+body.admin .topbar .nav a.active { color: var(--ek-green); }
+body.admin .topbar .nav a::after { background: var(--ek-green); }
+body.admin .topbar .nav a.active::after { background: var(--ek-green); }
 
-/* Ceinture ET bretelle sur le nom de l'admin (span à style en ligne) */
-body.admin .topbar .nav span { color: var(--ek-on-green-muted) !important; }
+body.admin .topbar .nav span { color: #6B7280 !important; }
 
-/* Focus sur aplat sombre : le vert ne se voit plus, on bascule en or.
-   Couvre TOUT descendant focusable (liens, bouton, tabindex). */
-body.admin .topbar :focus-visible,
+/* Focus sur fond clair : anneau vert, cohérent avec la marque */
+body.admin .topbar :focus-visible {
+  outline-color: var(--ek-green);
+  outline-offset: 2px;
+}
 .balance-card :focus-visible {
   outline-color: var(--ek-gold);
   box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.25);
@@ -1290,24 +1356,34 @@ body.admin .auth-container { border-top-color: var(--ek-green); }
    la liste de sélecteurs où il apparaît. Les mêlant aux règles body.admin
    ci-dessus, on perdrait TOUTE l'identité admin sur ces navigateurs. */
 .topbar:has(.brand small) {
-  background: var(--ek-green);
-  border-bottom-color: var(--ek-green-press);
-  --text: var(--ek-white);
-  --text-dim: var(--ek-on-green-muted);
-  --border: rgba(255, 255, 255, 0.22);
+  background: var(--ek-white);
+  border-bottom: 1px solid #E5E7EB;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  --text: var(--ek-ink);
+  --text-dim: #6B7280;
+  --border: #E5E7EB;
 }
-.topbar:has(.brand small) .brand { color: var(--ek-white); }
-.topbar:has(.brand small) .brand span { color: var(--ek-on-green-accent); }
-.topbar:has(.brand small) .brand small { color: rgba(255, 255, 255, 0.78); }
-.topbar:has(.brand small) .nav a { color: rgba(255, 255, 255, 0.86); }
-.topbar:has(.brand small) .nav a:hover,
-.topbar:has(.brand small) .nav a.active { color: var(--ek-white); }
-.topbar:has(.brand small) .nav a::after { background: var(--ek-on-green-accent); }
-.topbar:has(.brand small) .nav a.active::after { background: var(--ek-white); }
-.topbar:has(.brand small) .nav span { color: var(--ek-on-green-muted) !important; }
+.topbar:has(.brand small) .brand { color: var(--ek-ink); font-weight: 700; }
+.topbar:has(.brand small) .brand span { color: var(--ek-green); font-weight: 700; }
+.topbar:has(.brand small) .brand small {
+  color: #6B7280;
+  background: #F3F4F6;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-left: 8px;
+}
+.topbar:has(.brand small) .nav a { color: #4B5563; font-weight: 500; }
+.topbar:has(.brand small) .nav a:hover { color: var(--ek-ink); }
+.topbar:has(.brand small) .nav a.active { color: var(--ek-green); }
+.topbar:has(.brand small) .nav a::after { background: var(--ek-green); }
+.topbar:has(.brand small) .nav a.active::after { background: var(--ek-green); }
+.topbar:has(.brand small) .nav span { color: #6B7280 !important; }
 .topbar:has(.brand small) :focus-visible {
-  outline-color: var(--ek-gold);
-  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.25);
+  outline-color: var(--ek-green);
+  outline-offset: 2px;
 }
 
 
