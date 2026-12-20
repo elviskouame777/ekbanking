@@ -1507,17 +1507,21 @@ body.admin .topbar .brand small {
   margin-left: 8px;
 }
 
-body.admin .topbar .nav a { color: #4B5563; font-weight: 500; }
+body.admin .topbar .nav a { color: #6B6B6B; font-weight: 500; }
 body.admin .topbar .nav a:hover { color: var(--ek-ink); }
-body.admin .topbar .nav a.active { color: var(--ek-green); }
-body.admin .topbar .nav a::after { background: var(--ek-green); }
-body.admin .topbar .nav a.active::after { background: var(--ek-green); }
+/* Actif = NOIR PUR, aligné sur l'identité Qonto du client (plus de vert
+   pour signaler la navigation active — le vert était un double accent
+   qui cassait la cohérence vitrine/client/admin). Le petit badge ADMIN
+   dans la brand suffit à signaler le contexte back-office. */
+body.admin .topbar .nav a.active { color: var(--ek-ink); font-weight: 600; }
+body.admin .topbar .nav a::after { background: var(--ek-ink); height: 2px; }
+body.admin .topbar .nav a.active::after { background: var(--ek-ink); }
 
 body.admin .topbar .nav span { color: #6B7280 !important; }
 
-/* Focus sur fond clair : anneau vert, cohérent avec la marque */
+/* Focus admin : anneau noir discret, cohérent avec l'épure Qonto. */
 body.admin .topbar :focus-visible {
-  outline-color: var(--ek-green);
+  outline-color: var(--ek-ink);
   outline-offset: 2px;
 }
 .balance-card :focus-visible {
@@ -1525,8 +1529,8 @@ body.admin .topbar :focus-visible {
   box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.25);
 }
 
-/* La page de connexion admin n'a pas de topbar : on marque le liseré. */
-body.admin .auth-container { border-top-color: var(--ek-green); }
+/* La page de connexion admin n'a pas de topbar : filet neutre, pas vert. */
+body.admin .auth-container { border-top-color: #EDEDED; }
 
 /* --- FILET DE SÉCURITÉ ---------------------------------------------------
    Si le class="admin" venait à manquer sur une page, la marque admin reste
@@ -1544,25 +1548,25 @@ body.admin .auth-container { border-top-color: var(--ek-green); }
   --border: #E5E7EB;
 }
 .topbar:has(.brand small) .brand { color: var(--ek-ink); font-weight: 700; }
-.topbar:has(.brand small) .brand span { color: var(--ek-green); font-weight: 700; }
+.topbar:has(.brand small) .brand span { color: var(--ek-ink); font-weight: 700; }
 .topbar:has(.brand small) .brand small {
   color: #6B7280;
   background: #F3F4F6;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: 999px;
   font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   margin-left: 8px;
 }
-.topbar:has(.brand small) .nav a { color: #4B5563; font-weight: 500; }
+.topbar:has(.brand small) .nav a { color: #6B6B6B; font-weight: 500; }
 .topbar:has(.brand small) .nav a:hover { color: var(--ek-ink); }
-.topbar:has(.brand small) .nav a.active { color: var(--ek-green); }
-.topbar:has(.brand small) .nav a::after { background: var(--ek-green); }
-.topbar:has(.brand small) .nav a.active::after { background: var(--ek-green); }
+.topbar:has(.brand small) .nav a.active { color: var(--ek-ink); font-weight: 600; }
+.topbar:has(.brand small) .nav a::after { background: var(--ek-ink); height: 2px; }
+.topbar:has(.brand small) .nav a.active::after { background: var(--ek-ink); }
 .topbar:has(.brand small) .nav span { color: #6B7280 !important; }
 .topbar:has(.brand small) :focus-visible {
-  outline-color: var(--ek-green);
+  outline-color: var(--ek-ink);
   outline-offset: 2px;
 }
 
@@ -1902,9 +1906,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   cursor: pointer;
   transition: background-color var(--ek-t-fast);
 }
-.icon-btn:hover { background: rgba(33, 58, 56, 0.07); }
-body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
-.icon-btn:focus-visible { outline: 2px solid var(--ek-mint); outline-offset: 2px; }
+.icon-btn:hover { background: #F6F4EE; }
+/* La topbar admin est maintenant BLANCHE comme le client : même hover crème. */
+body.admin .icon-btn:hover { background: #F6F4EE; }
+.icon-btn:focus-visible { outline: 2px solid var(--ek-ink); outline-offset: 2px; }
 
 /* Pastille de notifications non lues, posée sur l'icône cloche */
 .icon-btn { position: relative; }
