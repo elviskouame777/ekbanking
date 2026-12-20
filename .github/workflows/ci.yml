@@ -1,0 +1,95 @@
+# Intégration continue EKBANKING — type-check, build et tests sur chaque PR
+# et chaque push sur main.
+#
+# POURQUOI CE WORKFLOW
+#
+#   Les 55 tests unitaires posés par l'audit sécurité (PRs #25, #26, #27, #28,
+#   #29) sont sans valeur s'ils ne tournent pas automatiquement : un
+#   contributeur qui oublie d'exécuter `npm test` localement peut casser la
+#   couverture sans que personne s'en aperçoive avant qu'un bug atteigne la
+#   prod. Cette CI fait tourner les mêmes commandes à CHAQUE push + PR, et la
+#   branche main est protégée par leur réussite (à activer dans Settings →
+#   Branches une fois la PR mergée).
+#
+# POURQUOI PAS DE JOB « deploy » ICI
+#
+#   La publication Docker vit déjà dans docker-publish.yml, déclenchée sur
+#   push main uniquement. Ce qui tourne ici, c'est la VÉRIFICATION préalable.
+#
+# POURQUOI PAS DE POSTGRES EN SERVICE
+#
+#   Les tests actuels sont tous unitaires et purs — ils ne touchent pas à la
+#   DB. `prisma generate` lit le schema sans se connecter. Si un jour on
+#   ajoute des tests d'intégration (piste moyenne de l'audit), on ajoutera
+#   `services: postgres` à ce job — mais pas tant qu'aucun test ne l'utilise,
+#   pour que la CI reste rapide (~1 min au lieu de ~3).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Déclencheur manuel depuis l'onglet Actions. Utile pour revérifier une
+  # branche sans refaire de push.
+  workflow_dispatch:
+
+# Évite les runs redondants : si un contributeur push rapidement deux fois
+# sur la même PR, on annule le run en cours. Pas sur main — on veut qu'un
+# push dessus se fasse entièrement audité.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  backend:
+    name: Backend — typecheck · build · test
+    runs-on: ubuntu-latest
+
+    # Pas besoin d'écriture sur le repo ni sur les packages : la CI lit, elle
+    # ne publie rien. Principe du moindre privilège.
+    permissions:
+      contents: read
+
+    # Le code backend vit dans backend/. On s'y positionne une fois pour tous
+    # les steps « run ».
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          # Aligné sur "engines.node" >=20 de backend/package.json. 22 est
+          # la version LTS courante (octobre 2024 → avril 2027).
+          node-version: '22'
+          # cache: 'npm' lit le package-lock.json pour nommer la clé. On
+          # pointe vers celui du backend (workflow situé à la racine).
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      # `npm ci` au lieu de `npm install` : installe EXACTEMENT ce que
+      # package-lock.json décrit, refuse si le lock est incohérent avec
+      # package.json. Idéal en CI.
+      - name: Install dependencies
+        run: npm ci
+
+      # `prisma generate` est déjà appelé par `npm run build`, mais on le
+      # fait AUSSI avant le typecheck : tsc importe depuis @prisma/client,
+      # qui doit exister avant la vérification de types.
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Typecheck (tsc --noEmit)
+        run: npm run typecheck
+
+      - name: Build (prisma generate + tsc)
+        run: npm run build
+
+      - name: Tests (vitest, une passe, exit code)
+        run: npm test
