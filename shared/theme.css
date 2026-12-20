@@ -1757,9 +1757,82 @@ body.admin .auth-container { border-top-color: #EDEDED; }
 }
 
 @media (max-width: 420px) {
-  .balance-card .amount { font-size: 1.75rem; }
+  .balance-card .amount { font-size: 1.75rem; letter-spacing: -0.035em; }
   button, .btn { padding: 10px 18px; }
   td button, td .btn { padding: 6px 13px; }
+}
+
+/* --------------------------------------------------------------------------
+   PASSE MOBILE QONTO — ajustements 480/375 sur le refondu
+   -------------------------------------------------------------------------- */
+@media (max-width: 480px) {
+  /* Dashboard client : titres de page un cran plus compacts. */
+  main > h1,
+  .account-header h1 {
+    font-size: 1.75rem !important;
+    letter-spacing: -0.025em !important;
+  }
+
+  /* .page-head admin : titre + action à droite se mettent en colonne. */
+  .page-head {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+  .page-head .actions,
+  .page-head > .btn { width: 100%; }
+  .page-head .actions { flex-wrap: wrap; gap: 8px; }
+  .page-head .actions > .btn,
+  .page-head .actions > button { flex: 1 1 auto; }
+
+  /* .balance-card : padding plus compact pour que le solde respire quand
+     même sur 375px. */
+  .balance-card { padding: 24px 22px !important; }
+  .balance-card .amount { font-size: 2rem !important; }
+
+  /* .card interne : réduire horizontalement pour coller aux bords. */
+  main > section.card,
+  main > .card,
+  .content-card { padding: 20px 20px !important; }
+
+  /* .kpi-grid passe en une seule colonne (c'était déjà le cas via existing
+     règle, mais on règle le padding pour ne pas rogner). */
+  .kpi { padding: 20px 22px !important; }
+  .kpi .value { font-size: 1.625rem !important; }
+
+  /* Formulaires : les grilles à 2 colonnes passent en 1 colonne. */
+  .form-grid,
+  .row-2col,
+  form > .row { grid-template-columns: 1fr !important; }
+
+  /* Boutons pleine largeur quand ils sont seuls dans leur ligne d'action. */
+  .form-actions > .btn,
+  .actions-bar > .btn { flex: 1 1 100%; }
+
+  /* Tableaux : taille ligne compacte pour éviter le scroll horizontal. */
+  thead th { padding: 10px 12px !important; font-size: 0.625rem !important; }
+  tbody td { padding: 12px !important; font-size: 0.8125rem !important; }
+
+  /* Nav regroupée : les .nav-group passent déjà en « déployé en place »
+     via la règle @720px de §9 bis. On confirme ici pour 375px. */
+
+  /* Topbar : padding réduit pour maximiser la zone utile. */
+  .topbar,
+  body > header { padding: 12px 16px !important; }
+}
+
+@media (max-width: 375px) {
+  /* Les 4 chiffres de la trustbar landing-type doivent tenir en 2×2. */
+  .trust-row,
+  .stats-row { grid-template-columns: repeat(2, 1fr) !important; }
+
+  /* Balance-card : une marge minimale sur les côtés. */
+  .balance-card { padding: 20px 18px !important; }
+  .balance-card .amount { font-size: 1.75rem !important; }
+
+  /* Boutons dans une ligne d'actions : auto-fit moins exigeant. */
+  .form-actions,
+  .actions-bar { gap: 8px; }
 }
 
 /* ==========================================================================
