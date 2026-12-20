@@ -1,14 +1,31 @@
 /* Login layout : CARTE FLOTTANTE GLASS.
    Fond image bancaire plein écran, carte glassmorphism centrée. */
 
-body.auth-page {
+/* Fond sombre glass appliqué à body.auth-page ET body.admin.auth-page :
+   sans body.admin explicite, admin-panel/style.css (spécificité 0,0,2,1)
+   gagnait sur body.auth-page (0,0,1,1) et imposait son fond clair #FAFAFA.
+   Les .auth-container h1/label passaient alors en color:#fff sur fond
+   blanc → texte invisible sur le login admin dès que le layout glass-card
+   était actif. On aligne la spécificité en citant body.admin.auth-page. */
+body.auth-page,
+body.admin.auth-page {
   background-image:
     linear-gradient(135deg, rgba(10, 25, 35, 0.78) 0%, rgba(14, 35, 52, 0.85) 100%),
     url('/shared/login-layouts/assets/skyline-dark.svg');
+  background-color: #0A1923;
   background-size: cover;
   background-position: center;
   background-attachment: fixed;
   min-height: 100vh;
+}
+/* Le container carte sur admin repasse en glass transparent (sinon
+   admin-panel/style.css le remet en blanc opaque radius 20). */
+body.admin.auth-page .auth-container {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
 }
 
 main.auth-split {

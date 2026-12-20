@@ -140,6 +140,32 @@ button.secondary:hover,
   transform: translateY(-1px);
 }
 
+/* --- Correctif cascade MODERN EK ---------------------------------------
+   shared/theme.css §15.5 peint TOUS les .btn.secondary dans .hero, .topbar
+   et body > header en `background: var(--ek-mint)` (menthe Shambank). En
+   MODERN EK on neutralise --ek-mint à #1A1A1A → le bouton devient NOIR,
+   mais ces mêmes règles donnent aussi `color: var(--ek-ink)` (noir) →
+   texte noir sur fond noir, bouton invisible.
+
+   On ré-override explicitement ici en pilule BLANCHE outline, cohérente
+   avec le reste des boutons secondaires MODERN EK. */
+.hero .btn.secondary,
+.topbar .btn.secondary,
+body > header .btn.secondary {
+  background: #fff;
+  color: var(--ek-ink);
+  border: 1px solid #D6D6D6;
+  border-radius: 999px;
+  font-weight: 600;
+}
+.hero .btn.secondary:hover,
+.topbar .btn.secondary:hover,
+body > header .btn.secondary:hover {
+  background: #fff;
+  border-color: var(--ek-ink);
+  color: var(--ek-ink);
+}
+
 
 /* ==========================================================================
    4. TOPBAR CLIENT + ADMIN — blanche Qonto, pas verte
