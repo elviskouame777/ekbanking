@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Mes bénéficiaires — EKBANKING</title>
+<title>Mes bénéficiaires — OpenBanking</title>
 <link rel="stylesheet" href="/shared/theme.css" />
 <link rel="stylesheet" href="style.css" />
 <style>
@@ -209,7 +209,7 @@
           <div>
             <label for="kind">Type de bénéficiaire</label>
             <select id="kind">
-              <option value="INTERNAL">Compte EKBANKING (numéro EK...)</option>
+              <option value="INTERNAL">Compte OpenBanking (numéro EK...)</option>
               <option value="EXTERNAL">Compte dans une autre banque</option>
             </select>
           </div>
@@ -599,7 +599,7 @@
     function brandName() {
       var cfg = window.EKSite && EKSite.config;
       var full = cfg && cfg.brand && cfg.brand.full;
-      return (typeof full === "string" && full.trim()) ? full.trim() : "EKBANKING";
+      return (typeof full === "string" && full.trim()) ? full.trim() : "OpenBanking";
     }
 
     function kindLabel(kind) {
@@ -808,7 +808,7 @@
         return;
       }
       if (kind === "INTERNAL" && !accountNumber) {
-        showMsg(msgEl, "Indiquez le numéro de compte EKBANKING du destinataire.", "error");
+        showMsg(msgEl, "Indiquez le numéro de compte OpenBanking du destinataire.", "error");
         document.getElementById("toAccountNumber").focus();
         return;
       }

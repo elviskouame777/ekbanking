@@ -1,7 +1,7 @@
 import { env } from "./env.js";
 
 /**
- * Configuration du logger Pino pour EKBANKING.
+ * Configuration du logger Pino pour OpenBanking.
  *
  * ─────────────────────────────────────────────────────────────────────
  * TROIS POINTS QUI COMPTENT ICI
@@ -59,7 +59,7 @@ export function reqSansQuery(req: {
  * `*` pour wildcard d'index).
  *
  * Les motifs couvrent les emplacements OÙ les secrets voyagent dans
- * EKBANKING :
+ * OpenBanking :
  *   - Bearer tokens : req.headers.authorization
  *   - Cookies de session : req.headers.cookie, res.headers.set-cookie
  *   - Sudo tokens : req.headers['x-admin-sudo']

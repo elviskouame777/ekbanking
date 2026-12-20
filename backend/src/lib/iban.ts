@@ -7,7 +7,7 @@ import { prisma } from "./prisma.js";
  * Les IBAN produits ont une clé de contrôle mod-97 RÉELLEMENT valide (ils passent
  * la validation d'un logiciel bancaire), mais le code banque utilisé (99999) n'est
  * attribué à aucun établissement enregistré : ces IBAN identifient des comptes
- * EKBANKING et ne correspondent à aucun compte réel ailleurs.
+ * OpenBanking et ne correspondent à aucun compte réel ailleurs.
  */
 
 /** Code banque interne — volontairement hors des plages attribuées aux banques réelles. */
@@ -129,7 +129,7 @@ const IBAN_LENGTH: Record<string, number> = {
  *
  * ⚠️ LISTE DISTINCTE du registre ci-dessus, et volontairement beaucoup plus
  * courte. Le registre sert à ACCEPTER l'IBAN d'un tiers ; cette liste-ci sert à
- * ÉMETTRE l'IBAN d'un compte EKBANKING, ce qui est un tout autre engagement :
+ * ÉMETTRE l'IBAN d'un compte OpenBanking, ce qui est un tout autre engagement :
  * buildIban ne pose que des chiffres après la clé, ce qui ne convient pas aux
  * pays dont le BBAN comporte des lettres à position fixe. Enrichir le registre
  * ne doit donc JAMAIS enrichir cette liste, sinon un administrateur pourrait

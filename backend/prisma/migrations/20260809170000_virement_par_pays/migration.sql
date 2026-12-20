@@ -40,7 +40,7 @@ ALTER TABLE "Beneficiary" ADD COLUMN IF NOT EXISTS "routingNumber" TEXT;
 
 -- Numero de compte ETRANGER (Canada, Etats-Unis, pays sans IBAN).
 -- COLONNE DISTINCTE de "accountNumber", qui sert de cle de recherche d'un compte
--- EKBANKING : y ranger un numero etranger le ferait chercher — et parfois
+-- OpenBanking : y ranger un numero etranger le ferait chercher — et parfois
 -- trouver — parmi les comptes internes.
 ALTER TABLE "Beneficiary" ADD COLUMN IF NOT EXISTS "foreignAccountNumber" TEXT;
 

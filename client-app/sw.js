@@ -1,5 +1,5 @@
 /**
- * EKBANKING — Service Worker (Pack 6 PWA).
+ * OpenBanking — Service Worker (Pack 6 PWA).
  *
  * Stratégies :
  * - NETWORK FIRST pour l'API (/api/*) : la banque est source de vérité, on

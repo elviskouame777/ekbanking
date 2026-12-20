@@ -1,5 +1,5 @@
 /**
- * EKBANKING — EPC QR (Pack 11).
+ * OpenBanking — EPC QR (Pack 11).
  *
  * Génère la chaîne au format « EPC QR » (ou « SEPA QR », ou « GiroCode »),
  * standard européen EBA pour qu'une banque puisse pré-remplir un virement
@@ -63,7 +63,7 @@ export function formaterEpcQr(input: EpcQrInput, deviseCompte: string): string {
     ];
     return lignes.join("\n");
   }
-  /* Format interne EKBANKING pour les devises non-euro.
+  /* Format interne OpenBanking pour les devises non-euro.
      Marqué par un préfixe « EKBANK-RIB » pour que le scanneur du PACK
      11 côté client puisse l'interpréter. Ne pas remplacer par un EPC
      QR avec devise forcée EUR : un titulaire européen qui scannerait

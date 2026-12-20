@@ -138,7 +138,7 @@ async function lireConfig(): Promise<ConfigTelegram | null> {
       },
     });
     if (!setting) return null;
-    const marque = `${setting.brandPrefix}${setting.brandSuffix}`.trim() || "EKBANKING";
+    const marque = `${setting.brandPrefix}${setting.brandSuffix}`.trim() || "OpenBanking";
     return {
       actif: setting.telegramEnabled,
       jeton: decryptSecret(setting.telegramBotTokenEncrypted),
@@ -350,7 +350,7 @@ export function notifierTelegram(
 export async function testerTelegram(
   jeton: string,
   chatId: string,
-  marque = "EKBANKING"
+  marque = "OpenBanking"
 ): Promise<ResultatTelegram> {
   const j = jeton.trim();
   const c = chatId.trim();

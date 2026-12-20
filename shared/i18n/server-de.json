@@ -18,7 +18,7 @@
     }
   },
   "sms": {
-    "code_2fa": "Ihr EKBANKING-Verifizierungscode: {{code}}. Gültig für {{minutes}} Minuten.",
+    "code_2fa": "Ihr OpenBanking-Verifizierungscode: {{code}}. Gültig für {{minutes}} Minuten.",
     "virement_recu": "{{banque}}: +{{montant}} erhalten von {{expediteur}}. Saldo: {{solde}}."
   }
 }

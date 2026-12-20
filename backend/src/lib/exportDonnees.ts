@@ -131,7 +131,7 @@ import { clientTransferView, incomingTransferView } from "../routes/transfers.js
  */
 
 /** Version du format. Un consommateur automatique doit pouvoir s'y raccrocher. */
-export const FORMAT_EXPORT = "EKBANKING-EXPORT-RGPD/1";
+export const FORMAT_EXPORT = "OpenBanking-EXPORT-RGPD/1";
 
 /**
  * PLAFOND PAR COLLECTION.

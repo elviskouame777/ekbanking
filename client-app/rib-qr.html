@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Mon RIB en QR code — EKBANKING</title>
+<title>Mon RIB en QR code — OpenBanking</title>
 <link rel="stylesheet" href="/shared/theme.css" />
 <link rel="stylesheet" href="style.css" />
 <style>
@@ -87,7 +87,7 @@
 
     <div class="carte-rib" id="carte">
       <div class="titre" id="titulaire">—</div>
-      <div class="meta" id="banque">EKBANKING</div>
+      <div class="meta" id="banque">OpenBanking</div>
       <img class="qr" id="qr" alt="Code QR du RIB" />
       <div class="iban" id="iban-aff">—</div>
       <div class="meta" id="bic-aff"></div>
@@ -188,7 +188,7 @@
       }
       try {
         await navigator.share({
-          title: "Mon RIB EKBANKING",
+          title: "Mon RIB OpenBanking",
           text: "Voici mon RIB pour effectuer un virement : " + ($("iban-aff").textContent),
         });
       } catch (_) { /* annulé */ }

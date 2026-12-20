@@ -970,7 +970,7 @@ interface Seau {
 /**
  * Compteurs en mémoire du processus.
  *
- * Assumé : EKBANKING tourne en une seule instance sur Render. Un stockage partagé
+ * Assumé : OpenBanking tourne en une seule instance sur Render. Un stockage partagé
  * (Redis) ne deviendrait nécessaire qu'au jour où l'on passerait à plusieurs
  * instances — sinon un attaquant obtiendrait N fois le quota en tournant entre
  * elles. Un redémarrage remet les compteurs à zéro : c'est le prix d'un plugin

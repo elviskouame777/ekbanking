@@ -1,6 +1,6 @@
 [![CI](https://github.com/elviskouame777/ekbanking/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/elviskouame777/ekbanking/actions/workflows/ci.yml)
 
-# EKBANKING
+# OpenBanking
 
 Plateforme de gestion de comptes bancaires à **validation manuelle admin** :
 pas de licence bancaire, pas de connexion à un réseau réel (SWIFT, Visa/Mastercard...).
@@ -201,7 +201,7 @@ nécessiteront un `test/setup.ts` qui bootstrappe une DB de test.
 ## Flux principal
 
 1. Un client s'inscrit (`/app/register.html`) → statut `PENDING`, aucun compte créé.
-2. L'admin approuve (`/admin/dashboard.html`) → un compte EKBANKING est créé (numéro `EK...`), le client peut se connecter.
+2. L'admin approuve (`/admin/dashboard.html`) → un compte OpenBanking est créé (numéro `EK...`), le client peut se connecter.
 3. Le client demande un virement ou une carte → statut `PENDING`.
 4. L'admin approuve (exécute le virement / active la carte), rejette, ou bloque (virements) — tout est tracé dans le registre (`LedgerEntry`) et le journal d'audit (`AuditLog`).
 5. L'admin peut aussi créditer/débiter un compte manuellement depuis la fiche client (dépôt/retrait simulé, raison obligatoire).
@@ -209,8 +209,8 @@ nécessiteront un `test/setup.ts` qui bootstrappe une DB de test.
 ## Déploiement via EKPANEL (appli Docker en un clic)
 
 Si votre VPS tourne déjà **[EKPANEL](https://github.com/elviskouame777/CloudHostPro)**
-(le panel d'hébergement ElvisHostCloud), EKBANKING apparaît dans la bibliothèque
-Docker à partir de la version 1.52.0 : **Applis → Docker → EKBANKING →
+(le panel d'hébergement ElvisHostCloud), OpenBanking apparaît dans la bibliothèque
+Docker à partir de la version 1.52.0 : **Applis → Docker → OpenBanking →
 Installer**, saisir l'e-mail et le mot de passe admin, et EKPANEL s'occupe du
 reste (compose, Postgres 16 bundlé, volume persistant, reverse proxy Caddy TLS
 vers un domaine).

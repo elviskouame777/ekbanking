@@ -473,7 +473,7 @@ export async function clientRoutes(app: FastifyInstance) {
      remonterait dans les écrans admin), la date est horodatée, et une alerte
      admin part sur Telegram pour qu'une nouvelle carte soit émise.
 
-     NE PRÉTEND PAS COUPER L'AUTORISATION INTERBANCAIRE : EKBANKING est un
+     NE PRÉTEND PAS COUPER L'AUTORISATION INTERBANCAIRE : OpenBanking est un
      mock, aucune autorisation réelle n'y passe. Mais le statut BLOCKED est
      observé par /api/client/cards/:id/reveal (refus) et par les routes
      admin : le client récupère tout de suite le sentiment de contrôle qui

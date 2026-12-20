@@ -585,14 +585,14 @@ async function clientTransferRoutes(app: FastifyInstance) {
       if (!data.accountNumber) {
         return reply
           .code(400)
-          .send({ error: "Numéro de compte EKBANKING requis pour un bénéficiaire interne." });
+          .send({ error: "Numéro de compte OpenBanking requis pour un bénéficiaire interne." });
       }
       const target = await prisma.account.findUnique({
         where: { accountNumber: data.accountNumber },
         select: { id: true },
       });
       if (!target) {
-        return reply.code(404).send({ error: "Aucun compte EKBANKING ne porte ce numéro." });
+        return reply.code(404).send({ error: "Aucun compte OpenBanking ne porte ce numéro." });
       }
       accountNumber = data.accountNumber;
     } else if (data.country) {
@@ -732,7 +732,7 @@ async function clientTransferRoutes(app: FastifyInstance) {
       { label: "Type", valeur: beneficiary.kind === "INTERNAL" ? "interne" : "externe" },
       { label: "Pays", valeur: nomDuPays(beneficiary.country) },
       { label: "Canal", valeur: libelleCanal(beneficiary.channel) },
-      { label: "Compte EKBANKING", valeur: compteMasque(beneficiary.accountNumber) },
+      { label: "Compte OpenBanking", valeur: compteMasque(beneficiary.accountNumber) },
       { label: "IBAN", valeur: ibanMasque(beneficiary.iban) },
       { label: "BIC", valeur: beneficiary.bic },
       { label: "Transit (CA)", valeur: coordonneeMasquee(beneficiary.transitNumber) },
@@ -911,7 +911,7 @@ async function clientTransferRoutes(app: FastifyInstance) {
           .code(400)
           .send({ error: "Impossible de faire un virement vers le même compte" });
       }
-      // Aucune conversion n'est appliquée nulle part dans EKBANKING : débiter 500 EUR
+      // Aucune conversion n'est appliquée nulle part dans OpenBanking : débiter 500 EUR
       // pour créditer 500 USD inventerait de la valeur. On refuse le mélange.
       if (toAccount.currency !== fromAccount.currency) {
         return reply.code(400).send({

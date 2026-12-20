@@ -761,7 +761,7 @@ export async function genererAttestationIban(d: DonneesIban): Promise<Buffer> {
 
    Le piège réel n'est pas le téléchargement : c'est qu'un document intitulé
    « avis de virement » remis à un fournisseur vaut preuve de paiement, alors
-   qu'un virement en attente peut encore être refusé — et EKBANKING valide à la
+   qu'un virement en attente peut encore être refusé — et OpenBanking valide à la
    main, donc la fenêtre se compte en jours, pas en secondes. On désamorce le
    piège en changeant le TITRE, pas en fermant la porte :
 
@@ -889,7 +889,7 @@ export interface DonneesAvisVirement {
   beneficiaire: {
     nom: string | null;
     iban: string | null;
-    /** Virement interne : numéro du compte EKBANKING crédité. */
+    /** Virement interne : numéro du compte OpenBanking crédité. */
     accountNumber: string | null;
     banque: string | null;
   };

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Bénéficiaires — Admin EKBANKING</title>
+<title>Bénéficiaires — Admin OpenBanking</title>
 <link rel="stylesheet" href="/shared/theme.css" />
 <link rel="stylesheet" href="style.css" />
 <script src="/shared/site-config.js" defer></script>
@@ -118,7 +118,7 @@
       const td = make("td", { class: "coord-cell" });
       if (b.kind === "INTERNAL") {
         td.appendChild(make("code", { text: b.accountNumber || "—" }));
-        td.appendChild(make("div", { class: "hint", style: "margin-top:2px;", text: "Compte EKBANKING" }));
+        td.appendChild(make("div", { class: "hint", style: "margin-top:2px;", text: "Compte OpenBanking" }));
         return td;
       }
 

@@ -180,7 +180,7 @@ async function externalTransferTx(tx: Tx, transferId: string) {
 }
 
 /**
- * Exécute un virement interne (compte EKBANKING → compte EKBANKING) de façon atomique.
+ * Exécute un virement interne (compte OpenBanking → compte OpenBanking) de façon atomique.
  *
  * `tx` permet à l'appelant d'inscrire le mouvement dans SA transaction, pour que la
  * transition d'état du virement et le déplacement d'argent réussissent ou échouent
@@ -191,7 +191,7 @@ export async function executeInternalTransfer(transferId: string, tx?: Tx) {
   return prisma.$transaction((t) => internalTransferTx(t, transferId));
 }
 
-/** Exécute un virement externe (sortie de fonds vers un bénéficiaire hors EKBANKING). */
+/** Exécute un virement externe (sortie de fonds vers un bénéficiaire hors OpenBanking). */
 export async function executeExternalTransfer(transferId: string, tx?: Tx) {
   if (tx) return externalTransferTx(tx, transferId);
   return prisma.$transaction((t) => externalTransferTx(t, transferId));

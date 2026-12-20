@@ -167,7 +167,7 @@ function lireVariable(nom: string): string | undefined {
   return valeur.length > 0 ? valeur : undefined;
 }
 
-/** Assemble l'en-tête From : « "EKBANKING" <banque@exemple.fr> ». */
+/** Assemble l'en-tête From : « "OpenBanking" <banque@exemple.fr> ». */
 function composerFrom(email: string, nom?: string | null): string {
   const propre = (nom ?? "").replace(/["\\\r\n]/g, "").trim();
   return propre ? `"${propre}" <${email}>` : email;
@@ -1284,7 +1284,7 @@ const VARIABLES_COMMUNES: VariableModele[] = [
   {
     cle: "marque",
     description: "Nom de la banque (réglé dans « Site web »)",
-    exemple: "EKBANKING",
+    exemple: "OpenBanking",
   },
   { cle: "date", description: "Date et heure du jour", exemple: "07/08/2026 14:32" },
 ];
@@ -1600,13 +1600,13 @@ async function lireMarqueEmail(): Promise<MarqueEmail> {
       where: { id: SINGLETON_ID },
       select: { brandPrefix: true, brandSuffix: true, logoUrl: true },
     });
-    if (!setting) return { nom: "EKBANKING", logoUrl: null };
+    if (!setting) return { nom: "OpenBanking", logoUrl: null };
     return {
-      nom: `${setting.brandPrefix}${setting.brandSuffix}`.trim() || "EKBANKING",
+      nom: `${setting.brandPrefix}${setting.brandSuffix}`.trim() || "OpenBanking",
       logoUrl: setting.logoUrl,
     };
   } catch {
-    return { nom: "EKBANKING", logoUrl: null };
+    return { nom: "OpenBanking", logoUrl: null };
   }
 }
 

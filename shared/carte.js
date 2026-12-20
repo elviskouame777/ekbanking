@@ -1,5 +1,5 @@
 /* ==========================================================================
-   EKBANKING — LE VISUEL DE LA CARTE BANCAIRE (moteur partagé)
+   OpenBanking — LE VISUEL DE LA CARTE BANCAIRE (moteur partagé)
    --------------------------------------------------------------------------
    Jumeau de /shared/carte.css. Il porte les LISTES BLANCHES (état, gamme,
    format), les libellés français et la construction du dessin de la carte.

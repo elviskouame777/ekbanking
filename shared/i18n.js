@@ -1,5 +1,5 @@
 /**
- * EKBANKING — Internationalisation (Pack 7).
+ * OpenBanking — Internationalisation (Pack 7).
  *
  * Module AUTONOME, aucune dépendance. Expose window.EKI18n avec :
  *   · init()                   — à appeler au boot

@@ -409,7 +409,7 @@ app.setNotFoundHandler(async (request, reply) => {
 });
 
 app.listen({ port: env.port, host: "0.0.0.0" }).then(() => {
-  app.log.info(`EKBANKING API sur http://localhost:${env.port}`);
+  app.log.info(`OpenBanking API sur http://localhost:${env.port}`);
   /* Pack 3 — Ticker qui promeut les virements SCHEDULED → PENDING à l'heure
      dite. Démarre APRÈS que l'API écoute pour que ses propres requêtes vers
      Prisma ne dérangent pas le warmup Fastify. Voir lib/schedulerTransferts.ts. */

@@ -18,7 +18,7 @@
     }
   },
   "sms": {
-    "code_2fa": "Ο κωδικός επαλήθευσης EKBANKING: {{code}}. Ισχύει για {{minutes}} λεπτά.",
+    "code_2fa": "Ο κωδικός επαλήθευσης OpenBanking: {{code}}. Ισχύει για {{minutes}} λεπτά.",
     "virement_recu": "{{banque}}: +{{montant}} ελήφθη από {{expediteur}}. Υπόλοιπο: {{solde}}."
   }
 }

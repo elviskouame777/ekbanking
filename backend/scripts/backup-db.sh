@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Sauvegarde PostgreSQL EKBANKING — à lancer en cron sur le VPS.
+# Sauvegarde PostgreSQL OpenBanking — à lancer en cron sur le VPS.
 #
 # POURQUOI CE SCRIPT (plutôt qu'un paquet cloud)
 #

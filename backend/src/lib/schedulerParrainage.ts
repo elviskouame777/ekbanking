@@ -1,5 +1,5 @@
 /**
- * EKBANKING — Ticker de prime de parrainage (Pack 12).
+ * OpenBanking — Ticker de prime de parrainage (Pack 12).
  *
  * Débloque la prime « 5 000 unités majeures » au titulaire PARRAIN dès
  * qu'un de ses filleuls a effectué son PREMIER VIREMENT émis (statut

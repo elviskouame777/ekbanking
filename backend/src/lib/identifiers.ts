@@ -22,7 +22,7 @@ export function normalizeAccountPrefix(raw?: string | null): string {
 }
 
 /**
- * Numéro de compte interne EKBANKING — pas une IBAN, pas de compat SWIFT.
+ * Numéro de compte interne OpenBanking — pas une IBAN, pas de compat SWIFT.
  *
  * Le préfixe vient des réglages (SiteSetting.accountPrefix) et ne vaut que pour
  * les comptes créés ENSUITE : l'existant n'est jamais renuméroté, les bénéficiaires
@@ -151,7 +151,7 @@ function luhnCheckDigit(digitsWithoutCheck: string): string {
 /**
  * Génère un numéro de carte virtuelle INTERNE uniquement (préfixe 993 —
  * plage "assignation nationale" ISO/IEC 7812, hors réseaux Visa/Mastercard/Amex).
- * Ce n'est PAS un moyen de paiement réel, juste un identifiant interne EKBANKING.
+ * Ce n'est PAS un moyen de paiement réel, juste un identifiant interne OpenBanking.
  */
 export function generateCardNumber(): string {
   const prefix = "993";

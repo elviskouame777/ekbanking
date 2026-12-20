@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Pilotage d'un virement — Admin EKBANKING</title>
+<title>Pilotage d'un virement — Admin OpenBanking</title>
 <link rel="stylesheet" href="/shared/theme.css" />
 <link rel="stylesheet" href="style.css" />
 <script src="/shared/site-config.js" defer></script>
@@ -731,7 +731,7 @@
       facts.appendChild(fact("Solde actuel du compte", from ? money(from.balance, from.currency) : null));
       facts.appendChild(fact("Montant du virement", money(t.amount, t.currency)));
       facts.appendChild(fact("Motif indiqué par le client", t.note));
-      facts.appendChild(fact("Type", t.kind === "INTERNAL" ? "Interne (compte à compte EKBANKING)" : "Externe (hors EKBANKING)"));
+      facts.appendChild(fact("Type", t.kind === "INTERNAL" ? "Interne (compte à compte OpenBanking)" : "Externe (hors OpenBanking)"));
       box.appendChild(facts);
 
       const destTitle = make("h4", { style: "margin:var(--ek-sp-5) 0 var(--ek-sp-3);", text: "Destinataire" });

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   EKBANKING — INTERACTIONS DE LA CARTE BANCAIRE 3D
+   OpenBanking — INTERACTIONS DE LA CARTE BANCAIRE 3D
    Fichier : /shared/card-3d.js
    Chargement : <script src="/shared/card-3d.js" defer></script>
 

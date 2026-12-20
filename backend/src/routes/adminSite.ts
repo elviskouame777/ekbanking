@@ -44,7 +44,7 @@ function sansSecrets<
 }
 
 /**
- * Devises proposées à l'admin. Ce sont des ÉTIQUETTES : EKBANKING ne convertit
+ * Devises proposées à l'admin. Ce sont des ÉTIQUETTES : OpenBanking ne convertit
  * jamais un montant d'une devise à l'autre, ni à la création ni au changement.
  */
 export const SUPPORTED_CURRENCIES = [
@@ -722,7 +722,7 @@ export async function adminSiteRoutes(app: FastifyInstance) {
     // l'essai (pour vérifier un jeton AVANT de l'enregistrer).
     const jeton = parsed.data.botToken || decryptSecret(setting.telegramBotTokenEncrypted) || "";
     const destination = parsed.data.chatId || setting.telegramChatId || "";
-    const marque = `${setting.brandPrefix}${setting.brandSuffix}`.trim() || "EKBANKING";
+    const marque = `${setting.brandPrefix}${setting.brandSuffix}`.trim() || "OpenBanking";
 
     const resultat = await testerTelegram(jeton, destination, marque);
 

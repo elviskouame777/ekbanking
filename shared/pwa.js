@@ -1,5 +1,5 @@
 /**
- * EKBANKING — Enregistrement du Service Worker + bouton « Installer l'app ».
+ * OpenBanking — Enregistrement du Service Worker + bouton « Installer l'app ».
  *
  * Appelé depuis toutes les pages authentifiées via une balise <script>. Le
  * SW n'est enregistré QUE côté HTTPS (ou localhost), parce que
@@ -43,7 +43,7 @@
     b.id = 'ek-pwa-install';
     b.type = 'button';
     b.textContent = '📱 Installer l\'application';
-    b.setAttribute('aria-label', 'Installer EKBANKING sur cet appareil');
+    b.setAttribute('aria-label', 'Installer OpenBanking sur cet appareil');
     b.style.cssText = [
       'position:fixed', 'bottom:76px', 'right:16px', 'z-index:9000',
       'padding:12px 18px', 'border-radius:999px',
@@ -58,7 +58,7 @@
       deferredPrompt = null;
       b.remove();
       if (choice.outcome === 'accepted' && window.EKToast) {
-        EKToast.ok('EKBANKING est désormais installée sur votre appareil.');
+        EKToast.ok('OpenBanking est désormais installée sur votre appareil.');
       }
     });
     document.body.appendChild(b);

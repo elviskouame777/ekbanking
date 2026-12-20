@@ -6,7 +6,7 @@
  * file de validation admin normale (progress: 10).
  *
  * Pourquoi un ticker plutôt qu'un vrai cron système :
- * - EKBANKING s'installe en un `docker compose up` : exiger un cron sur
+ * - OpenBanking s'installe en un `docker compose up` : exiger un cron sur
  *   l'hôte ajouterait une dépendance opérationnelle que l'utilisateur
  *   d'EKPanel n'a pas forcément.
  * - Un setInterval dans le process backend fonctionne dès le conteneur
