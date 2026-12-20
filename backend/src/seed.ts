@@ -1,8 +1,18 @@
 import { prisma } from "./lib/prisma.js";
 import { hashPassword } from "./lib/auth.js";
 import { env } from "./lib/env.js";
-import { SINGLETON_ID, getSiteSetting, nomConseillerParDefaut } from "./lib/siteConfig.js";
+import {
+  SINGLETON_ID,
+  getSiteSetting,
+  nomConseillerParDefaut,
+  THEME_PRESETS_AUTORISES,
+} from "./lib/siteConfig.js";
 import { EMAIL_MODELES } from "./lib/mailer.js";
+
+/* Slug URL-safe (recopié de routes/adminSystemTenants.ts, qu'on ne peut pas
+   importer ici : seed.ts tourne en autonomie sans charger les routes). */
+const SEED_BANK_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SEED_HEX_COULEUR = /^#[0-9A-Fa-f]{6}$/;
 
 /**
  * Administrateur initial. Idempotent : ne fait rien si l'e-mail existe déjà.
@@ -35,17 +45,129 @@ async function seedAdmin() {
      SiteSetting pour que la marque ne soit figée nulle part. */
   const name = env.seedAdminName || (await nomConseillerParDefaut());
 
+  /* Affiliation à la banque initiale si SEED_BANK_SLUG est fourni ET que
+     seedBankInitiale() l'a bien créée au tour précédent. Ne concerne QUE
+     cette toute première création d'admin : plus jamais ensuite, pour les
+     mêmes raisons que le `if (existing) return` ci-dessus — rejouer le seed
+     après un déploiement ne doit pas déplacer les admins de banque. */
+  let bankId: string | null = null;
+  if (env.seedBankSlug) {
+    const banque = await prisma.bank.findUnique({
+      where: { slug: env.seedBankSlug },
+      select: { id: true },
+    });
+    if (banque) bankId = banque.id;
+  }
+
   await prisma.adminUser.create({
     data: {
       email,
       passwordHash: await hashPassword(env.seedAdminPassword),
       name,
       role: "SUPERADMIN",
+      ...(bankId ? { bankId } : {}),
     },
   });
   console.log(
-    `Admin créé: ${env.seedAdminEmail} / ${env.seedAdminPassword} — nom affiché: « ${name} »`
+    `Admin créé: ${env.seedAdminEmail} / ${env.seedAdminPassword} — nom affiché: « ${name} »` +
+      (bankId ? ` — affilié à la banque « ${env.seedBankSlug} »` : "")
   );
+}
+
+/**
+ * BANQUE INITIALE — « 1 instance Docker = 1 banque » (EKPanel).
+ *
+ * Crée la banque dont le slug est passé via SEED_BANK_SLUG, si elle n'existe
+ * pas déjà. Idempotent : sur une base déjà peuplée, ne touche à rien et sort.
+ *
+ * Validations silencieuses (le seed ne crashe JAMAIS le boot) :
+ *   · slug invalide → on refuse en log, pas en exception. Une banque mal
+ *     nommée disparaitrait silencieusement si on acceptait n'importe quoi,
+ *     un log visible permet à l'exploitant de corriger son .env et relancer.
+ *   · couleurs hors #RRGGBB → ignorées, les défauts Prisma tiennent.
+ *   · name vide alors que slug donné → on logge et on sort : un slug sans
+ *     nom lisible ne serait affichable nulle part.
+ */
+async function seedBankInitiale() {
+  const slug = env.seedBankSlug;
+  if (!slug) return; // mode mono-banque classique
+
+  if (!SEED_BANK_SLUG_REGEX.test(slug) || slug.length < 2 || slug.length > 48) {
+    console.warn(
+      `SEED_BANK_SLUG="${slug}" ignoré : slug invalide (2-48 chars, [a-z0-9-], pas de tirets collés).`
+    );
+    return;
+  }
+
+  const name = env.seedBankName;
+  if (!name) {
+    console.warn(`SEED_BANK_SLUG="${slug}" ignoré : SEED_BANK_NAME manquant.`);
+    return;
+  }
+
+  const existante = await prisma.bank.findUnique({
+    where: { slug },
+    select: { id: true, name: true },
+  });
+  if (existante) {
+    console.log(`Banque initiale déjà présente: slug=${slug} (nom=« ${existante.name} »).`);
+    return;
+  }
+
+  /* Couleurs : on ne passe la valeur à Prisma que si elle est valide ;
+     sinon Prisma pose son défaut (#0F4C81 / #F5A623, voir schema.prisma). */
+  const primaryColor = SEED_HEX_COULEUR.test(env.seedBankPrimaryColor)
+    ? env.seedBankPrimaryColor
+    : undefined;
+  const secondaryColor = SEED_HEX_COULEUR.test(env.seedBankSecondaryColor)
+    ? env.seedBankSecondaryColor
+    : undefined;
+
+  await prisma.bank.create({
+    data: {
+      slug,
+      name,
+      ...(primaryColor ? { primaryColor } : {}),
+      ...(secondaryColor ? { secondaryColor } : {}),
+    },
+  });
+  console.log(`Banque initiale créée: slug=${slug}, nom=« ${name} ».`);
+}
+
+/**
+ * THÈME INITIAL — posé une seule fois au tout premier boot.
+ *
+ * Si SEED_SITE_THEME_PRESET nomme un preset connu, on l'écrit dans
+ * SiteSetting. Jamais sur une ligne existante : un déploiement successif
+ * écraserait silencieusement un thème que l'admin aurait changé depuis.
+ * Un preset inconnu est ignoré en log (le code d'affichage retombera de
+ * toute façon sur 'defaut' via bornerPreset).
+ */
+async function seedThemeInitial() {
+  const preset = env.seedSiteThemePreset;
+  if (!preset) return;
+
+  if (!(THEME_PRESETS_AUTORISES as readonly string[]).includes(preset)) {
+    console.warn(
+      `SEED_SITE_THEME_PRESET="${preset}" ignoré : preset inconnu. Valeurs valides : ${THEME_PRESETS_AUTORISES.join(", ")}.`
+    );
+    return;
+  }
+
+  /* getSiteSetting crée la ligne singleton si elle n'existe pas encore. On
+     ne touche au themePreset QUE s'il n'a jamais été posé (== valeur Prisma
+     par défaut, 'defaut'). Tout le reste reste au défaut Prisma. */
+  const setting = await getSiteSetting();
+  if (setting.themePreset && setting.themePreset !== "defaut") {
+    console.log(`Thème déjà choisi (« ${setting.themePreset} ») — SEED_SITE_THEME_PRESET ignoré.`);
+    return;
+  }
+
+  await prisma.siteSetting.update({
+    where: { id: SINGLETON_ID },
+    data: { themePreset: preset },
+  });
+  console.log(`Thème initial posé: « ${preset} ».`);
 }
 
 /**
@@ -212,6 +334,11 @@ async function seedEmailTemplates() {
 }
 
 async function main() {
+  /* L'ordre importe : la banque et le thème AVANT l'admin (seedAdmin lit
+     la Bank pour poser bankId sur le compte initial, et seedThemeInitial
+     doit tourner avant tout affichage dépendant du thème). */
+  await seedBankInitiale();
+  await seedThemeInitial();
   await seedAdmin();
   await seedHeroSlides();
   await seedSiteImages();
