@@ -105,6 +105,32 @@ coupe toutes les sessions d'un rôle en 30 s. Les utilisateurs devront
 se reconnecter. Réservé aux SUPERADMIN, avec motif obligatoire traçable
 dans AuditLog.
 
+## Logs et alertes
+
+**Format.** En développement, Pino rend des lignes lisibles à l'œil nu
+(`pino-pretty`). En production, JSON par ligne — c'est le seul format
+qu'un collecteur (BetterStack, Logtail, Loki, CloudWatch…) sait
+ingérer. Variable d'env `LOG_LEVEL` (défaut `info`) pour ajuster la
+verbosité.
+
+**Request-id.** Chaque requête reçoit un UUID posé dans tous ses logs
+sous `reqId` et renvoyé au client dans le header `x-request-id`. Un
+utilisateur qui copie la réponse à l'équipe support permet de retrouver
+la ligne exacte dans les logs — sans croisement par timestamp et IP.
+
+**Redactions.** Les champs sensibles (mots de passe, tokens, cookies,
+PAN, CVV, PIN, codes OTP, secrets TOTP) sont remplacés par
+`[Redacted]` dans les logs. C'est la défense en profondeur : même si
+une route oublie de masquer avant `log.info({...})`, le secret ne sort
+pas. Voir `backend/src/lib/logger.ts` pour la liste des motifs.
+
+**Alertes 5xx automatiques.** Toute réponse 500+ (handler qui throw ou
+`reply.code(5xx)` nu) déclenche un signalement Telegram sur le canal
+`securite`. Anti-spam : une seule alerte par motif URL + statut +
+nom d'erreur toutes les 5 minutes. Le signalement contient
+l'identifiant de requête, le statut et un extrait du stack. Voir
+`backend/src/lib/httpErrorAlerting.ts`.
+
 Les tests vivent dans `backend/test/` (hors de `src/`, exclus du build
 de production). Ils sont posés par la PR « setup vitest » et couvrent
 pour l'instant les fonctions pures des correctifs de l'audit sécurité :
