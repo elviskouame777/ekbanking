@@ -284,11 +284,19 @@ code, kbd, samp {
 }
 .container > h1:first-child { margin-top: 0; margin-bottom: var(--ek-sp-5); }
 
-/* --- Écran d'authentification (login client, register, login admin) ----- */
+/* --- Écran d'authentification (login client, register, login admin) -----
+   Design INTENTIONNELLEMENT MINIMALISTE. Les banques de référence (La
+   Banque Postale, BNP, Crédit Agricole) servent un formulaire de login
+   compact — une seule chose à faire sur cet écran : saisir ses
+   identifiants. On réduit donc la largeur à 340px et le padding pour
+   éviter l'effet « page marketing » sur un écran de 2 champs. Chaque
+   thème (pro-banque, afrique-premium, banque-privee, neo-sombre) a
+   sa propre règle qui peut redéfinir ces valeurs ; elles ont toutes
+   été ramenées à 360px pour cohérence. */
 .auth-container {
-  max-width: 430px;
-  margin: 7vh auto;
-  padding: clamp(24px, 5vw, 40px);
+  max-width: 340px;
+  margin: 5vh auto;
+  padding: clamp(20px, 4vw, 28px);
   background: var(--ek-white);
   border: 1px solid var(--ek-line);
   border-top: 3px solid var(--ek-green);
@@ -299,9 +307,9 @@ code, kbd, samp {
    soit un <a class="brand"> côté client) : on le traite comme tel. */
 .auth-container h1 {
   margin: 0 0 var(--ek-sp-1);
-  font-size: 1.625rem;
+  font-size: 1.375rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--ek-green);
   text-align: center;
 }
