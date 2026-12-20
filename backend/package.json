@@ -21,6 +21,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "jwt:generate": "node scripts/generate-jwt-secret.mjs"
   },
   "dependencies": {
