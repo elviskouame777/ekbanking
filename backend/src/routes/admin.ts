@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma, SECRETS_CLIENT } from "../lib/prisma.js";
-import { requireAdmin, hashPassword, verifyPassword } from "../lib/auth.js";
+import { requireAdmin, requireAdminSudo, hashPassword, verifyPassword } from "../lib/auth.js";
 import {
   generateAccountNumber,
   generateCardNumber,
@@ -323,8 +323,35 @@ export function ledgerSnapshot(entry: {
   };
 }
 
+/**
+ * ROUTES SENSIBLES qui exigent une revérification 2FA (sudo-token) EN
+ * PLUS de la session admin : crédit/débit manuel, suspension, blocage,
+ * rejet (= suppression douce). On liste ici les patterns Fastify (tels
+ * qu'écrits dans `app.post(...)`) ; le hook ci-dessous compare au
+ * `routeOptions.url` qui garde ces mêmes placeholders (`:id`), non
+ * remplacés par la valeur réelle — donc pas d'injection possible via
+ * l'URL cliente.
+ *
+ * Dossier-cadre : la 2FA admin est OPT-IN (voir schema.prisma). Pour un
+ * admin qui n'a pas activé la 2FA, requireAdminSudo retourne sans
+ * bloquer : la liste ne change rien à son comportement.
+ */
+const ROUTES_ADMIN_SENSIBLES = new Set([
+  "/api/admin/users/:id/suspend",
+  "/api/admin/users/:id/reactivate",
+  "/api/admin/users/:id/reject",
+  "/api/admin/accounts/:id/adjustment",
+  "/api/admin/accounts/:id/toggle-block",
+]);
+
 export async function adminRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAdmin);
+  app.addHook("preHandler", async (request, reply) => {
+    const url = request.routeOptions?.url;
+    if (url && ROUTES_ADMIN_SENSIBLES.has(url)) {
+      await requireAdminSudo(request, reply);
+    }
+  });
 
   // ── KPI ────────────────────────────────────────────────
   // ── Compte administrateur ──────────────────────────────

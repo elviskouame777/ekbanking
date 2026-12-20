@@ -43,22 +43,84 @@ function getCsrfToken() {
 
 const METHODES_SURES = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/* ─── Mode SUDO admin : revérification 2FA sur actions sensibles ───────
+   Les routes /credit, /débit, /suspend, /reactivate, /reject renvoient
+   401 avec code SUDO_REQUIRED, SUDO_INVALID ou SUDO_EXPIRED quand
+   l'admin a activé la 2FA et n'a pas fourni (ou plus) de sudo-token
+   frais. On garde le token en mémoire (pas en localStorage, qui
+   survivrait à un logout et serait lisible par une XSS) et on le
+   rafraîchit à la demande.
+
+   Admins sans 2FA active : le serveur ne renvoie jamais SUDO_REQUIRED,
+   ces hooks dorment. */
+let sudoTokenCourant = null;
+let sudoExpireAt = 0;
+
+function sudoActif() {
+  return sudoTokenCourant && Date.now() < sudoExpireAt;
+}
+
+async function obtenirSudoToken() {
+  if (sudoActif()) return sudoTokenCourant;
+  const code = window.prompt(
+    "Action sensible — saisissez votre code 2FA (6 chiffres ou code de secours) :"
+  );
+  if (!code) throw new Error("Revérification annulée.");
+  const r = await fetch("/api/admin/me/security/sudo", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRF-Token": getCsrfToken() || "",
+    },
+    body: JSON.stringify({ code: code.trim() }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data?.error || "Revérification refusée.");
+  sudoTokenCourant = data.sudoToken;
+  /* Prend une marge de 5 s sur l'expiration serveur : évite d'envoyer
+     un token qui vient juste d'expirer en route. */
+  sudoExpireAt = Date.now() + (data.expiresInSeconds - 5) * 1000;
+  return sudoTokenCourant;
+}
+
 async function api(path, options = {}) {
   const methode = (options.method || "GET").toUpperCase();
   const csrf = METHODES_SURES.has(methode) ? null : getCsrfToken();
-  const res = await fetch(path, {
-    ...options,
-    /* Le cookie HttpOnly part automatiquement en same-origin. credentials
-       explicite pour clarifier l'intention et préparer d'éventuels
-       déploiements cross-subdomain futurs. */
-    credentials: "same-origin",
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(csrf ? { "X-CSRF-Token": csrf } : {}),
-      ...(options.headers || {}),
-    },
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
+
+  async function envoyer(headersSupplementaires = {}) {
+    return fetch(path, {
+      ...options,
+      /* Le cookie HttpOnly part automatiquement en same-origin. credentials
+         explicite pour clarifier l'intention et préparer d'éventuels
+         déploiements cross-subdomain futurs. */
+      credentials: "same-origin",
+      headers: {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        ...(sudoActif() ? { "X-Admin-Sudo": sudoTokenCourant } : {}),
+        ...headersSupplementaires,
+        ...(options.headers || {}),
+      },
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+  }
+
+  let res = await envoyer();
+  if (res.status === 401) {
+    /* Un 401 avec un code sudo = la route est sensible ET soit on n'a
+       pas de sudo, soit il vient d'expirer. On demande un code frais
+       et on retente UNE fois. Sans ce code, on remonte l'erreur telle
+       quelle (c'est une vraie expiration de session). */
+    const data = await res.clone().json().catch(() => ({}));
+    if (data?.code === "SUDO_REQUIRED" || data?.code === "SUDO_EXPIRED" || data?.code === "SUDO_INVALID") {
+      sudoTokenCourant = null;
+      sudoExpireAt = 0;
+      const token = await obtenirSudoToken();
+      res = await envoyer({ "X-Admin-Sudo": token });
+    }
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.formErrors?.[0] || data?.error || `Erreur ${res.status}`);
   return data;
@@ -480,6 +542,7 @@ function renderNav(active) {
     // refreshAdminMessagesBadge plus bas).
     ["messages.html", "Messages", "mail"],
     ["site.html", "Site web", "globe"],
+    ["security.html", "Sécurité", "shield"],
     ["config.html", "Configuration", "settings"],
   ];
   /* Le nom de l'administrateur n'est plus écrit dans la barre : il devient

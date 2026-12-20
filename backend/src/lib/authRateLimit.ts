@@ -708,6 +708,58 @@ const REGLES: Regle[] = [
      */
     statutsRendus: [400, 404],
   },
+  {
+    /**
+     * CONNEXION ADMIN — ÉTAPE 2 (code TOTP ou code de secours).
+     *
+     * Même raisonnement que « code-2fa » côté client : 10 par quart d'heure,
+     * comptage de TOUT (un succès ne doit pas rouvrir le quota — sinon la
+     * boucle « un login + cinq codes » recommence intacte). Le corps ne
+     * porte pas d'email (seulement le challenge et le code), d'où portée
+     * anonyme et facteurIp 3 pour laisser respirer plusieurs admins
+     * derrière une même sortie internet.
+     */
+    nom: "admin-login-2fa",
+    methode: "POST",
+    chemin: /^\/api\/auth\/admin\/login\/totp\/?$/,
+    max: 10,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "anonyme",
+    comptage: "tout",
+    facteurIp: 3,
+  },
+  {
+    /**
+     * REVÉRIFICATION 2FA « SUDO » pour les actions sensibles admin.
+     * Compté au porteur du jeton (session admin active). 5 essais ratés
+     * par quart d'heure — l'admin qui cherche son téléphone redemande
+     * un code, pas trente.
+     */
+    nom: "admin-sudo",
+    methode: "POST",
+    chemin: /^\/api\/admin\/me\/security\/sudo\/?$/,
+    max: 5,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "utilisateur",
+    comptage: "echecs",
+    facteurIp: 1,
+  },
+  {
+    /**
+     * Routes de gestion 2FA côté admin (setup / enable / disable /
+     * backup-codes). Le disable et la régénération de codes exposent des
+     * secrets si on les éprouve ; 5 essais par quart d'heure et par
+     * admin — mêmes bornes que côté client.
+     */
+    nom: "admin-2fa-reglage",
+    methode: "POST",
+    chemin: /^\/api\/admin\/me\/security\/totp\/(enable|disable|backup-codes\/regenerate)\/?$/,
+    max: 5,
+    fenetreMs: QUINZE_MINUTES,
+    portee: "utilisateur",
+    comptage: "echecs",
+    facteurIp: 1,
+  },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
