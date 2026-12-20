@@ -405,6 +405,79 @@
       }
       numeroLigne.appendChild(numeroRetour);
 
+      /* ── BANQUE D'AFFILIATION ─────────────────────────────────────────────
+         Affichée pour tout admin : savoir à quelle banque un client
+         appartient aide à comprendre pourquoi il est dans leur liste
+         (ou pourquoi il n'y est pas). Un SUPERADMIN peut en plus RATTACHER
+         un client à une banque, ou le détacher — un ADMIN affilié n'a
+         jamais la main là-dessus : il verrait de toute façon le client
+         disparaître de sa propre liste s'il tentait un rattachement
+         vers une autre banque. La route refuse le non-SUPERADMIN. */
+      var moi = (typeof getAdmin === "function" ? getAdmin() : null) || {};
+      var estSuperAdmin = moi.role === "SUPERADMIN";
+      var banqueActuelle = user.bank
+        ? user.bank.name + " (" + user.bank.slug + ")"
+        : "Non affilié";
+      var banqueRetour = el("span", { class: "hint", role: "status", style: "margin-left:var(--ek-sp-2);" });
+      var banqueLigne = el("p", {
+        class: "hint",
+        style: "margin:var(--ek-sp-2) 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--ek-sp-2);"
+      }, [
+        txt("Banque : "),
+        el("strong", { text: banqueActuelle })
+      ]);
+
+      if (estSuperAdmin) {
+        var selectBanque = el("select", {
+          class: "input",
+          style: "max-width:260px;",
+          "aria-label": "Rattacher ce client à une banque"
+        });
+        selectBanque.appendChild(el("option", { value: "", text: "— Non affilié —" }));
+        /* La liste des banques ne vit pas dans le HTML : on la va chercher
+           à CHAQUE affichage de la fiche, pour que la création d'une banque
+           ailleurs soit visible ici au prochain refresh. */
+        api("/api/admin/system/banks").then(function (data) {
+          (data.banks || []).forEach(function (b) {
+            var o = el("option", { value: b.id, text: b.name + " (" + b.slug + ")" });
+            if (user.bank && user.bank.id === b.id) o.selected = true;
+            selectBanque.appendChild(o);
+          });
+        }).catch(function () {
+          /* Silencieux : si l'API est indisponible, le sélecteur reste
+             à une seule entrée « Non affilié » et le bouton affichera
+             l'erreur au clic. */
+        });
+        var btnBanque = el("button", {
+          type: "button",
+          class: "secondary",
+          style: "padding:4px 12px;font-size:var(--ek-fs-xs);",
+          text: "Appliquer"
+        });
+        btnBanque.addEventListener("click", function () {
+          var nouvelleBankId = selectBanque.value || null;
+          btnBanque.disabled = true;
+          banqueRetour.textContent = "";
+          api("/api/admin/system/users/" + encodeURIComponent(userId) + "/bank", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ bankId: nouvelleBankId })
+          }).then(function () {
+            banqueRetour.textContent = "Banque mise à jour.";
+            /* Recharger la fiche pour que renderHeader affiche la bonne
+               valeur et que la DB serve de source de vérité. */
+            load();
+          }).catch(function (e) {
+            banqueRetour.textContent = errText(e) || "Impossible de modifier la banque.";
+          }).finally(function () {
+            btnBanque.disabled = false;
+          });
+        });
+        banqueLigne.appendChild(selectBanque);
+        banqueLigne.appendChild(btnBanque);
+        banqueLigne.appendChild(banqueRetour);
+      }
+
       var actions = el("div", { class: "actions" });
 
       /* ── ACCÈS À LA CONVERSATION ──────────────────────────────────────────
@@ -496,7 +569,7 @@
       headerEl.appendChild(el("div", { class: "card" }, [
         el("div", {
           style: "display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--ek-sp-4);"
-        }, [el("div", {}, [title, sub, numeroLigne]), actions])
+        }, [el("div", {}, [title, sub, numeroLigne, banqueLigne]), actions])
       ]));
     }
 

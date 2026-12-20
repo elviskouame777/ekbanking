@@ -4,6 +4,11 @@ import { Prisma } from "@prisma/client";
 import { prisma, SECRETS_CLIENT } from "../lib/prisma.js";
 import { requireAdmin, requireAdminSudo, hashPassword, verifyPassword } from "../lib/auth.js";
 import {
+  scopeWhereUser,
+  requireClientAccessible,
+  bankIdPourFiltrage,
+} from "../lib/scopeUtilisateurs.js";
+import {
   generateAccountNumber,
   generateCardNumber,
   generateCustomerNumber,
@@ -496,14 +501,27 @@ export async function adminRoutes(app: FastifyInstance) {
     });
   });
 
-  app.get("/api/admin/kpi", async () => {
+  app.get("/api/admin/kpi", async (request) => {
+    /* Scope par banque : un admin affilié ne voit que les compteurs de
+       ses clients. SUPERADMIN et admin non affilié voient tout. Les
+       entités « dérivées » (transferts, cartes) se restreignent par
+       la chaîne de FK vers User.bankId. */
+    const bankId = await bankIdPourFiltrage(request);
+    const whereUser = bankId ? { bankId } : {};
+    const whereTransfertUser = bankId ? { account: { user: { bankId } } } : {};
+    const whereCarteUser = bankId ? { account: { user: { bankId } } } : {};
+    const whereCompte = bankId ? { user: { bankId } } : {};
+
     const [pendingUsers, pendingTransfers, pendingCards, activeUsers, accounts] = await Promise.all(
       [
-        prisma.user.count({ where: { status: "PENDING" } }),
-        prisma.transfer.count({ where: { status: "PENDING" } }),
-        prisma.card.count({ where: { status: "PENDING" } }),
-        prisma.user.count({ where: { status: "ACTIVE" } }),
-        prisma.account.findMany({ select: { balance: true, currency: true } }),
+        prisma.user.count({ where: { ...whereUser, status: "PENDING" } }),
+        prisma.transfer.count({ where: { ...whereTransfertUser, status: "PENDING" } }),
+        prisma.card.count({ where: { ...whereCarteUser, status: "PENDING" } }),
+        prisma.user.count({ where: { ...whereUser, status: "ACTIVE" } }),
+        prisma.account.findMany({
+          where: whereCompte,
+          select: { balance: true, currency: true },
+        }),
       ]
     );
 
@@ -533,13 +551,18 @@ export async function adminRoutes(app: FastifyInstance) {
     // entière — un filtre qui ne filtre pas est pire qu'un résultat vide.
     if (typeof numero === "string" && numero.trim() !== "" && !customerNumber) return [];
 
+    /* Restriction par banque pour l'admin affilié. SUPERADMIN et admin
+       non affilié obtiennent un objet vide (= pas de restriction). */
+    const scope = await scopeWhereUser(request);
+
     const users = await prisma.user.findMany({
       where: {
+        ...scope,
         ...(status ? { status: status as never } : {}),
         ...(customerNumber ? { customerNumber } : {}),
       },
       omit: SECRETS_CLIENT,
-      include: { accounts: true },
+      include: { accounts: true, bank: { select: { id: true, slug: true, name: true } } },
       orderBy: { createdAt: "desc" },
     });
     return users.map((user) => ({
@@ -550,10 +573,16 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.get("/api/admin/users/:id", async (request, reply) => {
     const { id } = request.params as { id: string };
+    /* Protection d'accès : 404 explicite si l'admin affilié X tape l'URL
+       d'un client de la banque Y. On ne dévoile pas l'existence. */
+    const acces = await requireClientAccessible(request, reply, id);
+    if (!acces) return;
+
     const user = await prisma.user.findUnique({
       where: { id },
       omit: SECRETS_CLIENT,
       include: {
+        bank: { select: { id: true, slug: true, name: true } },
         accounts: {
           include: {
             cards: {
@@ -687,11 +716,30 @@ export async function adminRoutes(app: FastifyInstance) {
      ═════════════════════════════════════════════════════════════════════════ */
   app.post("/api/admin/users/:id/approve", async (request, reply) => {
     const { id } = request.params as { id: string };
+    const acces = await requireClientAccessible(request, reply, id);
+    if (!acces) return;
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) return reply.code(404).send({ error: "Client introuvable" });
     if (user.status !== "PENDING") {
       return reply.code(409).send({ error: "Ce client n'est pas en attente de validation" });
     }
+
+    /* Auto-affiliation : si l'admin qui approuve est lui-même affilié à
+       une banque et que le client est encore « non affilié » (bankId
+       null), on rattache le client à la banque de l'admin. C'est le
+       point d'entrée naturel : « c'est VOUS qui lui ouvrez son dossier,
+       il devient DONC client de VOTRE banque ». Cas où on ne touche
+       PAS bankId :
+         · l'admin approuveur n'a pas de banque (admin « système »)
+         · le client avait déjà une bankId (ré-approbation après
+           réactivation : ne pas déplacer un client entre banques
+           silencieusement) */
+    const adminQuiApprouve = await prisma.adminUser.findUnique({
+      where: { id: request.auth!.sub },
+      select: { bankId: true },
+    });
+    const bankIdAutoAffilie =
+      adminQuiApprouve?.bankId && !user.bankId ? adminQuiApprouve.bankId : null;
 
     // La devise et le pays d'IBAN viennent des réglages de la banque : le compte
     // créé maintenant prend la devise en vigueur maintenant (jamais rétroactif).
@@ -751,6 +799,9 @@ export async function adminRoutes(app: FastifyInstance) {
           customerNumber,
           decidedAt: new Date(),
           decidedById: request.auth!.sub,
+          /* Auto-affiliation : décidée plus haut. On ne rattache QUE si
+             l'admin a une banque ET que le client n'en avait pas. */
+          ...(bankIdAutoAffilie ? { bankId: bankIdAutoAffilie } : {}),
           /**
            * Dans la MÊME transaction que le passage à ACTIVE : les deux ne
            * peuvent pas diverger, et il n'existe aucun instant où ce dossier
@@ -892,6 +943,9 @@ export async function adminRoutes(app: FastifyInstance) {
     const parsed = reasonSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
 
+    const acces = await requireClientAccessible(request, reply, id);
+    if (!acces) return;
+
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) return reply.code(404).send({ error: "Client introuvable" });
     if (user.status !== "PENDING") {
@@ -916,6 +970,8 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.post("/api/admin/users/:id/suspend", async (request, reply) => {
     const { id } = request.params as { id: string };
+    const acces = await requireClientAccessible(request, reply, id);
+    if (!acces) return;
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) return reply.code(404).send({ error: "Client introuvable" });
     if (user.status !== "ACTIVE") {
@@ -979,6 +1035,9 @@ export async function adminRoutes(app: FastifyInstance) {
       });
     }
     const motif = parsed.data.reason.trim();
+
+    const acces = await requireClientAccessible(request, reply, id);
+    if (!acces) return;
 
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) return reply.code(404).send({ error: "Client introuvable" });

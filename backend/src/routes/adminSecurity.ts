@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireAdmin, hashPassword } from "../lib/auth.js";
+import { requireClientAccessible } from "../lib/scopeUtilisateurs.js";
 import { engendrerCodeProvisoire } from "../lib/codeSecret.js";
 import { logAdminAction } from "../lib/audit.js";
 import { notify } from "../lib/notifications.js";
@@ -222,6 +223,18 @@ function engendrerMotDePasseProvisoire(): string {
 
 export async function adminSecurityRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAdmin);
+
+  /* Multi-banques : TOUTES les routes de ce fichier opèrent sur un
+     client via son :id. Un admin affilié ne doit pouvoir toucher que
+     les clients de sa banque — sinon l'admin de la banque X pourrait
+     réinitialiser le mot de passe d'un client de la banque Y.
+     Le hook s'active sur toute route dont les params portent `id`. */
+  app.addHook("preHandler", async (request, reply) => {
+    const id = (request.params as { id?: string } | undefined)?.id;
+    if (!id) return;
+    const acces = await requireClientAccessible(request, reply, id);
+    if (!acces) return reply; /* réponse déjà envoyée par le helper */
+  });
 
   /**
    * État du second facteur d'un client, pour la fiche du back-office.
