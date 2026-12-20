@@ -2748,6 +2748,174 @@ body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
 
 
 /* ==========================================================================
+   18.5 OVERRIDES QONTO — vitrine blanche
+   --------------------------------------------------------------------------
+   Aligne les 4 sous-pages (quotidien/épargne/emprunter/assurer) sur
+   l'identité Qonto-light établie par la landing refaite (public-site/
+   index.html). Un seul bloc : on NE remplace PAS les règles existantes
+   du §18 — on les écrase par ordre de cascade. Zéro HTML à toucher.
+
+   Charte :
+   · fond général blanc #FFFFFF, zones d'appui beige ivoire #F6F4EE
+   · texte noir #1A1A1A dominant, secondaire gris #6B6B6B
+   · plus aucun aplat vert dans le header, le hero ou le footer
+   · boutons pilule (hérité des tokens PR #46)
+   ========================================================================== */
+
+body > header {
+  /* Header blanc minimaliste, sticky, filet discret au bas. */
+  background: #FFFFFF !important;
+  border-bottom: 1px solid #EDEDED !important;
+  box-shadow: none !important;
+  padding: 16px clamp(16px, 5vw, 32px) !important;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+body > header .brand,
+body > header .brand span {
+  color: #1A1A1A !important;
+  font-weight: 700 !important;
+}
+.site-nav a {
+  color: #6B6B6B !important;
+  font-weight: 500 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  font-size: 0.9375rem !important;
+}
+.site-nav a:hover { color: #1A1A1A !important; }
+.site-nav a[aria-current="page"] {
+  color: #1A1A1A !important;
+  font-weight: 600 !important;
+}
+.site-nav a[aria-current="page"]::after {
+  background: #1A1A1A !important;
+  height: 2px !important;
+}
+/* Burger : neutre, pas de vert. */
+.ek-burger {
+  border-color: #EDEDED !important;
+  color: #1A1A1A !important;
+}
+.ek-burger:hover {
+  background: #F6F4EE !important;
+  border-color: #D6D6D6 !important;
+  color: #1A1A1A !important;
+}
+
+/* HERO DE RUBRIQUE — plus de bande verte, hero blanc centré type Qonto. */
+.rub-hero {
+  background: #FFFFFF !important;
+  border-bottom: 1px solid #EDEDED !important;
+  padding: clamp(64px, 11vh, 128px) 0 clamp(56px, 10vh, 112px) !important;
+  text-align: center;
+}
+.rub-hero .ek-wrap { display: flex; flex-direction: column; align-items: center; }
+.rub-hero-text { max-width: 44rem; margin: 0 auto; text-align: center; }
+.rub-eyebrow {
+  color: #8E8E8E !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.08em !important;
+  font-size: 0.75rem !important;
+  font-weight: 600 !important;
+}
+.rub-hero h1 {
+  color: #1A1A1A !important;
+  font-weight: 700 !important;
+  font-size: clamp(2.5rem, 1.5rem + 4vw, 5rem) !important;
+  letter-spacing: -0.035em !important;
+  line-height: 1.02 !important;
+  margin: 0.5rem auto 1rem !important;
+  max-width: 20ch;
+}
+.rub-hero p {
+  color: #6B6B6B !important;
+  font-size: 1.125rem !important;
+  line-height: 1.55 !important;
+  max-width: 44ch;
+  margin: 0 auto 2rem !important;
+}
+/* CTAs du hero en pilule noir/outline. */
+.rub-hero .btn,
+.rub-hero .btn.primary {
+  border-radius: 999px !important;
+  padding: 14px 28px !important;
+  background: #1A1A1A !important;
+  color: #fff !important;
+  border: 1px solid #1A1A1A !important;
+  box-shadow: none !important;
+  font-weight: 600 !important;
+}
+.rub-hero .btn.secondary,
+.rub-hero .btn.ghost {
+  background: #fff !important;
+  color: #1A1A1A !important;
+  border: 1px solid #1A1A1A !important;
+}
+
+/* FOOTER DE LA VITRINE — plus de fond vert sombre, Qonto clair. */
+body > footer {
+  background: #FFFFFF !important;
+  color: #1A1A1A !important;
+  border-top: 1px solid #EDEDED !important;
+  padding: 56px clamp(16px, 5vw, 32px) 32px !important;
+  box-shadow: none !important;
+}
+.foot-brand,
+.foot-brand span,
+.foot-title { color: #1A1A1A !important; }
+.foot-brand:hover { color: #1A1A1A !important; }
+.foot-text,
+.foot-contact,
+.foot-note,
+.foot-legal {
+  color: #6B6B6B !important;
+}
+.foot-links a,
+.foot-legal a,
+.foot-contact a {
+  color: #6B6B6B !important;
+  text-decoration: none !important;
+}
+.foot-links a:hover,
+.foot-legal a:hover,
+.foot-contact a:hover {
+  color: #1A1A1A !important;
+  text-decoration: underline !important;
+}
+
+/* CARTES DE RUBRIQUE — hover lift noir, pas de glow mint. */
+.ek-rubrique {
+  background: #FFFFFF !important;
+  border: 1px solid #EDEDED !important;
+  border-radius: 20px !important;
+  box-shadow: none !important;
+  padding: 28px !important;
+  transition: transform 180ms cubic-bezier(.16,1,.3,1),
+              box-shadow 180ms cubic-bezier(.16,1,.3,1),
+              border-color 180ms cubic-bezier(.16,1,.3,1) !important;
+}
+.ek-rubrique:hover {
+  transform: translateY(-4px) !important;
+  box-shadow: 0 20px 40px -20px rgba(0,0,0,0.12) !important;
+  border-color: #D6D6D6 !important;
+}
+.ek-rubrique:hover h3 { color: #1A1A1A !important; }
+.ek-rubrique .ek-rubrique-go {
+  color: #1A1A1A !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  font-weight: 600 !important;
+  font-size: 0.9375rem !important;
+}
+.ek-rubrique.is-current {
+  background: #F6F4EE !important;
+  border-color: #E8E3D3 !important;
+}
+
+
+/* ==========================================================================
    19. PIED DE PAGE DE L'ESPACE CLIENT — <footer class="pied-client">
    Construit par shared/pied-client.js et posé en ENFANT DIRECT de <body> :
    il hérite donc SANS UNE LIGNE DE PLUS de `body > footer` (§12) — aplat
