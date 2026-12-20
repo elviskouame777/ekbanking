@@ -60,85 +60,81 @@ body.auth-page {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: var(--ek-sp-5);
+  gap: 24px;
   padding: clamp(40px, 7vh, 72px) clamp(28px, 5vw, 64px);
-  background:
-    radial-gradient(120% 90% at 8% 0%, rgba(92, 167, 133, 0.26), transparent 62%),
-    var(--ek-green);
-  color: var(--ek-on-green-muted);
+  background: linear-gradient(145deg, #0C1414 0%, #213A38 100%);
+  color: #9CA3AF;
 }
 
-/* La marque est reprise du thème : on ne change que sa couleur sur le vert. */
 .auth-aside .brand {
-  font-size: 1.35rem;
+  font-size: 1.125rem;
   color: var(--ek-white);
+  font-weight: 700;
 }
 .auth-aside .brand:hover { color: var(--ek-white); }
-.auth-aside .brand span { color: var(--ek-on-green-accent); }
+.auth-aside .brand span { color: var(--ek-mint); font-weight: 700; }
 
-/* Accroche configurable (data-ek="tagline") : sur-titre collé au logotype,
-   et non un paragraphe de corps de texte — d'où la spécificité qui prend le
-   pas sur `.auth-aside p`. Si l'accroche est vide, site-config.js masque
-   l'élément en display:none ; rien ne dépend donc de sa présence. */
 .auth-aside .auth-tagline {
   max-width: 44ch;
-  margin: calc(-1 * var(--ek-sp-3)) 0 0;
-  color: var(--ek-on-green-accent);
-  font-size: var(--ek-fs-xs);
+  margin: 0;
+  color: #9CA3AF;
+  font-size: 0.75rem;
   font-weight: 500;
-  letter-spacing: var(--ek-track-caps);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   line-height: 1.5;
 }
 
 .auth-aside h2 {
   max-width: 15ch;
-  margin: 0;
+  margin: 24px 0 0;
   color: var(--ek-white);
-  font-size: clamp(1.6rem, 1.1rem + 1.5vw, var(--ek-fs-h2));
-  font-weight: 300;
-  line-height: 1.22;
+  font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
 }
 
 .auth-aside p {
   max-width: 46ch;
   margin: 0;
-  color: var(--ek-on-green-muted);
-  font-size: var(--ek-fs-base);
+  color: #9CA3AF;
+  font-size: 1rem;
+  line-height: 1.7;
 }
 
-/* --- Puces de réassurance : coche menthe, filets discrets --------------- */
+/* Puces de réassurance : coche menthe, filets discrets */
 .auth-points {
   display: grid;
-  gap: var(--ek-sp-3);
+  gap: 12px;
   margin: 0;
-  padding: var(--ek-sp-4) 0 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 16px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
   list-style: none;
 }
 .auth-points li {
   position: relative;
   padding-left: 28px;
-  color: var(--ek-white);
-  font-size: var(--ek-fs-sm);
-  line-height: 1.55;
+  color: #D1D5DB;
+  font-size: 0.875rem;
+  line-height: 1.6;
 }
 .auth-points li::before {
   content: "✓";
   position: absolute;
   left: 0;
   top: 0;
-  color: var(--ek-on-green-accent);
+  color: var(--ek-mint);
   font-size: 0.95rem;
-  font-weight: 600;
-  line-height: 1.55;
+  font-weight: 700;
+  line-height: 1.6;
 }
 
 .auth-legal {
   margin: 0;
-  color: var(--ek-on-green-muted);
-  font-size: var(--ek-fs-xs);
-  letter-spacing: 0.03em;
+  color: #6B7280;
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
   line-height: 1.6;
 }
 
@@ -163,6 +159,8 @@ body.auth-page {
   justify-content: center;
   padding: clamp(32px, 6vh, 64px) clamp(20px, 4vw, 56px);
   background: var(--ek-white);
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .auth-split .auth-container {
@@ -179,11 +177,12 @@ body.auth-page {
 /* Ici le <h1> n'est plus le logotype (il vit dans le panneau vert) : c'est
    un vrai titre de page, léger et aligné à gauche. */
 .auth-split .auth-container h1 {
-  margin: 0 0 var(--ek-sp-2);
+  margin: 0 0 8px;
   color: var(--ek-ink);
-  font-size: clamp(1.5rem, 1.1rem + 1.2vw, 1.75rem);
-  font-weight: 300;
-  letter-spacing: -0.005em;
+  font-size: clamp(1.5rem, 1.1rem + 1.2vw, 1.875rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
   text-align: left;
 }
 
@@ -192,8 +191,9 @@ body.auth-page {
 
 .auth-sub {
   margin: 0;
-  color: var(--ek-gray);
-  font-size: var(--ek-fs-sm);
+  color: #6B7280;
+  font-size: 0.9375rem;
+  line-height: 1.6;
 }
 
 .auth-split .auth-container form { margin-top: var(--ek-sp-5); }

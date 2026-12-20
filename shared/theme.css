@@ -211,12 +211,13 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--ek-white);
+  background: #F9FAFB;
   color: var(--ek-ink);
   font-family: var(--ek-font);
   font-size: var(--ek-fs-base);
   font-weight: 400;
   line-height: var(--ek-lh);
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
   /* Un IBAN, un email ou un numéro de compte sont des chaînes SANS espace :
      sur un écran de 320 px ils élargiraient la page entière. On autorise la
      coupure en dernier recours — `white-space: nowrap` continue de primer
@@ -232,17 +233,17 @@ img, svg, video { max-width: 100%; height: auto; }
 
 hr { border: 0; border-top: 1px solid var(--ek-line); margin: var(--ek-sp-5) 0; }
 
-/* --- Titres : LÉGERS. C'est la signature du modèle. --------------------- */
+/* Titres — hiérarchie solide type Stripe/Linear : bold, serré, lisible. */
 h1, h2, h3, h4 {
   color: var(--ek-ink);
   margin: 0 0 var(--ek-sp-4);
   line-height: var(--ek-lh-tight);
-  letter-spacing: -0.005em;
+  letter-spacing: -0.02em;
 }
-h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, var(--ek-fs-h1)); font-weight: 300; }
-h2 { font-size: clamp(1.5rem, 1.1rem + 1.4vw, var(--ek-fs-h2)); font-weight: 400; line-height: 1.2; }
-h3 { font-size: var(--ek-fs-h3); font-weight: 600; letter-spacing: 0; }
-h4 { font-size: 1rem; font-weight: 600; }
+h1 { font-size: clamp(1.5rem, 1rem + 1.5vw, 1.875rem); font-weight: 700; }
+h2 { font-size: clamp(1.25rem, 0.9rem + 1vw, 1.5rem); font-weight: 600; line-height: 1.25; }
+h3 { font-size: 1.125rem; font-weight: 600; letter-spacing: -0.01em; }
+h4 { font-size: 1rem; font-weight: 600; letter-spacing: -0.005em; }
 
 p { margin: 0 0 var(--ek-sp-4); }
 p:last-child { margin-bottom: 0; }
@@ -424,9 +425,10 @@ body > header {
   justify-content: space-between;
   gap: var(--ek-sp-4);
   flex-wrap: wrap;
-  padding: 16px clamp(16px, 4vw, 40px);
+  padding: 14px clamp(20px, 4vw, 40px);
   background: var(--ek-white);
-  border-bottom: 1px solid var(--ek-line);
+  border-bottom: 1px solid #E5E7EB;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
   position: sticky;
   top: 0;
   z-index: 40;
@@ -437,15 +439,16 @@ body > header {
    ferait de « EK » un item séparé et empilerait le logotype sur 2 ou 3
    lignes : inline-block + small en block donne exactement le rendu voulu. */
 .brand {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   line-height: 1.1;
-  font-size: 1.2rem;
+  font-size: 1.0625rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--ek-green);
+  letter-spacing: -0.01em;
+  color: var(--ek-ink);
   text-decoration: none;
 }
-.brand:hover { color: var(--ek-green); text-decoration: none; }
+.brand:hover { color: var(--ek-ink); text-decoration: none; }
 /* Logo téléversé par l'administrateur (data-ek="logo") : posé en premier
    enfant de .brand, il précède le nom écrit sur la même ligne.
 
@@ -473,15 +476,19 @@ body > header {
   margin-right: var(--ek-sp-2);
   vertical-align: middle;
 }
-.brand span { color: var(--ek-mint-ink); font-weight: 400; }
+.brand span { color: var(--ek-green); font-weight: 700; }
 .brand small {
-  display: block;
-  margin-top: 3px;
-  font-size: 0.5625rem;
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  background: #F3F4F6;
+  border-radius: 4px;
+  font-size: 0.6875rem;
   font-weight: 600;
-  letter-spacing: 0.20em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--ek-gray);
+  color: #6B7280;
+  vertical-align: middle;
 }
 
 /* --- Navigation : libellés en petites capitales (repère Saham) --------- */
@@ -498,15 +505,13 @@ body > header nav a {
   position: relative;
   display: inline-flex;
   align-items: center;
-  /* 44 px de haut : c'est la cible tactile minimale. Le padding vertical
-     seul donnait 34 px — un doigt rate une cible de cette hauteur. */
   min-height: 44px;
   padding: 8px 0;
-  color: var(--ek-ink-soft);
-  font-size: var(--ek-fs-xs);
+  color: #4B5563;
+  font-size: 0.875rem;
   font-weight: 500;
-  letter-spacing: var(--ek-track-caps);
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   text-decoration: none;
   white-space: nowrap;
   transition: color var(--ek-t-fast);
@@ -751,15 +756,15 @@ label:has(> textarea) { margin-bottom: 0; }
 
 input, select, textarea {
   width: 100%;
-  padding: 11px 14px;
+  padding: 10px 14px;
   background: var(--ek-field);
-  border: 1px solid var(--ek-field-line);
+  border: 1px solid #D1D5DB;
   border-radius: var(--ek-r-field);
   color: var(--ek-ink);
   font-family: var(--ek-font);
   font-size: var(--ek-fs-base);
   font-weight: 400;
-  line-height: 1.4;
+  line-height: 1.5;
   transition: border-color var(--ek-t-fast), box-shadow var(--ek-t-fast);
 }
 
@@ -771,7 +776,7 @@ input:hover, select:hover, textarea:hover { border-color: var(--ek-field-line-ho
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--ek-green);
-  box-shadow: var(--ek-focus-ring);
+  box-shadow: 0 0 0 3px rgba(33, 58, 56, 0.08);
 }
 input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 3px solid var(--ek-focus);
@@ -834,11 +839,11 @@ legend {
 
 .card {
   background: var(--ek-white);
-  border: 1px solid var(--ek-line);
+  border: 1px solid #E5E7EB;
   border-radius: var(--ek-r-card);
   padding: var(--ek-sp-5);
   margin-bottom: var(--ek-sp-4);
-  box-shadow: var(--ek-shadow-none);
+  box-shadow: var(--ek-shadow-soft);
   /* Bloc conteneur pour les descendants en position:absolute
      (.visually-hidden des <th> d'actions) : sans lui, ils échappent au
      rognage du conteneur de défilement et élargissent la PAGE entière
@@ -926,28 +931,29 @@ th {
   font-weight: 600;
 }
 thead th {
-  padding: 10px 12px;
-  background: transparent;
-  border-bottom: 1px solid var(--ek-line-strong);
-  color: var(--ek-gray-strong);
-  font-size: var(--ek-fs-xs);
+  padding: 12px 16px;
+  background: #F9FAFB;
+  border-bottom: 1px solid #E5E7EB;
+  color: #6B7280;
+  font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: var(--ek-track-caps);
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   text-align: left;
   white-space: nowrap;
 }
 
 td {
-  padding: 14px 12px;
+  padding: 16px;
   text-align: left;
   vertical-align: middle;
-  border-bottom: 1px solid var(--ek-line);
+  border-bottom: 1px solid #F3F4F6;
   font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
 }
 
 tbody tr { transition: background-color var(--ek-t-fast); }
-tbody tr:hover { background: var(--ek-cream-soft); }
+tbody tr:hover { background: #F9FAFB; }
 tbody tr:last-child td { border-bottom: 0; }
 
 caption {
@@ -964,15 +970,17 @@ caption {
    ========================================================================== */
 
 .badge {
-  display: inline-block;
-  padding: 4px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
   border: 1px solid transparent;
-  border-radius: var(--ek-r-pill);
-  background: var(--ek-info-bg);
-  color: var(--ek-info-ink);
-  font-size: var(--ek-fs-xs);
+  border-radius: 6px;
+  background: #F3F4F6;
+  color: #374151;
+  font-size: 0.6875rem;
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.02em;
   line-height: 1.5;
   text-transform: uppercase;
   text-decoration: none;
@@ -1084,28 +1092,33 @@ h1 .badge, h2 .badge, h3 .badge { font-size: var(--ek-fs-xs); }
 
 .kpi {
   background: var(--ek-white);
-  border: 1px solid var(--ek-line);
-  border-top: 3px solid var(--ek-green);
+  border: 1px solid #E5E7EB;
   border-radius: var(--ek-r-card);
-  padding: var(--ek-sp-5);
+  padding: 20px 24px;
+  box-shadow: var(--ek-shadow-soft);
+  transition: box-shadow var(--ek-t), border-color var(--ek-t);
 }
-.kpi .value {
-  display: block;
-  font-size: 2rem;
-  font-weight: 300;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-  color: var(--ek-green);
+.kpi:hover {
+  border-color: #D1D5DB;
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.08);
 }
 .kpi .label {
   display: block;
-  margin-top: var(--ek-sp-2);
-  font-size: var(--ek-fs-xs);
+  font-size: 0.75rem;
   font-weight: 500;
-  letter-spacing: var(--ek-track-caps);
+  letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--ek-gray);
+  color: #6B7280;
+  margin-bottom: 8px;
+}
+.kpi .value {
+  display: block;
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ek-ink);
 }
 
 
