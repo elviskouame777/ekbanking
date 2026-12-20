@@ -269,22 +269,38 @@ async function ekTelechargerFichier(url, nomParDefaut, statusEl, boutons, succes
    libellé accessible (data-icon-label) et une infobulle (title).
    ===================================================================== */
 
+/* Regroupement en 6 entrées principales — avant on en avait ONZE sur une
+   seule ligne, l'utilisateur ne retrouvait rien. La hiérarchie est celle
+   d'une banque en ligne classique : Comptes → Virer → Cartes → Services
+   (outils satellites) → Dossier → Messagerie. Les enfants s'affichent
+   dans un menu déroulant au survol ou au focus clavier. */
 const NAV_ITEMS = [
   { href: "dashboard.html", label: "Comptes", icon: "wallet", i18nKey: "nav.accounts" },
-  { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users", i18nKey: "nav.beneficiaries" },
-  { href: "transfer.html", label: "Virements", icon: "transfer", i18nKey: "nav.transfers" },
+  {
+    label: "Virer",
+    icon: "transfer",
+    /* Raccourci au clic sur l'entrée parent : la page la plus utilisée du
+       groupe. Le sous-menu reste disponible pour les deux autres. */
+    href: "transfer.html",
+    children: [
+      { href: "transfer.html", label: "Nouveau virement", icon: "transfer", i18nKey: "nav.transfers" },
+      { href: "beneficiaries.html", label: "Bénéficiaires", icon: "users", i18nKey: "nav.beneficiaries" },
+      { href: "rib-qr.html", label: "Mon RIB", icon: "qr" },
+    ],
+  },
   { href: "cards.html", label: "Cartes", icon: "card", i18nKey: "nav.cards" },
-  /* Pack 10 — Membres du compte. */
-  { href: "membres.html", label: "Membres", icon: "users" },
-  /* Pack 11 — RIB QR + Parrainage. */
-  { href: "rib-qr.html", label: "Mon RIB", icon: "qr" },
-  { href: "parrainage.html", label: "Parrainage", icon: "users" },
-  /* Pack 5 — Simulateur de prêt. */
-  { href: "simulateur.html", label: "Simulateur prêt", icon: "calculator", i18nKey: "nav.simulator" },
-  /* Pack 4 — Budget. */
-  { href: "budget.html", label: "Budget", icon: "chart", i18nKey: "nav.budget" },
+  {
+    label: "Services",
+    icon: "chart",
+    children: [
+      { href: "membres.html", label: "Membres du compte", icon: "users" },
+      { href: "parrainage.html", label: "Parrainage", icon: "users" },
+      { href: "simulateur.html", label: "Simulateur de prêt", icon: "calculator", i18nKey: "nav.simulator" },
+      { href: "budget.html", label: "Budget", icon: "chart", i18nKey: "nav.budget" },
+    ],
+  },
   { href: "documents.html", label: "Mon dossier", icon: "document", i18nKey: "nav.documents" },
-  { href: "messages.html", label: "Messages", icon: "mail", id: "nav-messages", badgeId: "nav-messages-count", i18nKey: "nav.messages" },
+  { href: "messages.html", label: "Messagerie", icon: "mail", id: "nav-messages", badgeId: "nav-messages-count", i18nKey: "nav.messages" },
 ];
 
 /**
@@ -346,22 +362,82 @@ function renderNav(active) {
   // Les libellés sont écrits ici, jamais reçus de l'API.
   // Pas de <span> autour du texte : .nav span est réservé (theme.css) et
   // forcerait la couleur du libellé.
+  //
+  // Un item avec children[] devient un bouton déroulant : au survol/focus,
+  // un menu absolute s'ouvre sous lui. L'item parent reste cliquable si on
+  // lui a donné un href (raccourci vers la page phare du groupe) ; sinon
+  // c'est un <button>, inerte au clic hors sous-menu.
   NAV_ITEMS.forEach((item) => {
+    const texte = (window.EKI18n && item.i18nKey) ? window.EKI18n.t(item.i18nKey) : item.label;
+
+    if (item.children && item.children.length) {
+      /* Wrapper .nav-group — porte le sous-menu, intercepte le survol. */
+      const group = document.createElement("span");
+      group.className = "nav-group";
+
+      const head = document.createElement("a");
+      head.href = item.href || "#";
+      if (!item.href) {
+        head.setAttribute("role", "button");
+        head.addEventListener("click", (e) => e.preventDefault());
+      }
+      head.className = "nav-group-head";
+      head.setAttribute("aria-haspopup", "menu");
+      head.setAttribute("aria-expanded", "false");
+      head.appendChild(document.createTextNode(texte));
+      /* Chevron dessiné en CSS (::after) : pas d'icône SVG supplémentaire
+         à charger pour un signe aussi minime. */
+      /* Souligné noir si un des enfants est la page courante. */
+      const activeChild = item.children.some((c) => c.href === active);
+      if (activeChild || (item.href && active === item.href)) {
+        head.classList.add("active");
+      }
+      group.appendChild(head);
+
+      const panel = document.createElement("div");
+      panel.className = "nav-group-panel";
+      panel.setAttribute("role", "menu");
+      item.children.forEach((child) => {
+        const link = document.createElement("a");
+        link.href = child.href;
+        link.className = "nav-group-item";
+        link.setAttribute("role", "menuitem");
+        link.setAttribute("data-icon", child.icon || "chevron");
+        const childText = (window.EKI18n && child.i18nKey) ? window.EKI18n.t(child.i18nKey) : child.label;
+        link.appendChild(document.createTextNode(childText));
+        if (child.i18nKey) link.setAttribute("data-i18n", child.i18nKey);
+        if (active === child.href) {
+          link.classList.add("active");
+          link.setAttribute("aria-current", "page");
+        }
+        panel.appendChild(link);
+      });
+      group.appendChild(panel);
+
+      /* Ouverture au focus clavier de la head, fermeture quand le focus
+         quitte le groupe entier. Le hover est géré en CSS pur. */
+      head.addEventListener("focus", () => head.setAttribute("aria-expanded", "true"));
+      group.addEventListener("focusout", (e) => {
+        if (!group.contains(e.relatedTarget)) {
+          head.setAttribute("aria-expanded", "false");
+        }
+      });
+
+      el.appendChild(group);
+      return;
+    }
+
     const a = document.createElement("a");
     a.href = item.href;
     if (item.id) a.id = item.id;
     a.setAttribute("data-icon", item.icon);
-    /* Pack 7 — i18n : le libellé est résolu à l'affichage via EKI18n.t(),
-       avec fallback immédiat sur le texte français si i18n n'est pas
-       disponible (script non chargé, dictionnaire absent). */
-    const texte = (window.EKI18n && item.i18nKey) ? window.EKI18n.t(item.i18nKey) : item.label;
     a.appendChild(document.createTextNode(texte));
     if (item.i18nKey) a.setAttribute("data-i18n", item.i18nKey);
     if (active === item.href) {
       a.className = "active";
       a.setAttribute("aria-current", "page");
     }
-    /* Pastille de comptage sur une entrée TEXTE (« Messages »).
+    /* Pastille de comptage sur une entrée TEXTE (« Messagerie »).
        <i> et non <span> : theme.css force la couleur de tout .nav span, et le
        masque même sous 520px. La pastille est aria-hidden — le compte est
        repris dans l'aria-label du lien, pour n'être annoncé qu'une fois. */

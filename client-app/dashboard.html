@@ -882,27 +882,27 @@
       main.appendChild(head);
 
       // --- IBAN, juste sous le numéro de compte -----------------------
+      //
+      // Décision : plus de bouton « Copier » dédié. L'IBAN est rendu avec
+      // user-select:all (style theme.css) ; un simple triple-clic ou Cmd+A
+      // le sélectionne en entier, le Cmd+C système copie. La chaîne
+      // numérique à double-cliquer est un geste bancaire courant et évite
+      // un contrôle de plus sur la carte héros, aligné sur l'épure Qonto.
       const ibanRow = el("div", "account-iban");
       const iban = a.iban || null;
       if (iban) {
         // L'intitulé « IBAN » n'a de sens qu'en face d'une valeur : sans IBAN,
         // seule la mention d'attente s'affiche, sans étiquette orpheline.
         ibanRow.appendChild(el("span", "account-iban-key", "IBAN"));
-        ibanRow.appendChild(el("span", "account-iban-val num", a.ibanFormate || groupIban(iban)));
-        const btn = el("button", "iban-copy");
-        btn.type = "button";
-        /* L'icône accompagne un libellé : elle reste décorative (aria-hidden,
-           posé par icons.js). Le sens est porté par l'aria-label du bouton. */
-        btn.setAttribute("data-icon", "copy");
-        const label = el("span", "iban-copy-label", "Copier");
-        btn.appendChild(label);
-        const status = el("span", "visually-hidden");
-        status.setAttribute("role", "status");
-        status.setAttribute("aria-live", "polite");
-        btn.setAttribute("aria-label", `Copier l'IBAN du compte ${a.accountNumber}`);
-        btn.addEventListener("click", () => copyIban(iban, label, status));
-        ibanRow.appendChild(btn);
-        ibanRow.appendChild(status);
+        const val = el("span", "account-iban-val num", a.ibanFormate || groupIban(iban));
+        /* Sélectionnable d'un clic : le user-select:all de theme.css fait
+           que CLIC = sélection totale ; l'utilisateur fait Cmd+C/Ctrl+C
+           pour copier. Plus de bouton dédié. */
+        val.tabIndex = 0;
+        val.setAttribute("role", "textbox");
+        val.setAttribute("aria-readonly", "true");
+        val.setAttribute("aria-label", `IBAN du compte ${a.accountNumber}`);
+        ibanRow.appendChild(val);
       } else {
         ibanRow.appendChild(el("span", "account-iban-pending", "IBAN en cours d'attribution"));
       }

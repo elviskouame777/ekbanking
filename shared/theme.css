@@ -548,6 +548,131 @@ body > header nav a:hover::after { transform: scaleX(1); }
 .nav a.active { color: var(--ek-ink); font-weight: 600; }
 .nav a.active::after { transform: scaleX(1); }
 
+/* --------------------------------------------------------------------
+   Sous-menus déroulants (.nav-group) — aligné sur la nav Qonto
+   -------------------------------------------------------------------- */
+
+.nav-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* La tête du groupe est une .nav a classique + un chevron CSS. */
+.nav-group-head::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg) translate(-2px, -2px);
+  opacity: 0.65;
+  transition: transform var(--ek-t-fast);
+  /* Remplace le filet .nav a::after, inutile ici car le soulignage
+     est porté par .nav-group-head.active uniquement. */
+  background: none !important;
+  position: static !important;
+}
+.nav-group:hover .nav-group-head::after,
+.nav-group:focus-within .nav-group-head::after {
+  transform: rotate(45deg) translate(-1px, -3px);
+  opacity: 1;
+}
+
+/* Soulignage filet noir seulement si la tête OU un de ses enfants est actif. */
+.nav-group-head.active { color: var(--ek-ink); font-weight: 600; }
+
+/* Panneau : une carte blanche flottante sous la tête. */
+.nav-group-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -8px;
+  min-width: 220px;
+  padding: 8px;
+  background: var(--ek-white);
+  border: 1px solid #EDEDED;
+  border-radius: 14px;
+  box-shadow: 0 20px 40px -20px rgba(0, 0, 0, 0.18);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 150ms var(--ek-ease), transform 150ms var(--ek-ease), visibility 150ms;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav-group:hover .nav-group-panel,
+.nav-group:focus-within .nav-group-panel,
+.nav-group-head[aria-expanded="true"] + .nav-group-panel {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+/* Zone pont invisible : évite que le menu se ferme quand le curseur
+   traverse le pixel vide entre la tête et le panneau. */
+.nav-group::before {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 10px;
+  pointer-events: none;
+}
+.nav-group:hover::before { pointer-events: auto; }
+
+/* Items du panneau — coins arrondis, hover crème. */
+.nav-group-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  color: var(--ek-ink);
+  text-decoration: none;
+  font-size: 0.875rem;
+  font-weight: 500;
+  border-radius: 10px;
+  white-space: nowrap;
+  transition: background var(--ek-t-fast);
+  /* Reset du filet .nav a::after. */
+  position: relative;
+}
+.nav-group-item::after { display: none; }
+.nav-group-item:hover,
+.nav-group-item:focus-visible {
+  background: #F6F4EE;
+  color: var(--ek-ink);
+}
+.nav-group-item.active {
+  background: #F4F4F4;
+  color: var(--ek-ink);
+  font-weight: 600;
+}
+
+/* Icône du menu-item (si présente) : neutre, discrète. */
+.nav-group-item svg { width: 16px; height: 16px; flex-shrink: 0; color: #6B6B6B; }
+
+@media (max-width: 720px) {
+  /* Sous un format mobile, les sous-menus deviennent déployés en place —
+     pas de hover disponible, et un faux-dropdown gênerait le scroll. */
+  .nav-group { display: block; width: 100%; }
+  .nav-group-panel {
+    position: static;
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    box-shadow: none;
+    border: none;
+    padding: 4px 0 8px 16px;
+    min-width: 0;
+  }
+  .nav-group-head::after { display: none; }
+}
+
 /* Le nom de l'utilisateur est injecté par renderNav() AVEC un style EN LIGNE
    (color:var(--text-dim);font-size:0.85rem). Deux protections cumulées :
    1) la variable --text-dim est redéfinie dans body.admin .topbar (§13) ;
