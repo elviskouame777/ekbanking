@@ -1733,7 +1733,14 @@ model SiteSetting {
   /// Mode `image` sans fichier téléversé ⇒ repli automatique sur `degrade`
   /// décidé dans siteConfig.ts (comme le repli déjà codé pour logoDisplayMode) :
   /// une image manquante ne doit jamais faire disparaître le fond.
-  loginBackgroundMode String  @default("degrade")
+  ///
+  /// Défaut `aucun` (et non `degrade`) : le gradient vert foncé est pensé
+  /// pour être combiné avec un preset de thème qui force les textes du
+  /// formulaire en clair. Sur le preset `defaut` (livré au 1er boot), les
+  /// textes restent SOMBRES — avec le gradient, ils deviennent illisibles.
+  /// Les admins qui veulent le gradient peuvent le réactiver depuis
+  /// Site > Login une fois un preset compatible choisi.
+  loginBackgroundMode String  @default("aucun")
   loginBackgroundUrl  String?
   loginTitle          String?
   loginSubtitle       String?
