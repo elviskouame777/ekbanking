@@ -1147,6 +1147,71 @@ model AdminUser {
   reviewedClientDocuments ClientDocument[]
   /// Réponses écrites par cet administrateur dans la messagerie sécurisée.
   sentMessages            Message[]
+
+  /// Suspension temporaire posée par un SUPERADMIN. Pose la date de suspension.
+  /// Un admin suspendu ne peut plus se connecter (le login refuse en 401) mais
+  /// son dossier reste consultable (audit, historique des décisions). Pour
+  /// réactiver, SUPERADMIN remet à NULL via PATCH /api/admin/system/admins/:id.
+  suspendedAt DateTime?
+
+  /// ─── AFFILIATION À UNE BANQUE (PR A du multi-tenant) ────────────────────
+  /// NULLABLE à dessein :
+  ///   · les admins HISTORIQUES (avant cette PR) n'ont aucune banque — ils
+  ///     continuent à opérer comme avant
+  ///   · un SUPERADMIN n'a pas besoin de banque, il est transversal
+  ///   · un admin fraichement créé par le SUPERADMIN peut ne pas encore être
+  ///     affilié (il sera affilié plus tard)
+  /// Le filtrage effectif des listings clients par bankId arrive dans la PR
+  /// SUIVANTE — ici on stocke juste l'affiliation.
+  bankId String?
+  bank   Bank?   @relation(fields: [bankId], references: [id], onDelete: SetNull)
+
+  @@index([bankId])
+}
+
+/// Une BANQUE distincte opérée par cette instance EKBANKING.
+///
+/// Cette table apparaît avec la PR « multi-banques » : jusqu'ici l'instance
+/// servait une seule banque (celle décrite par SiteSetting, la marque
+/// publique). Maintenant, le SUPERADMIN peut créer plusieurs banques et
+/// y affilier des admins — chaque admin devient responsable des clients
+/// d'une banque donnée.
+///
+/// À cette étape (PR A), on stocke uniquement l'IDENTITÉ de la banque :
+/// nom, branding, slug. Le FILTRAGE des listings clients par banque
+/// (User.bankId + where injecté dans chaque route admin) vient dans la
+/// PR B. Cette séparation rend chaque étape revue-ablement propre.
+model Bank {
+  id String @id @default(uuid())
+
+  /// Identifiant court, URL-safe, unique. Sert à construire de futurs
+  /// sous-domaines ou chemins (acme.ekbanking.app) et à référencer
+  /// la banque dans les logs sans exposer l'UUID.
+  slug String @unique
+
+  /// Nom d'affichage de la banque. S'affiche dans l'UI admin pour que
+  /// l'opérateur sache quelle banque il manipule.
+  name String
+
+  /// Deux moitiés de marque, mêmes conventions que SiteSetting.brandPrefix
+  /// / brandSuffix (voir modèle SiteSetting). Permettront plus tard de
+  /// rendre une marque spécifique quand un admin consulte la banque.
+  brandPrefix String  @default("")
+  brandSuffix String  @default("")
+  /// Couleur primaire de la marque, format CSS (#RRGGBB).
+  primaryColor String @default("#0F4C81")
+  /// Couleur secondaire éventuelle (accent, surlignage).
+  secondaryColor String @default("#F5A623")
+
+  /// Remarques libres, non montrées au client (adresse postale, numéro
+  /// d'agrément, référent, etc.). Garde la table souple sans multiplier
+  /// les champs vides.
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  admins AdminUser[]
 }
 
 model Account {

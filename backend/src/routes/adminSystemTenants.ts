@@ -1,0 +1,395 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import crypto from "node:crypto";
+import bcrypt from "bcryptjs";
+import { prisma } from "../lib/prisma.js";
+import { requireAdmin, requireAdminSudo } from "../lib/auth.js";
+import { logAdminAction } from "../lib/audit.js";
+
+/**
+ * MULTI-BANQUES — RÉSERVÉ AUX SUPERADMIN.
+ *
+ * Deux domaines dans ce fichier :
+ *   1. CRUD des banques (table Bank) — identité, branding, slug
+ *   2. CRUD des admins (table AdminUser) — créer, lister, affilier, suspendre,
+ *      supprimer, réinitialiser le mot de passe
+ *
+ * CE QUE CETTE PR NE FAIT PAS
+ *
+ *   Le FILTRAGE des listings clients par banque arrive dans la PR suivante
+ *   (User.bankId + where injecté dans chaque route admin). Ici, l'affiliation
+ *   est juste stockée : un ADMIN affilié à la banque X voit encore TOUS les
+ *   clients du système jusqu'à la PR B. Volontaire : limiter la surface de
+ *   la review.
+ *
+ * SUDO OBLIGATOIRE. Le mode sudo (TOTP + sudo-token 5 min) protège ces routes
+ * parce qu'une session admin volée ne doit jamais pouvoir créer un admin
+ * complice sans re-authentification forte.
+ *
+ * GARDE-FOUS DE SÉCURITÉ
+ *   · On ne supprime pas son propre compte (verrouillerait l'opération)
+ *   · On ne rétrograde pas le DERNIER SUPERADMIN (idem)
+ *   · On ne supprime pas une banque qui a encore des admins affiliés
+ *   · Les mots de passe temporaires sont RENVOYÉS UNE SEULE FOIS dans la
+ *     réponse de création/reset — pas stockés en clair, pas re-consultables
+ */
+
+/** Slug URL-safe : minuscules, chiffres, tirets. Jamais vide. Entre 2 et 48 chars. */
+const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const COULEUR_HEX = /^#[0-9A-Fa-f]{6}$/;
+
+const corpsBanqueCreation = z.object({
+  slug: z.string().regex(SLUG_REGEX).min(2).max(48),
+  name: z.string().min(1).max(120),
+  brandPrefix: z.string().max(60).optional(),
+  brandSuffix: z.string().max(60).optional(),
+  primaryColor: z.string().regex(COULEUR_HEX).optional(),
+  secondaryColor: z.string().regex(COULEUR_HEX).optional(),
+  notes: z.string().max(2000).optional(),
+});
+
+const corpsBanquePatch = corpsBanqueCreation.partial();
+
+const corpsAdminCreation = z.object({
+  email: z.string().email().max(120),
+  name: z.string().min(1).max(120),
+  role: z.enum(["ADMIN", "SUPERADMIN"]).default("ADMIN"),
+  bankId: z.string().uuid().nullable().optional(),
+});
+
+const corpsAdminPatch = z.object({
+  name: z.string().min(1).max(120).optional(),
+  role: z.enum(["ADMIN", "SUPERADMIN"]).optional(),
+  bankId: z.string().uuid().nullable().optional(),
+  suspended: z.boolean().optional(),
+});
+
+/** Vérifie que l'appelant est SUPERADMIN. Renvoie 403 sinon. */
+async function garantirSuperAdmin(
+  adminId: string,
+  reply: import("fastify").FastifyReply
+): Promise<boolean> {
+  const admin = await prisma.adminUser.findUnique({
+    where: { id: adminId },
+    select: { role: true },
+  });
+  if (!admin || admin.role !== "SUPERADMIN") {
+    reply.code(403).send({ error: "Réservé aux SUPERADMIN." });
+    return false;
+  }
+  return true;
+}
+
+/** Génère un mot de passe temporaire robuste (24 chars hex). */
+function motDePasseTemporaire(): string {
+  return crypto.randomBytes(12).toString("hex");
+}
+
+/** Compte le nombre d'ADMIN avec role=SUPERADMIN non suspendus. */
+async function nombreDeSuperadminsActifs(): Promise<number> {
+  return prisma.adminUser.count({
+    where: { role: "SUPERADMIN", suspendedAt: null },
+  });
+}
+
+export async function adminSystemTenantsRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", requireAdmin);
+  app.addHook("preHandler", requireAdminSudo);
+
+  /* ─────────────────────── BANQUES ─────────────────────── */
+
+  app.get("/api/admin/system/banks", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const banques = await prisma.bank.findMany({
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        brandPrefix: true,
+        brandSuffix: true,
+        primaryColor: true,
+        secondaryColor: true,
+        notes: true,
+        createdAt: true,
+        updatedAt: true,
+        _count: { select: { admins: true } },
+      },
+    });
+    return { banks: banques };
+  });
+
+  app.post("/api/admin/system/banks", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const parse = corpsBanqueCreation.safeParse(request.body);
+    if (!parse.success) {
+      return reply.code(400).send({ error: parse.error.flatten() });
+    }
+    const existe = await prisma.bank.findUnique({ where: { slug: parse.data.slug } });
+    if (existe) {
+      return reply.code(409).send({ error: "Slug déjà utilisé par une autre banque." });
+    }
+    const banque = await prisma.bank.create({ data: parse.data });
+    await logAdminAction(request.auth!.sub, "BANK_CREATE", "Bank", banque.id, {
+      slug: banque.slug,
+      name: banque.name,
+    });
+    return reply.code(201).send({ bank: banque });
+  });
+
+  app.patch("/api/admin/system/banks/:id", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const { id } = request.params as { id: string };
+    const parse = corpsBanquePatch.safeParse(request.body);
+    if (!parse.success) {
+      return reply.code(400).send({ error: parse.error.flatten() });
+    }
+    const banque = await prisma.bank.findUnique({ where: { id } });
+    if (!banque) return reply.code(404).send({ error: "Banque introuvable." });
+
+    /* Si on change le slug, vérifier qu'il n'est pas déjà pris par une AUTRE. */
+    if (parse.data.slug && parse.data.slug !== banque.slug) {
+      const collision = await prisma.bank.findUnique({ where: { slug: parse.data.slug } });
+      if (collision) {
+        return reply.code(409).send({ error: "Slug déjà utilisé." });
+      }
+    }
+
+    const miseAJour = await prisma.bank.update({ where: { id }, data: parse.data });
+    await logAdminAction(request.auth!.sub, "BANK_UPDATE", "Bank", id, parse.data);
+    return { bank: miseAJour };
+  });
+
+  app.delete("/api/admin/system/banks/:id", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const { id } = request.params as { id: string };
+    const banque = await prisma.bank.findUnique({
+      where: { id },
+      include: { _count: { select: { admins: true } } },
+    });
+    if (!banque) return reply.code(404).send({ error: "Banque introuvable." });
+    /* Interdit tant que des admins y sont rattachés. Les désaffilier
+       d'abord via PATCH /admins/:id avec bankId: null, puis retenter. */
+    if (banque._count.admins > 0) {
+      return reply.code(409).send({
+        error: `${banque._count.admins} admin(s) encore affilié(s). Les désaffilier d'abord.`,
+      });
+    }
+    await prisma.bank.delete({ where: { id } });
+    await logAdminAction(request.auth!.sub, "BANK_DELETE", "Bank", id, {
+      slug: banque.slug,
+      name: banque.name,
+    });
+    return { ok: true };
+  });
+
+  /* ─────────────────────── ADMINS ─────────────────────── */
+
+  app.get("/api/admin/system/admins", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const admins = await prisma.adminUser.findMany({
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        createdAt: true,
+        suspendedAt: true,
+        totpEnabledAt: true,
+        bankId: true,
+        bank: { select: { id: true, slug: true, name: true } },
+      },
+    });
+    return { admins };
+  });
+
+  app.post("/api/admin/system/admins", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const parse = corpsAdminCreation.safeParse(request.body);
+    if (!parse.success) {
+      return reply.code(400).send({ error: parse.error.flatten() });
+    }
+    const { email, name, role, bankId } = parse.data;
+
+    const existe = await prisma.adminUser.findUnique({ where: { email } });
+    if (existe) {
+      return reply.code(409).send({ error: "Un admin avec cet e-mail existe déjà." });
+    }
+
+    /* La banque doit exister si précisée. On ne crée pas l'admin sans
+       avoir validé la banque, sinon on laisserait une référence orpheline
+       jusqu'au PATCH. */
+    if (bankId) {
+      const banque = await prisma.bank.findUnique({ where: { id: bankId } });
+      if (!banque) return reply.code(400).send({ error: "Banque introuvable." });
+    }
+
+    const motDePasse = motDePasseTemporaire();
+    const passwordHash = await bcrypt.hash(motDePasse, 12);
+    const cree = await prisma.adminUser.create({
+      data: { email: email.toLowerCase(), name, role, bankId: bankId ?? null, passwordHash },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        bankId: true,
+        createdAt: true,
+      },
+    });
+
+    await logAdminAction(request.auth!.sub, "ADMIN_CREATE", "AdminUser", cree.id, {
+      email: cree.email,
+      role: cree.role,
+      bankId: cree.bankId,
+    });
+
+    /* motDePasseTemporaire renvoyé UNE SEULE FOIS. Le SUPERADMIN le
+       transmet au nouvel admin par un canal sécurisé (Signal, en main
+       propre). Pas de reconsultation possible — il devra le réinitialiser
+       via POST /:id/password/reset si perdu. */
+    return reply.code(201).send({ admin: cree, temporaryPassword: motDePasse });
+  });
+
+  app.patch("/api/admin/system/admins/:id", async (request, reply) => {
+    const moi = request.auth!.sub;
+    if (!(await garantirSuperAdmin(moi, reply))) return;
+    const { id } = request.params as { id: string };
+    const parse = corpsAdminPatch.safeParse(request.body);
+    if (!parse.success) {
+      return reply.code(400).send({ error: parse.error.flatten() });
+    }
+
+    const cible = await prisma.adminUser.findUnique({ where: { id } });
+    if (!cible) return reply.code(404).send({ error: "Admin introuvable." });
+
+    /* Garde-fou 1 : on ne SE rétrograde pas et on ne SE suspend pas. */
+    if (id === moi) {
+      if (parse.data.role && parse.data.role !== cible.role) {
+        return reply.code(400).send({ error: "Vous ne pouvez pas changer votre propre rôle." });
+      }
+      if (parse.data.suspended === true) {
+        return reply.code(400).send({ error: "Vous ne pouvez pas vous suspendre vous-même." });
+      }
+    }
+
+    /* Garde-fou 2 : rétrograder le DERNIER SUPERADMIN actif briserait
+       toutes les routes réservées. Pareil pour le suspendre. */
+    if (cible.role === "SUPERADMIN" && cible.suspendedAt === null) {
+      const vaRetirerSuperadmin = parse.data.role === "ADMIN" || parse.data.suspended === true;
+      if (vaRetirerSuperadmin) {
+        const actifs = await nombreDeSuperadminsActifs();
+        if (actifs <= 1) {
+          return reply.code(400).send({
+            error: "Impossible : il doit rester au moins un SUPERADMIN actif.",
+          });
+        }
+      }
+    }
+
+    /* Si bankId pointe vers une banque inexistante, refuser. */
+    if (parse.data.bankId) {
+      const banque = await prisma.bank.findUnique({ where: { id: parse.data.bankId } });
+      if (!banque) return reply.code(400).send({ error: "Banque introuvable." });
+    }
+
+    const dataPrisma: {
+      name?: string;
+      role?: "ADMIN" | "SUPERADMIN";
+      bankId?: string | null;
+      suspendedAt?: Date | null;
+    } = {};
+    if (parse.data.name !== undefined) dataPrisma.name = parse.data.name;
+    if (parse.data.role !== undefined) dataPrisma.role = parse.data.role;
+    if (parse.data.bankId !== undefined) dataPrisma.bankId = parse.data.bankId;
+    if (parse.data.suspended !== undefined) {
+      dataPrisma.suspendedAt = parse.data.suspended ? new Date() : null;
+    }
+
+    const miseAJour = await prisma.adminUser.update({
+      where: { id },
+      data: dataPrisma,
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        bankId: true,
+        suspendedAt: true,
+      },
+    });
+
+    await logAdminAction(moi, "ADMIN_UPDATE", "AdminUser", id, dataPrisma);
+    return { admin: miseAJour };
+  });
+
+  app.post("/api/admin/system/admins/:id/password/reset", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const { id } = request.params as { id: string };
+    const cible = await prisma.adminUser.findUnique({ where: { id } });
+    if (!cible) return reply.code(404).send({ error: "Admin introuvable." });
+
+    const motDePasse = motDePasseTemporaire();
+    const passwordHash = await bcrypt.hash(motDePasse, 12);
+
+    /* tokenVersion++ INVALIDE toutes les sessions en cours de l'admin ciblé :
+       si quelqu'un avait son cookie, il est déconnecté instantanément. C'est
+       exactement ce qu'on veut sur un reset de mot de passe forcé. */
+    await prisma.adminUser.update({
+      where: { id },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
+    });
+
+    await logAdminAction(request.auth!.sub, "ADMIN_PASSWORD_RESET", "AdminUser", id, {
+      byForce: true,
+    });
+
+    return { temporaryPassword: motDePasse };
+  });
+
+  app.delete("/api/admin/system/admins/:id", async (request, reply) => {
+    const moi = request.auth!.sub;
+    if (!(await garantirSuperAdmin(moi, reply))) return;
+    const { id } = request.params as { id: string };
+
+    /* Garde-fou : on ne supprime JAMAIS son propre compte — on se
+       verrouillerait hors du système. */
+    if (id === moi) {
+      return reply.code(400).send({ error: "Vous ne pouvez pas supprimer votre propre compte." });
+    }
+
+    const cible = await prisma.adminUser.findUnique({ where: { id } });
+    if (!cible) return reply.code(404).send({ error: "Admin introuvable." });
+
+    /* Garde-fou : ne pas supprimer le dernier SUPERADMIN actif. */
+    if (cible.role === "SUPERADMIN" && cible.suspendedAt === null) {
+      const actifs = await nombreDeSuperadminsActifs();
+      if (actifs <= 1) {
+        return reply.code(400).send({
+          error: "Impossible : il doit rester au moins un SUPERADMIN actif.",
+        });
+      }
+    }
+
+    /* Prisma refuse la suppression si des FK pointent dessus (decidedUsers,
+       decidedTransfers, …). Pour un admin qui a déjà travaillé, préférer
+       la SUSPENSION (PATCH avec suspended=true) à la suppression. On rend
+       un message explicite. */
+    try {
+      await prisma.adminUser.delete({ where: { id } });
+    } catch {
+      return reply.code(409).send({
+        error:
+          "Cet admin a des décisions historiques liées. Suspendez-le plutôt " +
+          "(PATCH avec suspended: true).",
+      });
+    }
+
+    await logAdminAction(moi, "ADMIN_DELETE", "AdminUser", id, {
+      email: cible.email,
+      role: cible.role,
+    });
+    return { ok: true };
+  });
+}

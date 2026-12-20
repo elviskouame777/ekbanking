@@ -31,6 +31,7 @@ import { securityRoutes } from "./routes/security.js";
 import { adminSecurityRoutes } from "./routes/adminSecurity.js";
 import { adminMeRoutes } from "./routes/adminMe.js";
 import { adminSystemSecurityRoutes } from "./routes/adminSystemSecurity.js";
+import { adminSystemTenantsRoutes } from "./routes/adminSystemTenants.js";
 import { construireOptionsLogger } from "./lib/logger.js";
 import { brancherAlertes5xx } from "./lib/httpErrorAlerting.js";
 import { qrLoginRoutes } from "./routes/qrLogin.js";
@@ -271,6 +272,7 @@ await app.register(securityRoutes);
 await app.register(adminSecurityRoutes);
 await app.register(adminMeRoutes);
 await app.register(adminSystemSecurityRoutes);
+await app.register(adminSystemTenantsRoutes);
 
 // Connexion par QR code : l'ordinateur affiche un QR éphémère, le téléphone déjà
 // connecté le scanne et confirme avec le code PIN défini ci-dessus.
