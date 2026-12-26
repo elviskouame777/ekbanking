@@ -291,11 +291,13 @@
      ====================================================================== */
 
   var CSS = [
+    /* Chaque variable porte sa valeur de repli : la page d'accueil ne charge pas
+       theme.css, et sans repli le bandeau était transparent et sans marges. */
     /* La bascule vers la pile système : `html.ek-sans-police-distante`
        (0,1,1) l'emporte sur le `:root` (0,1,0) de theme.css, et cette
        feuille est de toute façon insérée après. */
     "html." + CLASSE_REFUS + " { --ek-font: " + POLICE_SYSTEME + "; }",
-    "html." + CLASSE_REFUS + " body { font-family: var(--ek-font); }",
+    "html." + CLASSE_REFUS + " body { font-family: var(--ek-font, 'Inter', system-ui, -apple-system, sans-serif); }",
 
     /* --- Le bandeau ------------------------------------------------------
        position:fixed en bas, pleine largeur, box-sizing borné : à 320px il
@@ -307,7 +309,7 @@
     "  box-sizing: border-box;",
     "  width: 100%;",
     "  max-width: 100%;",
-    "  padding: var(--ek-sp-4) clamp(16px, 5vw, 24px);",
+    "  padding: var(--ek-sp-4, 16px) clamp(16px, 5vw, 24px);",
     /* Filet de sécurité pour les écrans très courts : au-delà de cette
        hauteur, c'est LE BANDEAU qui défile — jamais la page. Mesuré à
        320 × 568 (le plus petit téléphone courant), le contenu tient à
@@ -316,12 +318,12 @@
     "  max-height: min(70vh, 420px);",
     "  overflow-y: auto;",
     "  overscroll-behavior: contain;",
-    "  background: var(--ek-white);",
+    "  background: var(--ek-white, #FFFFFF);",
     /* Qonto strict : filet gris fin au lieu du liseré vert, shadow diffuse
        vers le haut au lieu d'une ombre portée bleutée. */
     "  border-top: 1px solid #EDEDED;",
     "  box-shadow: 0 -16px 40px -20px rgba(0,0,0,0.12);",
-    "  font-family: var(--ek-font);",
+    "  font-family: var(--ek-font, 'Inter', system-ui, -apple-system, sans-serif);",
     "}",
     "#" + ID_BANDEAU + "[hidden] { display: none; }",
 
@@ -343,8 +345,8 @@
     "  display: flex;",
     "  flex-wrap: wrap;",
     "  align-items: flex-end;",
-    "  gap: var(--ek-sp-4) clamp(20px, 4vw, 40px);",
-    "  max-width: var(--ek-container);",
+    "  gap: var(--ek-sp-4, 16px) clamp(20px, 4vw, 40px);",
+    "  max-width: var(--ek-container, 1080px);",
     "  margin: 0 auto;",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-dire {",
@@ -352,29 +354,29 @@
     "  min-width: 0;",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-titre {",
-    "  margin: 0 0 var(--ek-sp-2);",
+    "  margin: 0 0 var(--ek-sp-2, 8px);",
     /* Noir pur — identité Qonto, plus lisible que l'accent vert. */
-    "  color: var(--ek-ink);",
-    "  font-size: var(--ek-fs-base);",
+    "  color: var(--ek-ink, #0C1414);",
+    "  font-size: var(--ek-fs-base, 0.9375rem);",
     "  font-weight: 600;",
     "  line-height: 1.35;",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-texte {",
     "  margin: 0;",
     "  max-width: 68ch;",
-    "  color: var(--ek-gray-strong);",  /* 7,0:1 sur blanc */
-    "  font-size: var(--ek-fs-sm);",
+    "  color: var(--ek-gray-strong, #5A5A52);",  /* 7,0:1 sur blanc */
+    "  font-size: var(--ek-fs-sm, 0.8125rem);",
     "  line-height: 1.6;",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-texte a {",
     "  display: inline-block;",
     /* Lien noir souligné, charte Qonto. */
-    "  color: var(--ek-ink);",
+    "  color: var(--ek-ink, #0C1414);",
     "  font-weight: 600;",
     "  text-decoration: underline;",
     "  text-underline-offset: 3px;",
     "}",
-    "#" + ID_BANDEAU + " .ek-cookies-texte a:hover { color: var(--ek-ink); opacity: 0.7; }",
+    "#" + ID_BANDEAU + " .ek-cookies-texte a:hover { color: var(--ek-ink, #0C1414); opacity: 0.7; }",
     /* Même convention que .prose a / .also a dans les pages : au doigt ou sur
        petit écran, le lien prend une cible de 44px de haut. */
     "@media (pointer: coarse), (max-width: 900px) {",
@@ -391,7 +393,7 @@
     "#" + ID_BANDEAU + " .ek-cookies-actions {",
     "  display: flex;",
     "  flex-wrap: wrap;",
-    "  gap: var(--ek-sp-3);",
+    "  gap: var(--ek-sp-3, 12px);",
     "  flex: 0 1 auto;",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-btn {",
@@ -406,40 +408,40 @@
     /* Qonto strict : outline noir (refuser) + plein noir (accepter) — même
        recette que les CTAs de la landing. */
     "  border: 1px solid #D6D6D6;",
-    "  border-radius: var(--ek-r-pill);",
-    "  background: var(--ek-white);",
-    "  color: var(--ek-ink);",
-    "  font-family: var(--ek-font);",
-    "  font-size: var(--ek-fs-sm);",
+    "  border-radius: var(--ek-r-pill, 999px);",
+    "  background: var(--ek-white, #FFFFFF);",
+    "  color: var(--ek-ink, #0C1414);",
+    "  font-family: var(--ek-font, 'Inter', system-ui, -apple-system, sans-serif);",
+    "  font-size: var(--ek-fs-sm, 0.8125rem);",
     "  font-weight: 600;",
     "  line-height: 1.35;",
     "  letter-spacing: 0;",
     "  white-space: nowrap;",
     "  cursor: pointer;",
-    "  transition: background-color var(--ek-t-fast), border-color var(--ek-t-fast), color var(--ek-t-fast);",
+    "  transition: background-color var(--ek-t-fast, 150ms ease), border-color var(--ek-t-fast, 150ms ease), color var(--ek-t-fast, 150ms ease);",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-btn.ek-cookies-oui {",
-    "  background: var(--ek-ink);",
-    "  color: var(--ek-white);",
-    "  border-color: var(--ek-ink);",
+    "  background: var(--ek-ink, #0C1414);",
+    "  color: var(--ek-white, #FFFFFF);",
+    "  border-color: var(--ek-ink, #0C1414);",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-btn:hover {",
-    "  background: var(--ek-white);",
-    "  border-color: var(--ek-ink);",
-    "  color: var(--ek-ink);",
+    "  background: var(--ek-white, #FFFFFF);",
+    "  border-color: var(--ek-ink, #0C1414);",
+    "  color: var(--ek-ink, #0C1414);",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-btn.ek-cookies-oui:hover {",
     "  background: #333;",
     "  border-color: #333;",
-    "  color: var(--ek-white);",
+    "  color: var(--ek-white, #FFFFFF);",
     "}",
     "#" + ID_BANDEAU + " .ek-cookies-btn:focus-visible {",
-    "  outline: 3px solid var(--ek-focus);",
+    "  outline: 3px solid var(--ek-focus, #2E7D57);",
     "  outline-offset: 3px;",
     "}",
     /* Le conteneur reçoit le focus à l'ouverture : on le montre. */
     "#" + ID_BANDEAU + ":focus-visible {",
-    "  outline: 3px solid var(--ek-focus);",
+    "  outline: 3px solid var(--ek-focus, #2E7D57);",
     "  outline-offset: -3px;",
     "}",
 
@@ -448,9 +450,9 @@
        l'écran SANS que le bandeau ait besoin de défiler — un « Refuser »
        qu'il faut aller chercher ne serait pas un refus libre. */
     "@media (max-width: 640px) {",
-    "  #" + ID_BANDEAU + " { padding: var(--ek-sp-3) clamp(16px, 5vw, 24px); }",
-    "  #" + ID_BANDEAU + " .ek-cookies-inner { align-items: stretch; gap: var(--ek-sp-3); }",
-    "  #" + ID_BANDEAU + " .ek-cookies-titre { margin-bottom: var(--ek-sp-1); }",
+    "  #" + ID_BANDEAU + " { padding: var(--ek-sp-3, 12px) clamp(16px, 5vw, 24px); }",
+    "  #" + ID_BANDEAU + " .ek-cookies-inner { align-items: stretch; gap: var(--ek-sp-3, 12px); }",
+    "  #" + ID_BANDEAU + " .ek-cookies-titre { margin-bottom: var(--ek-sp-1, 4px); }",
     "  #" + ID_BANDEAU + " .ek-cookies-actions { width: 100%; }",
     "  #" + ID_BANDEAU + " .ek-cookies-btn { flex: 1 1 100%; min-width: 0; }",
     "}",

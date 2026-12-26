@@ -139,3 +139,139 @@ export async function bankIdPourFiltrage(request: FastifyRequest): Promise<strin
   if (info.role === "SUPERADMIN") return null;
   return info.bankId;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   VERROU CENTRAL D'UN ADMINISTRATEUR RATTACHÉ À UNE BANQUE.
+
+   Appelé par requireAdmin, donc sur TOUTE route d'administration. Il refuse
+   par défaut : une route ajoutée demain reste fermée aux administrateurs de
+   banque tant qu'elle n'est pas déclarée ici, au lieu de leur ouvrir les
+   données des autres banques.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/** Listes qui filtrent elles-mêmes par banque. */
+const LISTES_FILTREES = new Set([
+  "GET /api/admin/kpi",
+  "GET /api/admin/users",
+  "GET /api/admin/transfers",
+  "GET /api/admin/cards",
+  "GET /api/admin/client-documents",
+  "GET /api/admin/messages",
+  "GET /api/admin/messages/count",
+  "GET /api/admin/beneficiaries",
+  "GET /api/admin/alerts",
+  "GET /api/admin/alerts/destinataires",
+  "POST /api/admin/alerts",
+  "GET /api/admin/site/currencies",
+]);
+
+/** Les transferts d'une banque : ceux que ses clients émettent, ou reçoivent de l'extérieur. */
+export function transfertsDeLaBanque(bankId: string) {
+  return {
+    OR: [
+      { fromAccount: { user: { bankId } } },
+      { fromAccountId: null, toAccount: { user: { bankId } } },
+    ],
+  };
+}
+
+type Proprietaires = (id: string, url: string) => Promise<Array<string | null | undefined>>;
+
+const COMPTE = { select: { user: { select: { bankId: true } } } } as const;
+
+/** Pour chaque famille de routes visant un objet : à quelle(s) banque(s) il appartient. */
+const RESSOURCES: Array<[string, Proprietaires]> = [
+  [
+    "/api/admin/users/:id",
+    async (id) => [
+      (await prisma.user.findUnique({ where: { id }, select: { bankId: true } }))?.bankId,
+    ],
+  ],
+  [
+    "/api/admin/accounts/:id",
+    async (id) => [
+      (await prisma.account.findUnique({ where: { id }, select: COMPTE.select }))?.user.bankId,
+    ],
+  ],
+  [
+    "/api/admin/ledger/:entryId",
+    async (id) => [
+      (await prisma.ledgerEntry.findUnique({ where: { id }, select: { account: COMPTE } }))?.account
+        .user.bankId,
+    ],
+  ],
+  [
+    "/api/admin/cards/:id",
+    async (id) => [
+      (await prisma.card.findUnique({ where: { id }, select: { account: COMPTE } }))?.account.user
+        .bankId,
+    ],
+  ],
+  [
+    "/api/admin/client-documents/:id",
+    async (id) => [
+      (await prisma.clientDocument.findUnique({ where: { id }, select: COMPTE.select }))?.user
+        .bankId,
+    ],
+  ],
+  [
+    "/api/admin/messages/:id",
+    async (id) => [
+      (await prisma.message.findUnique({ where: { id }, select: { conversation: COMPTE } }))
+        ?.conversation.user.bankId,
+    ],
+  ],
+  [
+    "/api/admin/beneficiaries/:id",
+    async (id) => [
+      (await prisma.beneficiary.findUnique({ where: { id }, select: COMPTE.select }))?.user.bankId,
+    ],
+  ],
+  [
+    "/api/admin/alerts/:id",
+    async (id) => [
+      (
+        await prisma.clientAlert.findUnique({
+          where: { id },
+          select: { targetUser: { select: { bankId: true } } },
+        })
+      )?.targetUser?.bankId,
+    ],
+  ],
+  [
+    "/api/admin/transfers/:id",
+    async (id, url) => {
+      const t = await prisma.transfer.findUnique({
+        where: { id },
+        select: { fromAccount: COMPTE, toAccount: COMPTE },
+      });
+      const cotes = [t?.fromAccount, t?.toAccount].flatMap((c) => (c ? [c.user.bankId] : []));
+      // Supprimer un virement touche les deux comptes : il faut posséder les deux.
+      return /\/(delete|deletion-impact)$/.test(url) ? cotes : cotes.slice(0, 1);
+    },
+  ],
+];
+
+/** `null` si la route est permise à l'administrateur de `bankId`, sinon le refus à renvoyer. */
+export async function refusHorsPerimetre(
+  request: FastifyRequest,
+  bankId: string
+): Promise<{ code: number; error: string } | null> {
+  const url = request.routeOptions?.url ?? "";
+  const methode = request.method === "HEAD" ? "GET" : request.method;
+
+  // Son profil, son mot de passe, sa double authentification.
+  if (/^\/api\/admin\/(profile|me)(\/|$)/.test(url)) return null;
+  if (LISTES_FILTREES.has(`${methode} ${url}`)) return null;
+
+  const ressource = RESSOURCES.find(([m]) => url === m || url.startsWith(`${m}/`));
+  if (ressource) {
+    const params = request.params as { id?: string; entryId?: string };
+    const banques = await ressource[1](params.id ?? params.entryId ?? "", url);
+    // Objet inconnu ou d'une autre banque : même réponse, pour ne rien dévoiler.
+    return banques.length > 0 && banques.every((b) => b === bankId)
+      ? null
+      : { code: 404, error: "Introuvable" };
+  }
+  return { code: 403, error: "Réservé à l'administrateur principal." };
+}

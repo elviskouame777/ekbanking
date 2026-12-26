@@ -2741,6 +2741,8 @@
             headers: {
               "Content-Type": "application/json",
               Authorization: "Bearer " + sessionEnAttente.token,
+              // La session est déjà en cookie : le serveur exige aussi ce jeton.
+              "X-CSRF-Token": getCsrfToken() || "",
             },
             body: JSON.stringify({
               /* La preuve forte, lue au moment de l envoi et jamais gardée en

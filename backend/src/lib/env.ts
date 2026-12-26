@@ -208,9 +208,9 @@ export const env = {
    *   · ne touchent RIEN en base déjà peuplée (seed idempotent)
    *   · ne verrouillent rien pour la suite : le SUPERADMIN garde la main
    *
-   * SEED_BANK_SLUG      Identifiant technique (ex: « saham »). Vide ⇒ aucune
+   * SEED_BANK_SLUG      Identifiant technique (ex: « demo »). Vide ⇒ aucune
    *                     banque n'est créée (installation mono-banque classique).
-   * SEED_BANK_NAME      Nom lisible (« Banque Saham »). Requis si SLUG donné.
+   * SEED_BANK_NAME      Nom lisible (« Banque Démo »). Requis si SLUG donné.
    * SEED_BANK_PRIMARY_COLOR, SEED_BANK_SECONDARY_COLOR : couleurs #RRGGBB,
    *                     défauts posés par Prisma si vides.
    *

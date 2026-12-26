@@ -49,10 +49,13 @@ DB_USER="${EKB_DB_USER:-ekbanking}"
 NODE_MAJOR="20"
 ADMIN_EMAIL="${EKB_ADMIN_EMAIL:-admin@ekbanking.local}"
 ADMIN_NAME="${EKB_ADMIN_NAME:-}"
-PUBLIC_BASE_URL="${EKB_PUBLIC_URL:-}"  # ex. https://ekbanking.exemple.com
+# Domaine pointé sur le serveur : EKB_DOMAIN=banque.exemple.com
+# (ou l'adresse complète : EKB_PUBLIC_URL=https://banque.exemple.com).
+PUBLIC_BASE_URL="${EKB_PUBLIC_URL:-${EKB_DOMAIN:+https://${EKB_DOMAIN}}}"
+PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"
 
 # ─── Couleurs et aides d'affichage ────────────────────────────────────────────
-C_OK='\033[0;32m'; C_WARN='\033[0;33m'; C_ERR='\033[0;31m'; C_DIM='\033[0;90m'; C_RST='\033[0m'
+C_OK=$'\033[0;32m'; C_WARN=$'\033[0;33m'; C_ERR=$'\033[0;31m'; C_DIM=$'\033[0;90m'; C_RST=$'\033[0m'
 log()   { printf "${C_OK}➜${C_RST} %s\n" "$*"; }
 warn()  { printf "${C_WARN}⚠${C_RST}  %s\n" "$*"; }
 err()   { printf "${C_ERR}✗${C_RST} %s\n" "$*" >&2; }
@@ -60,6 +63,12 @@ dim()   { printf "${C_DIM}%s${C_RST}\n" "$*"; }
 step()  { printf "\n${C_OK}━━ %s${C_RST}\n" "$*"; }
 
 # ─── Vérifications préalables ────────────────────────────────────────────────
+if [[ -n "$PUBLIC_BASE_URL" && ! "$PUBLIC_BASE_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+  err "Domaine ou adresse publique invalide : ${PUBLIC_BASE_URL}"
+  dim "Exemple : EKB_DOMAIN=banque.exemple.com"
+  exit 1
+fi
+
 if [[ $EUID -ne 0 ]]; then
   err "Ce script doit être exécuté en root."
   dim "Essayez : sudo bash install.sh"
@@ -164,6 +173,19 @@ step "Configuration (.env)"
 ENV_FILE="$INSTALL_DIR/backend/.env"
 if [[ -f "$ENV_FILE" ]]; then
   log "Fichier .env existant conservé (secrets et mot de passe admin inchangés)."
+  # Cas courant : on installe d'abord, on pointe le domaine ensuite. Un domaine
+  # fourni à la relance est donc enregistré ; sinon on reprend celui du .env.
+  if [[ -n "$PUBLIC_BASE_URL" ]]; then
+    if grep -q '^PUBLIC_BASE_URL=' "$ENV_FILE"; then
+      sed -i "s|^PUBLIC_BASE_URL=.*|PUBLIC_BASE_URL=\"${PUBLIC_BASE_URL}\"|" "$ENV_FILE"
+    else
+      printf 'PUBLIC_BASE_URL="%s"\n' "$PUBLIC_BASE_URL" >> "$ENV_FILE"
+    fi
+    log "Adresse publique enregistrée : ${PUBLIC_BASE_URL}"
+  else
+    PUBLIC_BASE_URL="$(grep -E '^PUBLIC_BASE_URL=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '"' || true)"
+    PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"
+  fi
   # On relit le mot de passe DB pour l'afficher à la fin.
   DB_PASSWORD="$(grep -E '^DATABASE_URL=' "$ENV_FILE" | sed -E 's|.*://[^:]+:([^@]+)@.*|\1|')"
   ADMIN_PASSWORD="$(grep -E '^SEED_ADMIN_PASSWORD=' "$ENV_FILE" | cut -d'"' -f2)"
@@ -290,6 +312,30 @@ else
 fi
 
 # ─── Récapitulatif ──────────────────────────────────────────────────────────
+# Ce qu'il reste à faire pour atteindre le super admin depuis son ordinateur.
+aide_acces() {
+  if [[ -n "$PUBLIC_BASE_URL" ]]; then
+    [[ "$BIND_HOST" == "127.0.0.1" ]] || return 0
+    cat <<AIDE
+Si ${PUBLIC_BASE_URL} ne répond pas encore : le domaine doit pointer sur
+ce serveur, avec un serveur HTTPS devant l'application. Avec Caddy, ajoutez à
+/etc/caddy/Caddyfile puis « systemctl reload caddy » :
+
+  ${PUBLIC_BASE_URL#*://} {
+    reverse_proxy 127.0.0.1:${APP_PORT}
+  }
+AIDE
+  else
+    cat <<AIDE
+Cette adresse ne marche que depuis le serveur lui-même. Deux solutions :
+  • un domaine pointé sur le serveur, puis relancez :
+      sudo EKB_DOMAIN=banque.exemple.com bash ${INSTALL_DIR}/install.sh
+  • ou un tunnel depuis votre ordinateur, puis ouvrez la même adresse :
+      ssh -L ${APP_PORT}:127.0.0.1:${APP_PORT} root@IP-DU-SERVEUR
+AIDE
+  fi
+}
+
 PUBLIC_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 
 cat <<EOF
@@ -309,10 +355,12 @@ if [[ -n "$PUBLIC_IP" ]]; then
 fi
 cat <<EOF
 
-  Admin        : http://${BIND_HOST}:${APP_PORT}/admin/login.html
+  Super admin  : ${PUBLIC_BASE_URL:-http://${BIND_HOST}:${APP_PORT}}/admin/login.html
   E-mail       : ${ADMIN_EMAIL}
   Mot de passe : ${ADMIN_PASSWORD}
   (Changez-le dès la première connexion.)
+
+$(aide_acces)
 
 ${C_DIM}Logs       :${C_RST} journalctl -u ${SERVICE_NAME} -f
 ${C_DIM}Statut     :${C_RST} systemctl status ${SERVICE_NAME}

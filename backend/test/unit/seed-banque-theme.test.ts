@@ -45,13 +45,13 @@ describe("seedBankInitiale — décision de création", () => {
     expect(devraitCreerLaBanque("", "Banque X")).toBe(false);
   });
   it("slug valide + nom → OUI", () => {
-    expect(devraitCreerLaBanque("saham", "Banque Saham")).toBe(true);
+    expect(devraitCreerLaBanque("demo", "Banque Demo")).toBe(true);
     expect(devraitCreerLaBanque("banque-du-nord", "Banque du Nord")).toBe(true);
   });
   it("slug avec majuscule, underscore, espace, accent → NON", () => {
-    expect(devraitCreerLaBanque("Saham", "Banque Saham")).toBe(false);
-    expect(devraitCreerLaBanque("saham_sa", "Banque")).toBe(false);
-    expect(devraitCreerLaBanque("saham sa", "Banque")).toBe(false);
+    expect(devraitCreerLaBanque("Demo", "Banque Demo")).toBe(false);
+    expect(devraitCreerLaBanque("demo_sa", "Banque")).toBe(false);
+    expect(devraitCreerLaBanque("demo sa", "Banque")).toBe(false);
     expect(devraitCreerLaBanque("bancarté", "Banque")).toBe(false);
   });
   it("slug trop court (< 2) ou trop long (> 48) → NON", () => {
@@ -59,8 +59,8 @@ describe("seedBankInitiale — décision de création", () => {
     expect(devraitCreerLaBanque("a".repeat(49), "Banque")).toBe(false);
   });
   it("slug valide mais nom vide → NON", () => {
-    expect(devraitCreerLaBanque("saham", "")).toBe(false);
-    expect(devraitCreerLaBanque("saham", "   ")).toBe(true); // name est trim ailleurs ; ici on teste la règle brute
+    expect(devraitCreerLaBanque("demo", "")).toBe(false);
+    expect(devraitCreerLaBanque("demo", "   ")).toBe(true); // name est trim ailleurs ; ici on teste la règle brute
   });
 });
 
@@ -114,15 +114,15 @@ describe("Affiliation du 1er admin à la banque initiale", () => {
   }
 
   it("install neuve avec slug + banque créée → admin affilié", () => {
-    expect(bankIdPourAdminInitial("saham", true, false)).toBe("bank-saham");
+    expect(bankIdPourAdminInitial("demo", true, false)).toBe("bank-demo");
   });
   it("install neuve sans slug → admin non affilié (mode mono-banque)", () => {
     expect(bankIdPourAdminInitial("", true, false)).toBeNull();
   });
   it("install neuve mais banque mal nommée → admin non affilié", () => {
-    expect(bankIdPourAdminInitial("saham", false, false)).toBeNull();
+    expect(bankIdPourAdminInitial("demo", false, false)).toBeNull();
   });
   it("relance sur base déjà peuplée → le seed sort tôt, pas d'affiliation", () => {
-    expect(bankIdPourAdminInitial("saham", true, true)).toBeNull();
+    expect(bankIdPourAdminInitial("demo", true, true)).toBeNull();
   });
 });

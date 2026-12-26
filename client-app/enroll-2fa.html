@@ -656,7 +656,7 @@
     document.getElementById("backup-done").addEventListener("click", function () {
       // Les codes disparaissent de l'écran ET de la mémoire de la page.
       document.getElementById("backup-codes").replaceChildren();
-      if (getToken()) {
+      if (getUser()) {
         window.location.href = "dashboard.html";
       } else {
         // Session perdue (stockage local refusé) : on ne laisse pas l'écran mort.

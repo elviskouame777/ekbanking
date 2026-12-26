@@ -1201,6 +1201,11 @@ model Bank {
   /// la banque dans les logs sans exposer l'UUID.
   slug String @unique
 
+  /// Domaine propre de la banque (« banque-acme.com »), sans protocole ni www.
+  /// NULL : la banque vit sur le sous-domaine « <slug>.<domaine principal> »,
+  /// qui reste d'ailleurs ouvert même quand un domaine propre est posé.
+  domain String? @unique
+
   /// Nom d'affichage de la banque. S'affiche dans l'UI admin pour que
   /// l'opérateur sache quelle banque il manipule.
   name String
@@ -1680,7 +1685,7 @@ model SiteSetting {
 
   /// PRESET DE THÈME — feuille de style complète, livrée avec le site.
   ///
-  ///   'defaut'     : le thème Saham historique, celui de shared/theme.css. Les
+  ///   'defaut'     : le thème historique, celui de shared/theme.css. Les
   ///                  quatre champs themePrimary/Accent/Surface/FontFamily restent
   ///                  appliqués par-dessus (customisation fine).
   ///   'pro-banque' : /shared/themes/pro-banque.css chargée EN PLUS. Elle

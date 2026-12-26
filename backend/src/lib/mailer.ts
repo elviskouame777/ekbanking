@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { banqueDuDestinataire, nomDeMarque, urlDeBanque } from "./banques.js";
 import nodemailer, { type Transporter } from "nodemailer";
 import { env } from "./env.js";
 import { prisma } from "./prisma.js";
@@ -51,6 +52,8 @@ export interface MessageEmail {
   subject: string;
   html: string;
   text: string;
+  /** Nom d'expéditeur à afficher à la place de celui de la banque principale. */
+  expediteurNom?: string;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -552,7 +555,12 @@ export async function envoyerEmail(message: MessageEmail): Promise<ResultatEnvoi
   const config = resolution.config;
   try {
     await obtenirTransporteur(config).sendMail({
-      from: config.from,
+      from: message.expediteurNom
+        ? composerFrom(
+            /<([^>]+)>/.exec(config.fromEmail)?.[1] ?? config.fromEmail,
+            message.expediteurNom
+          )
+        : config.from,
       to: message.to,
       subject: message.subject,
       text: message.text,
@@ -660,6 +668,24 @@ export function baseUrlPublique(): string {
     );
   }
   return `http://localhost:${env.port}`;
+}
+
+/** Remplace, dans les variables d'un courrier, l'adresse principale par celle de la banque. */
+function liensDeBanque(
+  variables: Record<string, unknown>,
+  banque: { slug: string; domain: string | null }
+): Record<string, unknown> {
+  const sienne = urlDeBanque(banque);
+  if (!sienne) return variables;
+  const principale = baseUrlPublique();
+  return Object.fromEntries(
+    Object.entries(variables).map(([cle, v]) => [
+      cle,
+      typeof v === "string" && v.startsWith(`${principale}/`)
+        ? sienne + v.slice(principale.length)
+        : v,
+    ])
+  );
 }
 
 /** Lien d'atterrissage de la vérification d'adresse. */
@@ -1318,7 +1344,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lien",
         description: "Lien de confirmation (valable 24 h)",
-        exemple: "https://mysahams.com/app/verify.html?token=exemple",
+        exemple: "https://banque.exemple.com/app/verify.html?token=exemple",
       },
     ],
   },
@@ -1347,7 +1373,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers l'espace client",
-        exemple: "https://mysahams.com/app/login.html",
+        exemple: "https://banque.exemple.com/app/login.html",
       },
     ],
   },
@@ -1380,7 +1406,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers l'espace client",
-        exemple: "https://mysahams.com/app/login.html",
+        exemple: "https://banque.exemple.com/app/login.html",
       },
     ],
   },
@@ -1417,7 +1443,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers l'espace client",
-        exemple: "https://mysahams.com/app/login.html",
+        exemple: "https://banque.exemple.com/app/login.html",
       },
     ],
   },
@@ -1441,7 +1467,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers l'espace client",
-        exemple: "https://mysahams.com/app/login.html",
+        exemple: "https://banque.exemple.com/app/login.html",
       },
     ],
   },
@@ -1473,7 +1499,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers la messagerie sécurisée",
-        exemple: "https://mysahams.com/app/messages.html",
+        exemple: "https://banque.exemple.com/app/messages.html",
       },
     ],
   },
@@ -1509,7 +1535,7 @@ export const EMAIL_MODELES: ModeleCatalogue[] = [
       {
         cle: "lienEspace",
         description: "Lien vers l'espace client",
-        exemple: "https://mysahams.com/app/login.html",
+        exemple: "https://banque.exemple.com/app/login.html",
       },
     ],
   },
@@ -1774,8 +1800,16 @@ export async function envoyerModele(
       return { envoye: false, raison: `modèle « ${cle} » désactivé` };
     }
 
-    const rendu = await rendreModele(cle, modele.sujet, modele.corpsHtml, variables);
+    const banque = await banqueDuDestinataire(destinataire);
+    const rendu = await rendreModele(
+      cle,
+      modele.sujet,
+      modele.corpsHtml,
+      banque ? liensDeBanque(variables, banque) : variables,
+      banque ? { nom: nomDeMarque(banque).full, logoUrl: null } : undefined
+    );
     return await envoyerEmail({
+      expediteurNom: banque ? nomDeMarque(banque).full : undefined,
       to: destinataire,
       subject: rendu.sujet,
       html: rendu.html,
@@ -1804,9 +1838,15 @@ export async function envoyerEmailVerification(
   prenom: string,
   token: string
 ): Promise<ResultatEnvoi> {
-  const identite = await lireMarqueEmail();
+  const banque = await banqueDuDestinataire(destinataire);
+  const identite = banque
+    ? { nom: nomDeMarque(banque).full, logoUrl: null }
+    : await lireMarqueEmail();
   const marque = identite.nom;
-  const lien = lienVerification(token);
+  const expediteurNom = banque ? marque : undefined;
+  const lien = banque
+    ? String(liensDeBanque({ lien: lienVerification(token) }, banque).lien)
+    : lienVerification(token);
 
   try {
     const modele = await lireModele("verification_email");
@@ -1819,6 +1859,7 @@ export async function envoyerEmailVerification(
         identite
       );
       return await envoyerEmail({
+        expediteurNom,
         to: destinataire,
         subject: rendu.sujet,
         html: rendu.html,
@@ -1847,6 +1888,7 @@ export async function envoyerEmailVerification(
   });
 
   return envoyerEmail({
+    expediteurNom,
     to: destinataire,
     subject: `${marque} — confirmez votre adresse email`,
     html,

@@ -7,7 +7,7 @@
    preset est un ALIAS explicite : il permet au super admin de choisir
    « MODERN EK » dans l'interface pour qu'une banque soit explicitement
    rattachée à cette charte, par opposition à « CLASSIC EK » (preset
-   classic-ek.css qui restaure l'identité Shambank historique).
+   classic-ek.css qui restaure l'identité historique).
 
    Charte MODERN EK rappelée :
      · Palette NOIR pur #1A1A1A sur blanc #FFFFFF, fond #FAFAFA chaud
@@ -142,7 +142,7 @@ button.secondary:hover,
 
 /* --- Correctif cascade MODERN EK ---------------------------------------
    shared/theme.css §15.5 peint TOUS les .btn.secondary dans .hero, .topbar
-   et body > header en `background: var(--ek-mint)` (menthe Shambank). En
+   et body > header en `background: var(--ek-mint)` (menthe). En
    MODERN EK on neutralise --ek-mint à #1A1A1A → le bouton devient NOIR,
    mais ces mêmes règles donnent aussi `color: var(--ek-ink)` (noir) →
    texte noir sur fond noir, bouton invisible.

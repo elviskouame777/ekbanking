@@ -88,6 +88,28 @@ const app = Fastify({
 });
 
 /**
+ * Pannes serveur : le visiteur reçoit une phrase, le journal garde le détail.
+ * Sans ce gestionnaire, Fastify renvoyait le message brut de Prisma (adresse de
+ * la base, noms des tables) jusque sur les pages de connexion.
+ * Posé AVANT les routes pour qu'elles en héritent toutes.
+ */
+app.setErrorHandler((erreur: Error & { statusCode?: number; code?: string }, request, reply) => {
+  const statut = erreur.statusCode && erreur.statusCode >= 400 ? erreur.statusCode : 500;
+  // Les erreurs de la requête elle-même (400, 413, 429…) restent explicites.
+  if (statut < 500) return reply.send(erreur);
+  request.log.error({ err: erreur }, "erreur serveur");
+  const baseInjoignable =
+    erreur.name === "PrismaClientInitializationError" ||
+    ["P1001", "P1002", "P1017"].includes(String(erreur.code));
+  return reply.code(baseInjoignable ? 503 : statut).send({
+    error: baseInjoignable
+      ? "Service momentanément indisponible. Réessayez dans quelques minutes."
+      : "Une erreur est survenue. Réessayez dans un instant.",
+    requestId: request.id,
+  });
+});
+
+/**
  * CORS — une origine NOMMÉE en production, jamais reflétée.
  *
  * `{ origin: true }` renvoie en miroir N'IMPORTE QUELLE origine appelante dans

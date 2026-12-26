@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { env } from "./env.js";
 import { prisma } from "./prisma.js";
+import { refusHorsPerimetre } from "./scopeUtilisateurs.js";
 import { getTokenSettings } from "./tokenSettings.js";
 
 export type AuthRole = "CLIENT" | "ADMIN";
@@ -266,7 +267,7 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
   // admin chasse ses propres sessions (incrémente AdminUser.tokenVersion).
   const admin = await prisma.adminUser.findUnique({
     where: { id: payload.sub },
-    select: { id: true, tokenVersion: true },
+    select: { id: true, tokenVersion: true, role: true, bankId: true },
   });
   if (!admin) {
     clearAuthCookies(reply);
@@ -278,6 +279,12 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
   }
 
   request.auth = payload;
+
+  // Un administrateur rattaché à une banque ne sort pas de son périmètre.
+  if (admin.role === "ADMIN" && admin.bankId) {
+    const refus = await refusHorsPerimetre(request, admin.bankId);
+    if (refus) return reply.code(refus.code).send({ error: refus.error });
+  }
 }
 
 /* ─── MODE « SUDO » POUR LES ACTIONS SENSIBLES ADMIN ───────────────────

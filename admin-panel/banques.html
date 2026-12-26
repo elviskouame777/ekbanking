@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Banques — Admin OpenBanking</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+<style>
+  .sa-head { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+  .sa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 16px; margin: 0 0 24px; }
+  .sa-bank { margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .sa-id { display: flex; gap: 12px; align-items: center; min-width: 0; }
+  .sa-id img { width: 44px; height: 44px; flex: none; }
+  .sa-id h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+  .sa-meta { color: var(--ek-ink-soft, #6b7280); font-size: .85rem; margin: 0; }
+  .sa-url { overflow-wrap: anywhere; font-weight: 600; }
+  .sa-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .sa-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+  .sa-actions > * { margin: 0; }
+  .sa-btn { display: inline-flex; align-items: center; padding: 7px 12px; border: 1px solid #e5e7eb; border-radius: 999px; font-size: .85rem; font-weight: 600; color: inherit; text-decoration: none; }
+  .sa-bank details { font-size: .85rem; }
+  .sa-bank details ol { padding-left: 18px; margin: 8px 0 0; }
+  .sa-form { display: grid; gap: 6px; }
+  .sa-form[hidden] { display: none; }
+  .sa-form label { font-weight: 600; font-size: .85rem; margin-top: 8px; }
+  .sa-form input, .sa-form select { width: 100%; margin: 0; }
+  .sa-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 0 16px; }
+  .sa-two > div { display: grid; gap: 6px; align-content: start; }
+  .sa-choice { display: flex; gap: 8px; align-items: flex-start; font-weight: 400 !important; }
+  .sa-choice input { width: auto !important; margin-top: 3px; }
+  .sa-colors { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .sa-colors input[type="color"] { width: 56px; height: 36px; padding: 2px; }
+  .sa-secret { user-select: all; overflow-wrap: anywhere; }
+  .sa-result { border: 1px solid #a7f3d0; background: #ecfdf5; border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+  .sa-result p { margin: 0 0 6px; }
+  .sa-note { border: 1px solid #fde68a; background: #fffbeb; border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; }
+  .sa-admin { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; border-top: 1px solid #eee; padding: 12px 0; }
+  .sa-admin > div { min-width: 0; overflow-wrap: anywhere; }
+  .sa-admin select { margin: 0; width: auto; max-width: 100%; }
+</style>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />Open<span>Banking</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head sa-head">
+      <div>
+        <h1>Banques</h1>
+        <p class="lead">Espace super administrateur : chaque banque a son adresse, ses couleurs, ses clients et ses administrateurs.</p>
+      </div>
+      <button type="button" id="nouvelle">Nouvelle banque</button>
+    </div>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+    <div id="resultat" role="status" aria-live="polite"></div>
+    <div id="sans-domaine" class="sa-note" hidden>
+      <strong>Sous-domaines en attente.</strong> Mettez d'abord la banque principale en ligne sur un domaine :
+      chaque banque recevra alors son adresse « identifiant.votre-domaine ». Un domaine propre reste possible dès maintenant.
+    </div>
+
+    <section class="card" id="section-creer" hidden>
+      <h2>Nouvelle banque</h2>
+      <form id="form-banque" class="sa-form">
+        <div class="sa-two">
+          <div>
+            <label for="b-nom">Nom de la banque</label>
+            <input id="b-nom" required maxlength="120" placeholder="Banque Acme" autocomplete="off" />
+          </div>
+          <div>
+            <label for="b-slug">Identifiant (dans l'adresse)</label>
+            <input id="b-slug" required maxlength="48" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="banque-acme" autocomplete="off" />
+          </div>
+        </div>
+
+        <label>Adresse de la banque</label>
+        <label class="sa-choice"><input type="radio" name="adresse" value="sous" checked />
+          <span>Sous-domaine du domaine principal : <strong id="apercu-sous">identifiant.votre-domaine</strong></span></label>
+        <label class="sa-choice"><input type="radio" name="adresse" value="propre" />
+          <span>Son propre domaine</span></label>
+        <input id="b-domaine" maxlength="253" placeholder="banque-acme.com" autocomplete="off" aria-label="Domaine propre de la banque" hidden />
+
+        <label>Couleurs du logo et de l'espace client</label>
+        <div class="sa-colors">
+          <img id="apercu-logo" alt="Aperçu du logo" width="48" height="48" />
+          <span>Principale <input type="color" id="b-couleur" value="#1a1a1a" aria-label="Couleur principale" /></span>
+          <span>Accent <input type="color" id="b-accent" value="#4ed3a0" aria-label="Couleur d'accent" /></span>
+        </div>
+
+        <div class="sa-two">
+          <div>
+            <label for="b-admin-nom">Administrateur de cette banque (facultatif)</label>
+            <input id="b-admin-nom" maxlength="120" placeholder="Nom complet" autocomplete="off" />
+          </div>
+          <div>
+            <label for="b-admin-email">Son e-mail</label>
+            <input id="b-admin-email" type="email" maxlength="120" placeholder="admin@banque-acme.com" autocomplete="off" />
+          </div>
+        </div>
+        <div class="sa-actions" style="margin-top:12px;">
+          <button type="submit">Créer la banque</button>
+          <button type="button" class="secondary" id="annuler">Annuler</button>
+        </div>
+      </form>
+    </section>
+
+    <div id="banques" class="sa-grid"><p class="sa-meta">Chargement…</p></div>
+
+    <section class="card">
+      <h2>Administrateurs</h2>
+      <p class="sa-meta">Un administrateur rattaché à une banque ne voit que ses clients. Le super administrateur voit tout.</p>
+      <div id="admins"></div>
+      <details style="margin-top:12px;">
+        <summary><strong>Ajouter un administrateur</strong></summary>
+        <form id="form-admin" class="sa-form">
+          <div class="sa-two">
+            <div><label for="a-nom">Nom complet</label><input id="a-nom" required maxlength="120" /></div>
+            <div><label for="a-email">E-mail</label><input id="a-email" type="email" required maxlength="120" /></div>
+            <div><label for="a-role">Rôle</label>
+              <select id="a-role"><option value="ADMIN">Administrateur</option><option value="SUPERADMIN">Super administrateur</option></select></div>
+            <div><label for="a-banque">Banque</label><select id="a-banque"></select></div>
+          </div>
+          <div class="sa-actions" style="margin-top:12px;"><button type="submit">Créer l'administrateur</button></div>
+        </form>
+      </details>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      requireAuth();
+      renderNav("banques.html");
+
+      var moi = getAdmin();
+      if (!moi || moi.role !== "SUPERADMIN") {
+        window.location.replace("dashboard.html");
+        return;
+      }
+
+      var $ = function (id) { return document.getElementById(id); };
+      var banques = [];
+      var domainePrincipal = null;
+
+      /* Tout ce qui vient de la base passe par textContent : jamais de HTML assemblé. */
+      function h(tag, attrs, enfants) {
+        var n = document.createElement(tag);
+        Object.keys(attrs || {}).forEach(function (k) {
+          if (k === "text") n.textContent = attrs[k];
+          else if (k === "onclick" || k === "onchange") n[k] = attrs[k];
+          else if (attrs[k] !== null && attrs[k] !== undefined && attrs[k] !== false) n.setAttribute(k, attrs[k]);
+        });
+        (enfants || []).forEach(function (e) { if (e) n.append(e); });
+        return n;
+      }
+      function message(texte, type) {
+        var m = $("msg");
+        m.textContent = texte;
+        m.className = "msg " + (type || "info");
+        m.style.display = "";
+        m.scrollIntoView({ block: "nearest" });
+      }
+      function echec(e) { message(e.message || "Action refusée.", "error"); }
+      function identifiantDe(nom) {
+        return nom.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "");
+      }
+      function pluriel(n, mot) { return n + " " + mot + (n > 1 ? "s" : ""); }
+
+      /* ── Aperçu du formulaire ── */
+      function apercu() {
+        var fond = $("b-couleur").value, point = $("b-accent").value;
+        var n = parseInt(fond.slice(1), 16);
+        var clair = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 160;
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="120" fill="' + fond +
+          '"/><path d="M382.1 233.8A128 128 0 1 1 278.2 129.9" fill="none" stroke="' + (clair ? "#1A1A1A" : "#FFFFFF") +
+          '" stroke-width="62" stroke-linecap="round"/><circle cx="346.5" cy="165.5" r="34" fill="' + point + '"/></svg>';
+        $("apercu-logo").src = "data:image/svg+xml," + encodeURIComponent(svg);
+        $("apercu-sous").textContent = ($("b-slug").value || "identifiant") + "." + (domainePrincipal || "votre-domaine");
+        var propre = document.querySelector('input[name="adresse"]:checked').value === "propre";
+        $("b-domaine").hidden = !propre;
+        $("b-domaine").required = propre;
+      }
+      var slugTouche = false;
+      $("b-nom").addEventListener("input", function () { if (!slugTouche) $("b-slug").value = identifiantDe($("b-nom").value); apercu(); });
+      $("b-slug").addEventListener("input", function () { slugTouche = true; apercu(); });
+      $("form-banque").addEventListener("input", apercu);
+      $("form-banque").addEventListener("change", apercu);
+
+      function montrerFormulaire(oui) {
+        $("section-creer").hidden = !oui;
+        if (oui) { apercu(); $("b-nom").focus(); }
+      }
+      $("nouvelle").addEventListener("click", function () { montrerFormulaire($("section-creer").hidden); });
+      $("annuler").addEventListener("click", function () { montrerFormulaire(false); });
+
+      /* ── Mettre une adresse en ligne ── */
+      function etapes(url) {
+        var hote = url.replace(/^[a-z]+:\/\//, "");
+        return h("details", {}, [
+          h("summary", { text: "Mettre cette adresse en ligne" }),
+          h("ol", {}, [
+            h("li", { text: "Dans EKPanel : Sites → Ajouter un site → Application, même port que la banque principale, domaine " + hote + "." }),
+            h("li", { text: "Sur un serveur (VPS), créez aussi chez votre registraire un enregistrement A « " + hote + " » vers l'adresse IP du serveur. Avec Cloudflare, EKPanel s'en charge." }),
+            h("li", { text: "Revenez ici et cliquez sur « Vérifier »." }),
+          ]),
+        ]);
+      }
+
+      var ETATS = {
+        "en-ligne": ["ok", "En ligne"],
+        "dns": ["pending", "DNS pas encore pointé"],
+        "injoignable": ["pending", "Ne répond pas"],
+        "ailleurs": ["bad", "Arrive sur un autre serveur"],
+        "nom-perdu": ["bad", "Nom de domaine non transmis"],
+        "sans-adresse": ["pending", "Pas encore d'adresse"],
+      };
+      function verifier(banque, badge) {
+        badge.className = "badge";
+        badge.textContent = "Vérification…";
+        return api("/api/admin/system/banks/" + banque.id + "/verify", { method: "POST" }).then(function (r) {
+          var e = ETATS[r.etat] || ["pending", r.etat];
+          badge.className = "badge " + e[0];
+          badge.textContent = e[1];
+        }).catch(function (err) { badge.textContent = "Vérification impossible"; echec(err); });
+      }
+
+      /* ── Cartes des banques ── */
+      function carte(b) {
+        var badge = h("span", { class: "badge pending", text: b.url ? "Non vérifiée" : "Pas encore d'adresse" });
+        var zoneEdition = h("form", { class: "sa-form" });
+        zoneEdition.hidden = true;
+
+        function champ(id, libelle, valeur, attrs) {
+          var input = h("input", Object.assign({ id: id + b.id, value: valeur }, attrs || {}));
+          zoneEdition.append(h("label", { for: id + b.id, text: libelle }), input);
+          return input;
+        }
+        var nom = champ("n", "Nom", b.name, { required: "", maxlength: "120" });
+        var domaine = champ("d", "Domaine propre (vide : sous-domaine)", b.domain || "", { maxlength: "253" });
+        var couleur = champ("c", "Couleur principale", b.primaryColor, { type: "color" });
+        var accent = champ("a", "Couleur d'accent", b.secondaryColor, { type: "color" });
+        zoneEdition.append(h("div", { class: "sa-actions" }, [h("button", { type: "submit", text: "Enregistrer" })]));
+        zoneEdition.addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          api("/api/admin/system/banks/" + b.id, {
+            method: "PATCH",
+            body: { name: nom.value.trim(), domain: domaine.value.trim() || null, primaryColor: couleur.value, secondaryColor: accent.value },
+          }).then(function () { message("Banque « " + nom.value.trim() + " » enregistrée.", "success"); return charger(); }).catch(echec);
+        });
+
+        return h("article", { class: "card sa-bank", "data-banque": b.slug }, [
+          h("div", { class: "sa-id" }, [
+            h("img", { src: "/brand/" + encodeURIComponent(b.slug) + "/logo.svg?v=" + encodeURIComponent(b.updatedAt), alt: "" }),
+            h("div", {}, [
+              h("h2", { text: b.name }),
+              h("p", { class: "sa-meta", text: pluriel(b._count.users, "client") + " · " + pluriel(b._count.admins, "administrateur") }),
+            ]),
+          ]),
+          b.url
+            ? h("div", {}, [
+                h("a", { class: "sa-url", href: b.url, target: "_blank", rel: "noopener", text: b.url.replace(/^[a-z]+:\/\//, "") }),
+                h("p", { class: "sa-meta", text: b.domain
+                  ? "Domaine propre" + (b.sousDomaine ? " · aussi sur " + b.sousDomaine : "")
+                  : "Sous-domaine du domaine principal" }),
+              ])
+            : h("p", { class: "sa-meta", text: "En attente du domaine principal." }),
+          h("div", { class: "sa-line" }, [
+            badge,
+            b.url ? h("button", { type: "button", class: "secondary", text: "Vérifier", onclick: function () { verifier(b, badge); } }) : null,
+          ]),
+          b.url ? etapes(b.url) : null,
+          zoneEdition,
+          h("div", { class: "sa-actions" }, [
+            b.url ? h("a", { class: "sa-btn", href: b.url + "/app/login.html", target: "_blank", rel: "noopener", text: "Espace client" }) : null,
+            b.url ? h("a", { class: "sa-btn", href: b.url + "/admin/login.html", target: "_blank", rel: "noopener", text: "Administration" }) : null,
+            h("button", { type: "button", class: "secondary", text: "Modifier", onclick: function () { zoneEdition.hidden = !zoneEdition.hidden; } }),
+            h("button", { type: "button", class: "danger", text: "Supprimer", onclick: function () {
+              if (!confirm("Supprimer la banque « " + b.name + " » ? Elle ne doit avoir ni client ni administrateur.")) return;
+              api("/api/admin/system/banks/" + b.id, { method: "DELETE" })
+                .then(function () { message("Banque supprimée.", "success"); return charger(); }).catch(echec);
+            } }),
+          ]),
+        ]);
+      }
+
+      /* ── Administrateurs ── */
+      function choixBanque(select, valeur) {
+        select.replaceChildren(h("option", { value: "", text: "Banque principale (voit tout)" }));
+        banques.forEach(function (b) { select.append(h("option", { value: b.id, text: b.name })); });
+        select.value = valeur || "";
+      }
+      function motDePasse(titre, adresse, email, secret) {
+        $("resultat").replaceChildren(h("div", { class: "sa-result" }, [
+          h("p", {}, [h("strong", { text: titre })]),
+          adresse ? h("p", { text: "Connexion : " + adresse }) : null,
+          h("p", { text: "Identifiant : " + email }),
+          h("p", {}, ["Mot de passe temporaire : ", h("code", { class: "sa-secret", text: secret })]),
+          h("p", { class: "sa-meta", text: "Notez-le maintenant : il ne sera plus affiché." }),
+        ]));
+        $("resultat").scrollIntoView({ block: "nearest" });
+      }
+      function connexionDe(bankId) {
+        var b = banques.find(function (x) { return x.id === bankId; });
+        return (b && b.url ? b.url : window.location.origin) + "/admin/login.html";
+      }
+
+      function ligneAdmin(a) {
+        var select = h("select", { "aria-label": "Banque de " + a.name });
+        choixBanque(select, a.bankId);
+        select.onchange = function () {
+          api("/api/admin/system/admins/" + a.id, { method: "PATCH", body: { bankId: select.value || null } })
+            .then(function () { message(a.name + " : banque mise à jour.", "success"); return charger(); }).catch(function (e) { echec(e); charger(); });
+        };
+        function action(texte, classe, faire) {
+          return h("button", { type: "button", class: classe, text: texte, onclick: function () { faire().catch(echec); } });
+        }
+        return h("div", { class: "sa-admin" }, [
+          h("div", {}, [
+            h("strong", { text: a.name }),
+            h("p", { class: "sa-meta", text: a.email + " · " + (a.role === "SUPERADMIN" ? "Super administrateur" : "Administrateur") +
+              (a.totpEnabledAt ? " · 2FA" : "") + (a.suspendedAt ? " · SUSPENDU" : "") }),
+          ]),
+          h("div", { class: "sa-actions" }, [
+            a.role === "SUPERADMIN" ? null : select,
+            action("Nouveau mot de passe", "secondary", function () {
+              if (!confirm("Donner un nouveau mot de passe à " + a.name + " ? Il sera déconnecté.")) return Promise.resolve();
+              return api("/api/admin/system/admins/" + a.id + "/password/reset", { method: "POST" })
+                .then(function (r) { motDePasse("Nouveau mot de passe pour " + a.name, connexionDe(a.bankId), a.email, r.temporaryPassword); });
+            }),
+            a.id === moi.id ? null : action(a.suspendedAt ? "Réactiver" : "Suspendre", "secondary", function () {
+              return api("/api/admin/system/admins/" + a.id, { method: "PATCH", body: { suspended: !a.suspendedAt } }).then(charger);
+            }),
+            a.id === moi.id ? null : action("Supprimer", "danger", function () {
+              if (!confirm("Supprimer définitivement " + a.name + " ?")) return Promise.resolve();
+              return api("/api/admin/system/admins/" + a.id, { method: "DELETE" }).then(charger);
+            }),
+          ]),
+        ]);
+      }
+
+      function charger() {
+        return api("/api/admin/system/banks").then(function (r) {
+          banques = r.banks || [];
+          domainePrincipal = r.domainePrincipal;
+          $("sans-domaine").hidden = !!domainePrincipal;
+          $("banques").replaceChildren.apply($("banques"), banques.length
+            ? banques.map(carte)
+            : [h("p", { class: "sa-meta", text: "Aucune banque affiliée. « Nouvelle banque » pour créer la première." })]);
+          choixBanque($("a-banque"), "");
+          return api("/api/admin/system/admins");
+        }).then(function (r) {
+          $("admins").replaceChildren.apply($("admins"), (r.admins || []).map(ligneAdmin));
+        }).catch(echec);
+      }
+
+      $("form-banque").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var nom = $("b-nom").value.trim();
+        var email = $("b-admin-email").value.trim();
+        var nomAdmin = $("b-admin-nom").value.trim();
+        if (!!email !== !!nomAdmin) return message("Pour l'administrateur, remplissez le nom et l'e-mail (ou aucun des deux).", "error");
+        var propre = document.querySelector('input[name="adresse"]:checked').value === "propre";
+        var bouton = ev.target.querySelector('button[type="submit"]');
+        bouton.disabled = true;
+        api("/api/admin/system/banks", {
+          method: "POST",
+          body: { name: nom, slug: $("b-slug").value.trim(), domain: propre ? $("b-domaine").value.trim() : null,
+            primaryColor: $("b-couleur").value, secondaryColor: $("b-accent").value },
+        }).then(function (r) {
+          var banque = r.bank;
+          var fin = function () {
+            ev.target.reset(); slugTouche = false; montrerFormulaire(false);
+            message("Banque « " + nom + " » créée" + (banque.url ? " : " + banque.url : "") + ".", "success");
+            return charger();
+          };
+          if (!email) return fin();
+          return api("/api/admin/system/admins", { method: "POST", body: { email: email, name: nomAdmin, role: "ADMIN", bankId: banque.id } })
+            .then(function (a) {
+              motDePasse("Administrateur de « " + nom + " » créé", (banque.url || window.location.origin) + "/admin/login.html", a.admin.email, a.temporaryPassword);
+              return fin();
+            })
+            .catch(function (err) { return fin().then(function () { message("Banque créée, mais pas son administrateur : " + err.message, "error"); }); });
+        }).catch(echec).then(function () { bouton.disabled = false; });
+      });
+
+      $("form-admin").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var bankId = $("a-banque").value || null;
+        api("/api/admin/system/admins", {
+          method: "POST",
+          body: { email: $("a-email").value.trim(), name: $("a-nom").value.trim(), role: $("a-role").value, bankId: bankId },
+        }).then(function (r) {
+          motDePasse("Administrateur créé", connexionDe(bankId), r.admin.email, r.temporaryPassword);
+          ev.target.reset();
+          return charger();
+        }).catch(echec);
+      });
+
+      charger();
+    })();
+  </script>
+</body>
+</html>

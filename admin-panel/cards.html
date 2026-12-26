@@ -511,6 +511,10 @@
             return api("/api/admin/cards/" + c.id + "/approve", { method: "POST" });
           }).then(function (data) {
             flash(data.message || "Carte activée.", "success");
+            /* La ligne reste en place le temps de lire les coordonnées : on
+               retire tout de suite « En attente » et ses boutons. */
+            statusCell.replaceChildren(el("span", { class: "badge active", text: statusLabel("ACTIVE") }));
+            actions.replaceChildren();
             /* Le numéro généré n'est renvoyé qu'une fois : on l'affiche dans le
                même panneau auto-masqué que « Révéler », jamais dans la liste.
                La liste n'est rafraîchie qu'À LA FERMETURE du panneau, sinon le

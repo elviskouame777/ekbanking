@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import type { Beneficiary, Transfer } from "@prisma/client";
 import { prisma, SECRETS_CLIENT } from "../lib/prisma.js";
 import { requireClient, requireAdmin } from "../lib/auth.js";
+import { scopeWhereUser } from "../lib/scopeUtilisateurs.js";
 import { logAdminAction } from "../lib/audit.js";
 import { controlerIban, normalizeIban } from "../lib/iban.js";
 /* Virement par pays : la table des pays, la déduction du canal (SEPA / SWIFT /
@@ -1632,10 +1633,12 @@ async function adminTransferRoutes(app: FastifyInstance) {
   app.get("/api/admin/beneficiaries", async (request) => {
     // `userId` permet d'afficher le carnet d'un seul client depuis sa fiche.
     const { status, userId } = request.query as { status?: string; userId?: string };
+    const perimetre = await scopeWhereUser(request);
     const beneficiaries = await prisma.beneficiary.findMany({
       where: {
         ...(status ? { status: status as never } : {}),
         ...(userId ? { userId } : {}),
+        user: perimetre,
       },
       include: { user: { omit: SECRETS_CLIENT } },
       orderBy: { createdAt: "desc" },
