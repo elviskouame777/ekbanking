@@ -3,7 +3,7 @@
 /* ==========================================================================
    OpenBanking — DESIGN SYSTEM DÉFINITIF
    --------------------------------------------------------------------------
-   Langage visuel Saham Bank : thème CLAIR, vert forêt + crème, Montserrat,
+   Langage visuel « classique » : thème CLAIR, vert forêt + crème, Montserrat,
    titres légers, boutons pilule, cartes à plat, sections alternées blanc/crème.
 
    Fichier AUTONOME : seule dépendance externe = la police Google Fonts.
@@ -42,7 +42,7 @@
    ========================================================================== */
 
 :root {
-  /* --- Couleurs de marque (valeurs mesurées sur sahambank.com) ----------- */
+  /* --- Couleurs de marque ----------- */
   --ek-green:        #213A38;  /* vert forêt profond — couleur signature     */
   --ek-green-hover:  #2C504D;  /* survol des aplats verts                    */
   --ek-green-press:  #172A29;  /* état pressé                                */
@@ -497,7 +497,7 @@ body > header {
   vertical-align: middle;
 }
 
-/* --- Navigation : libellés en petites capitales (repère Saham) --------- */
+/* --- Navigation : libellés en petites capitales --------- */
 .nav,
 body > header nav {
   display: flex;
@@ -803,7 +803,7 @@ button.secondary:active,
   transition-duration: 60ms;
 }
 
-/* --- Menthe pleine : 2e CTA de la VITRINE uniquement (fidélité Saham).
+/* --- Menthe pleine : 2e CTA de la VITRINE uniquement.
    Scope volontairement étroit : .btn.secondary sert AUSSI de bouton
    « Annuler » dans la modale, qui doit rester ajouré.
    ⚠ Ne pas ajouter d'action secondaire discrète dans .topbar : elle
@@ -1056,6 +1056,14 @@ legend {
      Card BLANCHE ultra sobre, aucun décor coloré, chiffre NOIR PUR énorme.
      Aucune ombre : la lecture repose sur les bordures 1px et le vide. */
 .balance-card {
+  /* Couleurs de ce qui est posé SUR la carte : un thème à carte foncée les
+     redéfinit (voir themes/classic-ek.css). */
+  --carte-texte: var(--ek-ink);
+  --carte-texte-doux: var(--ek-gray-strong, #5A5A52);
+  --carte-trait: #EDEDED;
+  --carte-bord-fort: #D6D6CF;
+  --carte-voile: #F7F7F4;
+  --carte-voile-fort: #ECECE6;
   background: var(--ek-white);
   border: 1px solid #EDEDED;
   border-radius: var(--ek-r-card);

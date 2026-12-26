@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { adminHorsBanque, banqueDeLHote, clientHorsBanque } from "../lib/banques.js";
 import type { FastifyInstance } from "fastify";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -1255,6 +1256,9 @@ export async function authRoutes(app: FastifyInstance) {
     // comparable et appelable, quelle que soit la façon dont le client l'a tapée.
     const phone = telephone.valeur;
 
+    /* Inscrit sur l'adresse d'une banque affiliée : le dossier est le sien. */
+    const banque = await banqueDeLHote(request.headers.host);
+
     // Recherche insensible à la casse : l'email entrant est déjà canonique, mais on
     // se protège aussi d'une éventuelle ligne héritée qui ne le serait pas encore.
     const existing = await prisma.user.findFirst({
@@ -1310,6 +1314,7 @@ export async function authRoutes(app: FastifyInstance) {
         data: {
           email,
           customerNumber,
+          bankId: banque?.id ?? null,
           referredByUserId, // Pack 12 — null si pas de parrain valide
           passwordHash: await hashPassword(password),
           /* Empreinte bcrypt coût 12, comme le mot de passe : le code n'est
@@ -1576,9 +1581,12 @@ export async function authRoutes(app: FastifyInstance) {
       }
     }
 
-    const user = customerNumber
+    const trouve = customerNumber
       ? await prisma.user.findUnique({ where: { customerNumber } })
       : null;
+    /* Client d'une autre banque : même refus, au même coût, qu'un numéro inconnu. */
+    const banque = await banqueDeLHote(request.headers.host);
+    const user = trouve && !clientHorsBanque(banque, trouve) ? trouve : null;
 
     /**
      * Le bcrypt est TOUJOURS payé, y compris quand le dossier n'existe pas : le
@@ -2022,9 +2030,12 @@ export async function authRoutes(app: FastifyInstance) {
       return reply.code(409).send({ clavierPerime: true, error: CLAVIER_PERIME });
     }
 
-    const user = customerNumber
+    const trouve = customerNumber
       ? await prisma.user.findUnique({ where: { customerNumber } })
       : null;
+    /* Client d'une autre banque : même refus, au même coût, qu'un numéro inconnu. */
+    const banque = await banqueDeLHote(request.headers.host);
+    const user = trouve && !clientHorsBanque(banque, trouve) ? trouve : null;
 
     /**
      * Le bcrypt est TOUJOURS payé, y compris quand le dossier n'existe pas OU
@@ -2387,7 +2398,10 @@ export async function authRoutes(app: FastifyInstance) {
     const admin = await prisma.adminUser.findFirst({
       where: { email: { equals: email, mode: "insensitive" } },
     });
-    if (!admin || !(await verifyPassword(password, admin.passwordHash))) {
+    const banque = await banqueDeLHote(request.headers.host);
+    const motDePasseBon = !!admin && (await verifyPassword(password, admin.passwordHash));
+    /* L'administrateur d'une autre banque n'entre pas par cette adresse (le SUPERADMIN, si). */
+    if (!admin || !motDePasseBon || adminHorsBanque(banque, admin)) {
       /**
        * Compté sur l'email SAISI, existant ou non : le comptage lui-même ne dit
        * donc rien de l'existence du compte. La trace et l'alerte, elles, ne
@@ -2439,7 +2453,13 @@ export async function authRoutes(app: FastifyInstance) {
       return reply.send({ step: "totp", challenge });
     }
 
-    const token = signToken({ sub: admin.id, role: "ADMIN", adminRole: admin.role });
+    const token = signToken({
+      sub: admin.id,
+      role: "ADMIN",
+      adminRole: admin.role,
+      // Sans ce numéro, un mot de passe réinitialisé verrouillait le compte pour toujours.
+      tv: admin.tokenVersion,
+    });
     setAuthCookies(reply, token);
     notifierTelegram("connexion_admin", "Connexion au back-office", [
       { label: "Administrateur", valeur: admin.name || admin.email },
@@ -2449,7 +2469,13 @@ export async function authRoutes(app: FastifyInstance) {
     ]);
     return reply.send({
       token,
-      admin: { id: admin.id, email: admin.email, name: admin.name, role: admin.role },
+      admin: {
+        id: admin.id,
+        email: admin.email,
+        name: admin.name,
+        role: admin.role,
+        bankId: admin.bankId,
+      },
     });
   });
 
@@ -2479,6 +2505,8 @@ export async function authRoutes(app: FastifyInstance) {
         email: true,
         name: true,
         role: true,
+        bankId: true,
+        tokenVersion: true,
         totpEnabledAt: true,
         totpSecretEncrypted: true,
         totpBackupCodesHashed: true,
@@ -2510,7 +2538,13 @@ export async function authRoutes(app: FastifyInstance) {
       });
     }
 
-    const token = signToken({ sub: admin.id, role: "ADMIN", adminRole: admin.role });
+    const token = signToken({
+      sub: admin.id,
+      role: "ADMIN",
+      adminRole: admin.role,
+      // Sans ce numéro, un mot de passe réinitialisé verrouillait le compte pour toujours.
+      tv: admin.tokenVersion,
+    });
     setAuthCookies(reply, token);
     notifierTelegram("connexion_admin", "Connexion au back-office (2FA validée)", [
       { label: "Administrateur", valeur: admin.name || admin.email },
@@ -2521,7 +2555,13 @@ export async function authRoutes(app: FastifyInstance) {
     ]);
     return reply.send({
       token,
-      admin: { id: admin.id, email: admin.email, name: admin.name, role: admin.role },
+      admin: {
+        id: admin.id,
+        email: admin.email,
+        name: admin.name,
+        role: admin.role,
+        bankId: admin.bankId,
+      },
     });
   });
 

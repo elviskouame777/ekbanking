@@ -7,6 +7,7 @@ import {
   scopeWhereUser,
   requireClientAccessible,
   bankIdPourFiltrage,
+  transfertsDeLaBanque,
 } from "../lib/scopeUtilisateurs.js";
 import {
   generateAccountNumber,
@@ -508,7 +509,7 @@ export async function adminRoutes(app: FastifyInstance) {
        la chaîne de FK vers User.bankId. */
     const bankId = await bankIdPourFiltrage(request);
     const whereUser = bankId ? { bankId } : {};
-    const whereTransfertUser = bankId ? { account: { user: { bankId } } } : {};
+    const whereTransfertUser = bankId ? transfertsDeLaBanque(bankId) : {};
     const whereCarteUser = bankId ? { account: { user: { bankId } } } : {};
     const whereCompte = bankId ? { user: { bankId } } : {};
 
@@ -1540,8 +1541,12 @@ export async function adminRoutes(app: FastifyInstance) {
   // ── Virements ──────────────────────────────────────────
   app.get("/api/admin/transfers", async (request) => {
     const { status } = request.query as { status?: string };
+    const banque = await bankIdPourFiltrage(request);
     return prisma.transfer.findMany({
-      where: status ? { status: status as never } : undefined,
+      where: {
+        ...(status ? { status: status as never } : {}),
+        ...(banque ? transfertsDeLaBanque(banque) : {}),
+      },
       include: {
         fromAccount: { include: { user: { omit: SECRETS_CLIENT } } },
         toAccount: { include: { user: { omit: SECRETS_CLIENT } } },
@@ -1644,8 +1649,12 @@ export async function adminRoutes(app: FastifyInstance) {
         error: `Filtre de statut inconnu : « ${status} ». Valeurs acceptées : ${STATUTS_CARTE.join(", ")}.`,
       });
     }
+    const banque = await bankIdPourFiltrage(request);
     return prisma.card.findMany({
-      where: status ? { status: status as StatutCarte } : undefined,
+      where: {
+        ...(status ? { status: status as StatutCarte } : {}),
+        ...(banque ? { account: { user: { bankId: banque } } } : {}),
+      },
       omit: { panEncrypted: true, cvvEncrypted: true },
       include: { account: { include: { user: { omit: SECRETS_CLIENT } } } },
       orderBy: { requestedAt: "desc" },

@@ -1,11 +1,12 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { banqueDeLHote, urlDeBanque } from "../lib/banques.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import QRCode from "qrcode";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
-import { requireClient, signToken, verifyPassword } from "../lib/auth.js";
+import { requireClient, signToken, verifyPassword, setAuthCookies } from "../lib/auth.js";
 import { notify } from "../lib/notifications.js";
 import { notifierTelegram } from "../lib/telegram.js";
 
@@ -325,8 +326,11 @@ function origineSur(request: FastifyRequest): string {
   return `${protocole}://${hoteDeReplic(request)}`;
 }
 
-function urlApprobation(request: FastifyRequest, sessionId: string): string {
-  return `${origineSur(request)}/app/qr-approve.html?s=${sessionId}`;
+async function urlApprobation(request: FastifyRequest, sessionId: string): Promise<string> {
+  /* Le téléphone doit arriver sur la même banque que l'ordinateur. */
+  const banque = await banqueDeLHote(request.headers.host);
+  const origine = (banque && urlDeBanque(banque)) || origineSur(request);
+  return `${origine}/app/qr-approve.html?s=${sessionId}`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -441,7 +445,7 @@ export async function qrLoginRoutes(app: FastifyInstance) {
     try {
       // Image produite ICI, en data:. Aucun service tiers : un générateur externe
       // verrait passer l'identifiant de session de chacun de nos clients.
-      qrDataUrl = await QRCode.toDataURL(urlApprobation(request, id), {
+      qrDataUrl = await QRCode.toDataURL(await urlApprobation(request, id), {
         errorCorrectionLevel: "M",
         margin: 1,
         width: 288,
@@ -530,6 +534,9 @@ export async function qrLoginRoutes(app: FastifyInstance) {
     sessions.delete(session.id);
 
     if (session.etat === "refuse") return sansCache(reply).send({ etat: "refuse" });
+
+    // En-tête secret exigé plus haut : ce GET ne peut pas venir d'un simple lien.
+    if (session.token) setAuthCookies(reply, session.token);
 
     return sansCache(reply).send({
       etat: "approuve",

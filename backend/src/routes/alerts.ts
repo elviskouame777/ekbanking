@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireClient, requireAdmin } from "../lib/auth.js";
+import { scopeWhereUser } from "../lib/scopeUtilisateurs.js";
 import { logAdminAction } from "../lib/audit.js";
 import { notify } from "../lib/notifications.js";
 import { normaliserTexteSaisi, normaliserLigneSaisie } from "../lib/texteSaisi.js";
@@ -145,8 +146,11 @@ async function clientAlertRoutes(app: FastifyInstance) {
 async function adminAlertRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAdmin);
 
-  app.get(ADMIN, async () => {
+  app.get(ADMIN, async (request) => {
+    // Un administrateur de banque ne voit que les alertes adressées à ses clients.
+    const perimetre = await scopeWhereUser(request);
     const alertes = await prisma.clientAlert.findMany({
+      where: "bankId" in perimetre ? { targetUser: perimetre } : {},
       /* ⚠️ `nulls: "first"` N'EST PAS UN DÉTAIL — SANS LUI LA PAGE DEVIENT
          INUTILISABLE À L'USAGE. `deactivatedAt = NULL` désigne l'alerte ACTIVE,
          et Postgres range les NULL en DERNIER sur un tri ASC. Le tri « les
@@ -223,9 +227,9 @@ async function adminAlertRoutes(app: FastifyInstance) {
    * plus bas : l'espace client est fermé aux autres, une annonce déposée là
    * n'atteindrait personne. Autant ne pas les offrir au choix.
    */
-  app.get(ADMIN + "/destinataires", async () => {
+  app.get(ADMIN + "/destinataires", async (request) => {
     const clients = await prisma.user.findMany({
-      where: { status: "ACTIVE" },
+      where: { ...(await scopeWhereUser(request)), status: "ACTIVE" },
       select: { id: true, firstName: true, lastName: true, customerNumber: true },
       orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
     });
@@ -263,9 +267,13 @@ async function adminAlertRoutes(app: FastifyInstance) {
       });
     }
 
+    const perimetre = await scopeWhereUser(request);
+    if ("bankId" in perimetre && !targetUserId) {
+      return reply.code(403).send({ error: "Choisissez un client de votre banque." });
+    }
     if (targetUserId) {
-      const cible = await prisma.user.findUnique({
-        where: { id: targetUserId },
+      const cible = await prisma.user.findFirst({
+        where: { ...perimetre, id: targetUserId },
         select: { id: true, status: true, firstName: true, lastName: true },
       });
       if (!cible) return reply.code(404).send({ error: "Client introuvable" });

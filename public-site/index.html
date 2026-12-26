@@ -59,6 +59,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 16px;
     padding: 16px clamp(16px, 4vw, 40px);
     background: rgba(255, 255, 255, 0.95);
     backdrop-filter: saturate(160%) blur(10px);
@@ -71,14 +72,15 @@
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    /* Pas de gap : « Open » et <span>Banking</span> sont un seul mot. */
+    gap: 0;
     font-size: 1.125rem;
     font-weight: 700;
     letter-spacing: -0.02em;
     color: var(--ink);
   }
   .brand span { color: var(--ink); font-weight: 700; }
-  .brand img { height: 24px; margin-right: 2px; }
+  .brand img { height: 24px; margin-right: 8px; }
 
   .header-nav {
     display: none;
@@ -95,6 +97,15 @@
   .header-nav a:hover { color: var(--ink); }
 
   .header-right { display: inline-flex; gap: 10px; align-items: center; }
+  .header-nav .nav-mobile { display: none; }
+
+  /* Nom de la banque réservé aux lecteurs d'écran quand un logo est affiché
+     (posé par site-config.js ; cette page ne charge pas theme.css). */
+  .visually-hidden {
+    position: absolute !important;
+    width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
   .header-right .login { display: none; font-size: 0.9375rem; font-weight: 500; color: var(--ink); padding: 8px 16px; }
   .header-right .login:hover { color: var(--muted); }
 
@@ -110,6 +121,21 @@
   @media (min-width: 900px) {
     .header-nav { display: flex; }
     .header-right .login { display: inline-flex; }
+  }
+
+  /* Menu mobile déplié : il passe SOUS la barre, sur toute la largeur. Limité
+     par la requête média, il ne peut pas rester ouvert sur un grand écran. */
+  @media (max-width: 899px) {
+    .header.menu-ouvert { flex-wrap: wrap; }
+    .header.menu-ouvert .header-nav {
+      display: flex; flex-direction: column; order: 3;
+      width: 100%; margin: 0; gap: 4px; padding: 8px 0 4px;
+    }
+    .header.menu-ouvert .header-nav a { padding: 10px 0; }
+    .header.menu-ouvert .header-right .login { display: inline-flex; }
+  }
+  @media (max-width: 720px) {
+    .header.menu-ouvert .header-nav .nav-mobile { display: block; font-weight: 700; color: var(--ink); }
   }
 
   /* ================================================================
@@ -675,6 +701,7 @@
     <a href="/epargne.html">Épargner</a>
     <a href="/emprunter.html">Emprunter</a>
     <a href="/assurer.html">Assurer</a>
+    <a href="/app/register.html" class="nav-mobile">Ouvrir un compte</a>
   </nav>
 
   <div class="header-right">
@@ -907,18 +934,23 @@
 <script src="/shared/cookies.js" defer></script>
 
 <script>
-  /* BURGER MOBILE */
+  /* BURGER MOBILE — une seule classe sur l'en-tête, aucun style écrit à la main :
+     des styles en ligne survivaient à l'élargissement de la fenêtre et cassaient
+     la barre (menu en colonne à droite des boutons). */
   (function () {
+    var h = document.getElementById('header');
     var b = document.getElementById('burger');
     var n = document.querySelector('.header-nav');
-    var l = document.querySelector('.header-right .login');
-    if (!b) return;
-    b.addEventListener('click', function () {
-      var open = b.getAttribute('aria-expanded') === 'true';
-      b.setAttribute('aria-expanded', open ? 'false' : 'true');
-      if (n) { n.style.display = open ? '' : 'flex'; n.style.flexDirection='column'; n.style.width='100%'; n.style.order='3'; n.style.padding='16px 0 0'; }
-      if (l) { l.style.display = open ? '' : 'inline-flex'; }
-    });
+    if (!h || !b || !n) return;
+    function regler(ouvert) {
+      h.classList.toggle('menu-ouvert', ouvert);
+      b.setAttribute('aria-expanded', ouvert ? 'true' : 'false');
+    }
+    b.addEventListener('click', function () { regler(!h.classList.contains('menu-ouvert')); });
+    n.addEventListener('click', function (e) { if (e.target.closest('a')) regler(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') regler(false); });
+    var large = window.matchMedia('(min-width: 900px)');
+    if (large.addEventListener) large.addEventListener('change', function (m) { if (m.matches) regler(false); });
   })();
 
   /* HEADER AU SCROLL */

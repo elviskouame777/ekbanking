@@ -67,12 +67,12 @@
   .balance-meta {
     margin-top: var(--ek-sp-4);
     padding-top: var(--ek-sp-3);
-    border-top: 1px solid rgba(255, 255, 255, 0.18);
+    border-top: 1px solid var(--carte-trait);
     font-size: var(--ek-fs-xs);
     font-weight: 500;
     letter-spacing: var(--ek-track-caps);
     text-transform: uppercase;
-    color: var(--ek-on-green-muted);
+    color: var(--carte-texte-doux);
   }
   /* CONTRE-VALEUR. Posée sous le solde et volontairement plus discrète que
      lui : le compte est tenu en dirhams, l'euro n'est qu'une indication. La
@@ -87,12 +87,12 @@
   .balance-counter-amount {
     font-size: clamp(1rem, 0.85rem + 0.6vw, 1.25rem);
     font-weight: 600;
-    color: var(--ek-on-green-muted);
+    color: var(--carte-texte-doux);
     font-variant-numeric: tabular-nums;
   }
   .balance-counter-rate {
     font-size: var(--ek-fs-xs);
-    color: var(--ek-on-green-muted);
+    color: var(--carte-texte-doux);
     opacity: 0.75;
   }
 
@@ -151,7 +151,7 @@
      de gamme STANDARD — verte elle aussi — se fondrait dans le fond. Le
      liseré s'ajoute à l'ombre du composant partagé, il ne la remplace pas. */
   .balance-aside .bank-card {
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.30), var(--ek-shadow-lift);
+    box-shadow: 0 0 0 1px var(--carte-trait), var(--ek-shadow-lift);
   }
 
   /* Ce que la carte NE PEUT PAS dire d'elle-même : pourquoi elle est éteinte,
@@ -159,11 +159,11 @@
      Écrit sur le vert, donc dans les tokens « sur vert ». */
   .card-slot-note {
     margin: 0;
-    color: var(--ek-on-green-muted);
+    color: var(--carte-texte-doux);
     font-size: var(--ek-fs-xs);
     line-height: 1.5;
   }
-  .card-slot-note.is-warn { color: var(--ek-white); }
+  .card-slot-note.is-warn { color: var(--carte-texte); }
 
   /* Renvoi vers « Mes cartes ». Bouton fantôme dessiné pour le fond vert,
      même recette que .iban-copy : le .btn du thème y perdrait son contraste. */
@@ -173,10 +173,10 @@
     align-items: center;
     margin-top: 2px;
     padding: 5px 14px;
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(255, 255, 255, 0.32);
+    background: var(--carte-voile);
+    border: 1px solid var(--carte-bord-fort);
     border-radius: var(--ek-r-pill);
-    color: var(--ek-white);
+    color: var(--carte-texte);
     font-size: var(--ek-fs-xs);
     font-weight: 500;
     letter-spacing: var(--ek-track-caps);
@@ -184,10 +184,10 @@
     text-decoration: none;
     transition: background var(--ek-t-fast), border-color var(--ek-t-fast);
   }
-  .balance-card .card-slot-link { color: var(--ek-white); }
+  .balance-card .card-slot-link { color: var(--carte-texte); }
   .card-slot-link:hover {
-    background: rgba(255, 255, 255, 0.22);
-    border-color: rgba(255, 255, 255, 0.5);
+    background: var(--carte-voile-fort);
+    border-color: var(--carte-texte-doux);
   }
   @media (pointer: coarse) {
     .card-slot-link { min-height: 44px; padding: 5px 18px; }
@@ -203,13 +203,13 @@
     gap: var(--ek-sp-2);
     min-height: clamp(158px, 46vw, 184px);
     padding: var(--ek-sp-4);
-    border: 1px dashed rgba(255, 255, 255, 0.34);
+    border: 1px dashed var(--carte-bord-fort);
     border-radius: 12px;
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--carte-voile);
   }
   .card-invite-title {
     margin: 0;
-    color: var(--ek-white);
+    color: var(--carte-texte);
     font-size: var(--ek-fs-sm);
     font-weight: 600;
   }

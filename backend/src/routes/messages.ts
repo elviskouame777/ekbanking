@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireClient, requireAdmin } from "../lib/auth.js";
+import { scopeWhereUser } from "../lib/scopeUtilisateurs.js";
 import { logAdminAction } from "../lib/audit.js";
 import { notify } from "../lib/notifications.js";
 import { normaliserTexteSaisi } from "../lib/texteSaisi.js";
@@ -1457,8 +1458,9 @@ async function adminMessageRoutes(app: FastifyInstance) {
             ? {}
             : { status: STATUT_OUVERTE };
 
+    const perimetre = await scopeWhereUser(request);
     const fils = await prisma.conversation.findMany({
-      where,
+      where: { ...where, user: perimetre },
       orderBy: { lastMessageAt: "desc" },
       take: MAX_CORBEILLE,
       select: {
@@ -1482,8 +1484,8 @@ async function adminMessageRoutes(app: FastifyInstance) {
     // pastille doit dire « 7 messages en attente », même si l'écran affiche
     // les fils classés.
     const [somme, nbFils] = await Promise.all([
-      prisma.conversation.aggregate({ _sum: { unreadForAdmin: true } }),
-      prisma.conversation.count({ where: { unreadForAdmin: { gt: 0 } } }),
+      prisma.conversation.aggregate({ _sum: { unreadForAdmin: true }, where: { user: perimetre } }),
+      prisma.conversation.count({ where: { unreadForAdmin: { gt: 0 }, user: perimetre } }),
     ]);
 
     reply.header("Cache-Control", "no-store");
@@ -1529,10 +1531,11 @@ async function adminMessageRoutes(app: FastifyInstance) {
   });
 
   /** Pastille du back-office. Deux agrégats indexés, aucune donnée transportée. */
-  app.get("/api/admin/messages/count", async (_request, reply) => {
+  app.get("/api/admin/messages/count", async (request, reply) => {
+    const perimetre = await scopeWhereUser(request);
     const [somme, nbFils] = await Promise.all([
-      prisma.conversation.aggregate({ _sum: { unreadForAdmin: true } }),
-      prisma.conversation.count({ where: { unreadForAdmin: { gt: 0 } } }),
+      prisma.conversation.aggregate({ _sum: { unreadForAdmin: true }, where: { user: perimetre } }),
+      prisma.conversation.count({ where: { unreadForAdmin: { gt: 0 }, user: perimetre } }),
     ]);
     reply.header("Cache-Control", "no-store");
     return { nonLus: somme._sum.unreadForAdmin ?? 0, conversations: nbFils };

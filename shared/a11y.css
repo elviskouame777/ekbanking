@@ -25,7 +25,8 @@
 .ek-skip-link {
   position: absolute;
   left: 8px;
-  top: -40px;
+  /* Le lien mesure ~45px : « -40px » laissait un liseré visible en haut. */
+  top: -100px;
   padding: 10px 16px;
   background: var(--ek-primary, #059669);
   color: #fff;

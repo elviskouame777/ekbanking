@@ -573,7 +573,7 @@ function setNavBadge(badgeId, hostId, count, libelleZero, libelleUn, libellePlur
  * champ des messages, la pastille reste simplement cachée.
  */
 async function refreshNotificationBadge() {
-  if (!getToken()) return;
+  if (!getUser()) return;
   if (!document.getElementById("nav-bell-count") && !document.getElementById("nav-messages-count")) return;
 
   let data;

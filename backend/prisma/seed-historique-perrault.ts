@@ -5,7 +5,7 @@
  * approvisionnements, même solde d'arrivée au centime (39 461 278,52 MAD).
  *
  * TROIS LIBELLÉS SONT CHANGÉS, et c'est délibéré :
- *   « Frais Saham Bank »                  → « Frais de gestion »
+ *   « Frais <banque> »                  → « Frais de gestion »
  *   « Frais de décision bancaire »        → « Frais de dossier »
  *   « Frais Brink's / transport de fonds » → « Frais de traitement »
  * Le premier nommait un établissement bancaire réel ; les deux autres

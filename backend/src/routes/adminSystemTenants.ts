@@ -5,6 +5,14 @@ import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prisma.js";
 import { requireAdmin, requireAdminSudo } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
+import {
+  INSTANCE_ID,
+  SELECTION_BANQUE,
+  adressePrincipale,
+  normaliserDomaine,
+  oublierBanques,
+  urlDeBanque,
+} from "../lib/banques.js";
 
 /**
  * MULTI-BANQUES — RÉSERVÉ AUX SUPERADMIN.
@@ -46,6 +54,8 @@ const corpsBanqueCreation = z.object({
   primaryColor: z.string().regex(COULEUR_HEX).optional(),
   secondaryColor: z.string().regex(COULEUR_HEX).optional(),
   notes: z.string().max(2000).optional(),
+  /** Vide ou null : la banque reste sur son sous-domaine. */
+  domain: z.string().max(253).nullable().optional(),
 });
 
 const corpsBanquePatch = corpsBanqueCreation.partial();
@@ -63,6 +73,39 @@ const corpsAdminPatch = z.object({
   bankId: z.string().uuid().nullable().optional(),
   suspended: z.boolean().optional(),
 });
+
+/**
+ * Domaine propre saisi → forme enregistrée. `undefined` = champ non fourni,
+ * `null` = pas de domaine propre ; une erreur explique ce qui ne va pas.
+ */
+export function lireDomaine(brut: string | null | undefined): {
+  domaine?: string | null;
+  erreur?: string;
+} {
+  if (brut === undefined) return {};
+  if (brut === null || !brut.trim()) return { domaine: null };
+  const domaine = normaliserDomaine(brut);
+  if (!domaine) return { erreur: "Nom de domaine invalide. Exemple : banque-acme.com" };
+  const principale = adressePrincipale();
+  if (principale && (domaine === principale.hote || domaine.endsWith(`.${principale.hote}`))) {
+    return {
+      erreur:
+        `${domaine} fait partie du domaine principal : laissez ce champ vide, ` +
+        "la banque a déjà son sous-domaine.",
+    };
+  }
+  return { domaine };
+}
+
+/** Banque enrichie de ses adresses, telle que la page du super admin l'affiche. */
+function avecAdresses<T extends { slug: string; domain: string | null }>(banque: T) {
+  const principale = adressePrincipale();
+  return {
+    ...banque,
+    url: urlDeBanque(banque),
+    sousDomaine: principale ? `${banque.slug}.${principale.hote}` : null,
+  };
+}
 
 /** Vérifie que l'appelant est SUPERADMIN. Renvoie 403 sinon. */
 async function garantirSuperAdmin(
@@ -110,13 +153,17 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
         brandSuffix: true,
         primaryColor: true,
         secondaryColor: true,
+        domain: true,
         notes: true,
         createdAt: true,
         updatedAt: true,
-        _count: { select: { admins: true } },
+        _count: { select: { admins: true, users: true } },
       },
     });
-    return { banks: banques };
+    return {
+      banks: banques.map(avecAdresses),
+      domainePrincipal: adressePrincipale()?.hote ?? null,
+    };
   });
 
   app.post("/api/admin/system/banks", async (request, reply) => {
@@ -129,12 +176,23 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
     if (existe) {
       return reply.code(409).send({ error: "Slug déjà utilisé par une autre banque." });
     }
-    const banque = await prisma.bank.create({ data: parse.data });
+    if (parse.data.slug === "www") {
+      return reply
+        .code(400)
+        .send({ error: "« www » est réservé : choisissez un autre identifiant." });
+    }
+    const { domaine, erreur } = lireDomaine(parse.data.domain);
+    if (erreur) return reply.code(400).send({ error: erreur });
+    if (domaine && (await prisma.bank.findUnique({ where: { domain: domaine } }))) {
+      return reply.code(409).send({ error: "Ce domaine est déjà celui d'une autre banque." });
+    }
+    const banque = await prisma.bank.create({ data: { ...parse.data, domain: domaine ?? null } });
+    oublierBanques();
     await logAdminAction(request.auth!.sub, "BANK_CREATE", "Bank", banque.id, {
       slug: banque.slug,
       name: banque.name,
     });
-    return reply.code(201).send({ bank: banque });
+    return reply.code(201).send({ bank: avecAdresses(banque) });
   });
 
   app.patch("/api/admin/system/banks/:id", async (request, reply) => {
@@ -155,9 +213,52 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
       }
     }
 
-    const miseAJour = await prisma.bank.update({ where: { id }, data: parse.data });
+    if (parse.data.slug === "www") {
+      return reply
+        .code(400)
+        .send({ error: "« www » est réservé : choisissez un autre identifiant." });
+    }
+    const { domaine, erreur } = lireDomaine(parse.data.domain);
+    if (erreur) return reply.code(400).send({ error: erreur });
+    if (domaine && domaine !== banque.domain) {
+      const prise = await prisma.bank.findUnique({ where: { domain: domaine } });
+      if (prise)
+        return reply.code(409).send({ error: "Ce domaine est déjà celui d'une autre banque." });
+    }
+
+    const miseAJour = await prisma.bank.update({
+      where: { id },
+      data: { ...parse.data, domain: domaine },
+    });
+    oublierBanques();
     await logAdminAction(request.auth!.sub, "BANK_UPDATE", "Bank", id, parse.data);
-    return { bank: miseAJour };
+    return { bank: avecAdresses(miseAJour) };
+  });
+
+  /* L'adresse de la banque arrive-t-elle bien sur CETTE installation ? On
+     appelle son /api/instance : même identifiant et même banque = en ligne. */
+  app.post("/api/admin/system/banks/:id/verify", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const { id } = request.params as { id: string };
+    const banque = await prisma.bank.findUnique({ where: { id }, select: SELECTION_BANQUE });
+    if (!banque) return reply.code(404).send({ error: "Banque introuvable." });
+    const url = urlDeBanque(banque);
+    if (!url) return { etat: "sans-adresse" };
+    try {
+      const reponse = await fetch(`${url}/api/instance`, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(6000),
+      });
+      const recu = (await reponse.json().catch(() => null)) as {
+        instance?: string;
+        banque?: string | null;
+      } | null;
+      if (recu?.instance !== INSTANCE_ID) return { etat: "ailleurs", url };
+      return { etat: recu.banque === banque.slug ? "en-ligne" : "nom-perdu", url };
+    } catch (e) {
+      const code = (e as { cause?: { code?: string } }).cause?.code;
+      return { etat: code === "ENOTFOUND" ? "dns" : "injoignable", url };
+    }
   });
 
   app.delete("/api/admin/system/banks/:id", async (request, reply) => {
@@ -165,9 +266,16 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string };
     const banque = await prisma.bank.findUnique({
       where: { id },
-      include: { _count: { select: { admins: true } } },
+      include: { _count: { select: { admins: true, users: true } } },
     });
     if (!banque) return reply.code(404).send({ error: "Banque introuvable." });
+    /* Supprimer une banque qui a des clients les ferait passer, sans le dire,
+       à la banque principale. */
+    if (banque._count.users > 0) {
+      return reply.code(409).send({
+        error: `${banque._count.users} client(s) encore rattaché(s). Déplacez-les d'abord.`,
+      });
+    }
     /* Interdit tant que des admins y sont rattachés. Les désaffilier
        d'abord via PATCH /admins/:id avec bankId: null, puis retenter. */
     if (banque._count.admins > 0) {
@@ -176,6 +284,7 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
       });
     }
     await prisma.bank.delete({ where: { id } });
+    oublierBanques();
     await logAdminAction(request.auth!.sub, "BANK_DELETE", "Bank", id, {
       slug: banque.slug,
       name: banque.name,

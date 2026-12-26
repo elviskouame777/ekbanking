@@ -1,5 +1,5 @@
 /* ==========================================================================
-   OpenBanking — PRESET « CLASSIC EK » (ex-Shambank)
+   OpenBanking — PRESET « CLASSIC EK »
    --------------------------------------------------------------------------
    Thème historique restauré en tant que preset.
 
@@ -8,7 +8,7 @@
    #FAFAFA chaud, typo Inter). Ce preset ÉCRASE cette charte pour
    restaurer l'identité d'origine :
 
-     · Palette vert forêt + crème + or (Saham / Shambank)
+     · Palette vert forêt + crème + or
      · Boutons RECTANGULAIRES arrondis radius 8 (pas pilule)
      · Cards radius 12 (pas 20), shadow douce au repos
      · Topbar admin vert forêt plein (pas blanche)
@@ -27,7 +27,7 @@
 
 
 /* ==========================================================================
-   1. TOKENS — restauration de la palette Shambank
+   1. TOKENS — restauration de la palette historique
    ========================================================================== */
 
 :root {
@@ -67,7 +67,7 @@ body {
 
 
 /* ==========================================================================
-   3. TOPBAR CLIENT — reste blanche mais filet vert (signature Saham)
+   3. TOPBAR CLIENT — reste blanche mais filet vert
    ========================================================================== */
 
 .topbar {
@@ -139,6 +139,12 @@ body.admin .icon-btn:hover { background: rgba(255, 255, 255, 0.12); }
 }
 
 .balance-card {
+  --carte-texte: #fff;
+  --carte-texte-doux: rgba(255, 255, 255, 0.75);
+  --carte-trait: rgba(255, 255, 255, 0.18);
+  --carte-bord-fort: rgba(255, 255, 255, 0.34);
+  --carte-voile: rgba(255, 255, 255, 0.10);
+  --carte-voile-fort: rgba(255, 255, 255, 0.22);
   background: linear-gradient(135deg, var(--ek-green) 0%, #2F5250 100%);
   color: #fff;
   border: none;
@@ -322,7 +328,7 @@ main > p:first-of-type,
 
 
 /* ==========================================================================
-   11. VITRINE — header + hero + footer Shambank
+   11. VITRINE — header + hero + footer historiques
    ========================================================================== */
 
 /* Header vitrine : fond blanc avec filet vert bas */

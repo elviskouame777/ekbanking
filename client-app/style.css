@@ -307,7 +307,7 @@ body.auth-page {
   font-weight: 500;
   letter-spacing: var(--ek-track-caps);
   text-transform: uppercase;
-  color: var(--ek-on-green-muted);
+  color: var(--carte-texte-doux);
 }
 
 /* Chasse fixe : les blocs de 4 doivent s'aligner, et l'IBAN doit rester
@@ -317,7 +317,7 @@ body.auth-page {
   font-variant-numeric: tabular-nums;
   font-size: var(--ek-fs-sm);
   letter-spacing: 0.04em;
-  color: var(--ek-white);
+  color: var(--carte-texte);
   overflow-wrap: anywhere;
 }
 
@@ -325,7 +325,7 @@ body.auth-page {
 .account-iban-pending {
   font-size: var(--ek-fs-sm);
   font-style: italic;
-  color: var(--ek-on-green-muted);
+  color: var(--carte-texte-doux);
 }
 
 /* Bouton fantôme dessiné pour le fond vert : le .btn du thème y perdrait son
@@ -334,10 +334,10 @@ body.auth-page {
   position: relative;
   flex: 0 0 auto;
   padding: 3px 12px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.32);
+  background: var(--carte-voile);
+  border: 1px solid var(--carte-bord-fort);
   border-radius: var(--ek-r-pill);
-  color: var(--ek-white);
+  color: var(--carte-texte);
   font-family: inherit;
   font-size: var(--ek-fs-xs);
   font-weight: 500;
@@ -347,10 +347,10 @@ body.auth-page {
   transition: background var(--ek-t-fast), border-color var(--ek-t-fast);
 }
 .iban-copy:hover {
-  background: rgba(255, 255, 255, 0.22);
-  border-color: rgba(255, 255, 255, 0.5);
+  background: var(--carte-voile-fort);
+  border-color: var(--carte-texte-doux);
 }
-.iban-copy:active { background: rgba(255, 255, 255, 0.3); }
+.iban-copy:active { background: var(--carte-voile-fort); }
 
 /* Cible tactile : au repos la pilule fait 23px de haut — un doigt la rate.
    Sur écran tactile elle passe au plancher de 44px. Le `min-height` du

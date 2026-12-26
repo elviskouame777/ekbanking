@@ -7,7 +7,7 @@
 
    CHARGÉE EN PLUS de shared/theme.css, à la demande, par shared/site-config.js
    (quand SiteSetting.themePreset vaut 'pro-banque'). N'est JAMAIS chargée en
-   mode 'defaut' : le thème Saham historique sert alors seul.
+   mode 'defaut' : le thème historique sert alors seul.
 
    REDÉFINIT TOUT :
      · variables CSS (couleurs, police) sur :root ;

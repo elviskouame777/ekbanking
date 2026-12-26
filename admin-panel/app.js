@@ -566,6 +566,7 @@ function renderNav(active) {
         { href: "alertes.html", label: "Alertes diffusées", icon: "warning" },
       ],
     },
+    ...(admin && admin.role === "SUPERADMIN" ? [{ href: "banques.html", label: "Banques", icon: "wallet" }] : []),
     { href: "site.html", label: "Site web", icon: "globe" },
     {
       label: "Paramètres",
@@ -576,6 +577,13 @@ function renderNav(active) {
       ],
     },
   ];
+
+  /* Administrateur d'une seule banque : le site et les réglages communs lui
+     sont refusés par le serveur, on ne les lui propose pas. */
+  const deBanque = admin && admin.role === "ADMIN" && admin.bankId;
+  const permis = !deBanque ? items : items
+    .filter((it) => it.href !== "site.html")
+    .map((it) => it.children ? { ...it, children: it.children.filter((c) => c.href !== "config.html") } : it);
 
   /* Le nom de l'administrateur n'est plus écrit dans la barre : il devient
      l'infobulle de l'icône de tête, qui ouvre la fiche de session. */
@@ -608,7 +616,7 @@ function renderNav(active) {
   }
 
   el.innerHTML =
-    items.map(renderItem).join("") +
+    permis.map(renderItem).join("") +
     `<button type="button" class="icon-btn" id="admin-profile-btn" data-icon="user" data-icon-size="20"` +
     ` aria-label="Compte administrateur" aria-haspopup="dialog" title="${esc(adminName)}"` +
     ` style="color:var(--text);"></button>` +
@@ -686,7 +694,7 @@ function setAdminMessagesBadge(n) {
 
 async function refreshAdminMessagesBadge(forcer) {
   const badge = document.getElementById("nav-messages-count");
-  if (!badge || !getToken()) return;
+  if (!badge || !getAdmin()) return;
 
   let horsService = false;
   try { horsService = sessionStorage.getItem(CLE_COMPTEUR_HS) === "1"; } catch { horsService = false; }

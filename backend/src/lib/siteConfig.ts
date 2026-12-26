@@ -1,3 +1,4 @@
+import { lisibleSousBlanc, nomDeMarque, type BanqueHote } from "./banques.js";
 import { prisma } from "./prisma.js";
 
 export const SINGLETON_ID = "singleton";
@@ -107,7 +108,7 @@ export const THEME_PRESETS_AUTORISES = [
      MODERN EK : Qonto strict, noir/blanc, pilule, cards radius 20. Base de
                  shared/theme.css posée par les PR #42-53. Chargement
                  explicite pour lier formellement une banque à cette charte.
-     CLASSIC EK : Shambank historique, vert forêt + crème + or, boutons
+     CLASSIC EK : thème historique, vert forêt + crème + or, boutons
                   rectangulaires radius 8, titres légers, Montserrat.
      Le super admin choisit l'un des deux par banque depuis l'écran
      admin-panel/site.html (section Thème). ---------------------------- */
@@ -220,7 +221,58 @@ export async function nomConseillerParDefaut(): Promise<string> {
  * Charge la configuration publique consommée par les 3 frontends.
  * Aucune donnée sensible ici : cet objet est servi sans authentification.
  */
-export async function getPublicSiteConfig() {
+export async function getPublicSiteConfig(banque: BanqueHote | null = null) {
+  const config = await configPrincipale();
+  return banque ? aLaMarqueDe(banque, config) : config;
+}
+
+/** La même configuration, sous le nom, les couleurs et le logo d'une banque affiliée. */
+function aLaMarqueDe(banque: BanqueHote, config: Awaited<ReturnType<typeof configPrincipale>>) {
+  const marque = nomDeMarque(banque);
+  const ancien = config.brand.full.trim();
+  const renommer = <T extends string | null>(texte: T): T =>
+    (texte && ancien ? texte.split(ancien).join(marque.full) : texte) as T;
+  const logoUrl = `/brand/${banque.slug}/logo.svg`;
+
+  return {
+    ...config,
+    brand: {
+      ...config.brand,
+      ...marque,
+      tagline: renommer(config.brand.tagline),
+      logoUrl,
+      cardLogoUrl: `/brand/${banque.slug}/carte.svg`,
+      faviconUrl: logoUrl,
+      logoDisplayMode: "logo_et_nom",
+    },
+    hero: {
+      ...config.hero,
+      title: renommer(config.hero.title),
+      subtitle: renommer(config.hero.subtitle),
+      slides: config.hero.slides.map((s) => ({
+        ...s,
+        title: renommer(s.title),
+        subtitle: renommer(s.subtitle),
+      })),
+    },
+    /* Les coordonnées de la banque principale ne sont pas celles-ci. */
+    footer: {
+      text: renommer(config.footer.text),
+      legalNotice: renommer(config.footer.legalNotice),
+      contactEmail: null,
+      contactPhone: null,
+      contactAddress: null,
+    },
+    theme: {
+      ...config.theme,
+      preset: THEME_PRESET_DEFAUT,
+      primary: lisibleSousBlanc(bornerCouleur(banque.primaryColor, THEME_PRIMARY_DEFAUT)),
+      accent: bornerCouleur(banque.secondaryColor, THEME_ACCENT_DEFAUT),
+    },
+  };
+}
+
+async function configPrincipale() {
   const [setting, slides, images] = await Promise.all([
     getSiteSetting(),
     prisma.heroSlide.findMany({

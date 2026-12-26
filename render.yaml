@@ -85,7 +85,7 @@ services:
       # rien. ⚠️ À changer en même temps que le domaine si un domaine propre est
       # branché sur le service.
       # ⚠️ CETTE VALEUR NE VAUT QUE SI LE DOMAINE POINTE RÉELLEMENT SUR CE
-      # SERVICE. Elle est déclarée ici AVANT que mysahams.com ne soit branché
+      # SERVICE. Elle est déclarée ici AVANT qu'un domaine propre ne soit branché
       # dans Render → Settings → Custom Domains : tant que ce n'est pas fait,
       # les liens de confirmation et les QR de connexion mèneront à un domaine
       # qui ne répond pas. Brancher le domaine d'abord, redéployer ensuite.
@@ -98,7 +98,7 @@ services:
       #     étant servis par ce même serveur, ils continuent de fonctionner en
       #     toute hypothèse : même origine, donc pas de prévol.
       - key: PUBLIC_BASE_URL
-        value: https://mysahams.com
+        value: https://ekbanking.onrender.com
 
       # ── Envoi d'e-mails (FACULTATIF) ────────────────────────────────────────
       # Sans SMTP, l'application reste pleinement fonctionnelle : aucun courrier

@@ -769,6 +769,32 @@ textarea.code {
    seul par ligne. */
 #clients td.actions { white-space: normal; min-width: 170px; max-width: 210px; }
 
+/* Virements et cartes : alignés sur une ligne, les boutons sortaient du champ à
+   1280px sans que rien n'invite à faire défiler. On les empile, et la colonne
+   reste collée à droite si le tableau déborde malgré tout. */
+#transfers .table-scroll td,
+#transfers .table-scroll th,
+#cards .table-scroll td,
+#cards .table-scroll th { padding-left: 8px !important; padding-right: 8px !important; }
+/* Ces deux pages portent 7 à 8 colonnes : on leur donne la largeur de l'écran. */
+.container:has(#transfers),
+.container:has(#cards) { max-width: 1280px; }
+#transfers td.actions,
+#cards td.actions { min-width: 118px; white-space: normal; }
+/* Colonne figée sur grand écran seulement : sur un téléphone elle masquerait
+   tout le tableau, qui y défile normalement. */
+@media (min-width: 900px) {
+  #transfers td.actions,
+  #cards td.actions {
+    position: sticky;
+    right: 0;
+    background: var(--ek-white);
+    box-shadow: -10px 0 10px -10px rgba(0, 0, 0, 0.22);
+  }
+}
+#transfers td.actions button,
+#cards td.actions > button { display: block; width: 100%; margin: 0 0 6px; }
+
 /* Colonne de date : sans nowrap, « 6 août 2026, 10:33 » se replie sur trois
    lignes dès que la colonne est serrée et double la hauteur des rangées. Le
    tableau défile déjà — quelques pixels de large ne coûtent rien. */
@@ -1134,3 +1160,20 @@ tbody td button[data-icon]:hover {
   background: transparent !important;
 }
 
+
+/* ── Menus groupés sur téléphone ─────────────────────────────────────────
+   La règle « .nav span { display: none } » du socle, prévue pour le nom de
+   l'administrateur, emportait aussi les groupes : virements, clients, cartes,
+   messages et réglages étaient inaccessibles au téléphone. Leurs pages sont
+   listées en une ligne qui passe à la ligne. */
+@media (max-width: 520px) {
+  body.admin .topbar .nav::before { content: ""; order: 1; width: 100%; height: 0; }
+  body.admin .topbar .nav > .nav-group { display: contents; }
+  body.admin .topbar .nav > .nav-group > .nav-group-head { display: none; }
+  body.admin .topbar .nav > .nav-group > .nav-group-panel { display: contents; }
+  body.admin .topbar .nav .nav-group-panel > a.nav-group-item {
+    order: 2; display: inline-flex; flex: 0 0 auto; width: auto !important; height: auto; min-height: 36px; padding: 6px 0;
+    font-size: 0.8125rem !important;
+  }
+  body.admin .topbar .nav .nav-group-panel > a.nav-group-item svg { display: none; }
+}

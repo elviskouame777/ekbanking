@@ -489,7 +489,7 @@
      Une couleur unique en base pilote les cinq tons dérivés — un admin qui
      change la couleur ne peut pas laisser deux variantes contredire la
      référence. Les coefficients de mélange ci-dessous REPRODUISENT, à ±2 unités
-     RGB près, les valeurs écrites en dur dans theme.css pour le thème Saham :
+     RGB près, les valeurs écrites en dur dans theme.css pour le thème historique :
      si l'admin ne change rien, le rendu reste le même.
 
      APPELÉE SANS ATTENDRE LE DOM, comme applyLogoHeight : les variables CSS
@@ -551,7 +551,7 @@
     /* Les DEUX thèmes officiels OpenBanking — gérés par le super admin
        dans admin-panel/site.html. MODERN EK renforce explicitement la
        charte Qonto posée par theme.css ; CLASSIC EK restaure l'identité
-       Shambank historique (vert forêt, boutons rectangulaires, crème,
+       thème historique (vert forêt, boutons rectangulaires, crème,
        Montserrat, titres légers, footer sombre). */
     "modern-ek":               true,
     "classic-ek":              true,
@@ -800,7 +800,8 @@
          l'admin ne sont jamais réinterprétées comme du HTML. */
       replaceBrandInText(document.body, full);
 
-      var favicon = safeUrl(pick(cfg, "brand", "faviconUrl"));
+      // Sans favicon choisi, l'onglet prend le logo.
+      var favicon = safeUrl(pick(cfg, "brand", "faviconUrl")) || safeUrl(pick(cfg, "brand", "logoUrl"));
       if (favicon) {
         var links = document.querySelectorAll('link[rel~="icon"]');
         if (links.length) {

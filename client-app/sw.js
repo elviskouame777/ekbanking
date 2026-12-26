@@ -7,8 +7,8 @@
  *   uniquement de bouchon « mode hors-ligne » pour afficher la dernière
  *   valeur lue, avec un badge que l'UI peut interpréter via un en-tête
  *   personnalisé X-From-Cache.
- * - CACHE FIRST pour la coquille statique (HTML/CSS/JS/polices) : rapide,
- *   fonctionne hors-ligne, invalidée à chaque bump de VERSION.
+ * - NETWORK FIRST aussi pour la coquille (HTML/CSS/JS) : un correctif doit
+ *   être visible dès le rechargement. Le cache ne sert que hors ligne.
  * - PASS-THROUGH pour les requêtes POST/PUT/PATCH/DELETE : écrire au cache
  *   n'a aucun sens, et laisser croire à l'utilisateur qu'un virement a été
  *   enregistré alors que la requête n'est pas partie serait une faute.
@@ -21,7 +21,7 @@
 /* VERSION bumpée pour forcer une purge des caches v1 : la coquille est
    étendue aux pages des Packs 10-11 (membres, RIB QR, parrainage), qui
    restaient inaccessibles hors-ligne dans la v1. */
-const VERSION = 'ekbanking-v2';
+const VERSION = 'ekbanking-v3';
 const COQUILLE = [
   '/app/dashboard.html',
   '/app/transfer.html',
@@ -119,18 +119,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  /* 3. Coquille statique : cache-first, revalidation en arrière-plan. */
+  /* 3. Coquille statique : réseau d'abord, cache en secours hors ligne.
+        Servir le cache en premier affichait l'ancienne version après chaque
+        correction, parfois avec des pages et des feuilles de style dépareillées. */
   event.respondWith((async () => {
-    const cached = await caches.match(req);
-    if (cached) {
-      /* Stale-while-revalidate : on sert le cache tout de suite, et on
-         rafraîchit en arrière-plan. La prochaine navigation aura la
-         version à jour sans jamais bloquer l'affichage. */
-      fetch(req).then(net => {
-        if (net.ok) caches.open(VERSION).then(c => c.put(req, net).catch(() => {}));
-      }).catch(() => {});
-      return cached;
-    }
     try {
       const net = await fetch(req);
       if (net.ok && (url.origin === self.location.origin)) {
@@ -139,7 +131,9 @@ self.addEventListener('fetch', (event) => {
       }
       return net;
     } catch {
-      /* Page HTML offline et pas en cache : on retombe sur dashboard. */
+      const cached = await caches.match(req);
+      if (cached) return cached;
+      /* Page HTML hors ligne et pas en cache : on retombe sur dashboard. */
       if (req.mode === 'navigate') {
         const fallback = await caches.match('/app/dashboard.html');
         if (fallback) return fallback;

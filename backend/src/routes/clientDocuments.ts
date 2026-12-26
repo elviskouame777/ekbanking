@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireClient, requireAdmin } from "../lib/auth.js";
+import { scopeWhereUser } from "../lib/scopeUtilisateurs.js";
 import { logAdminAction } from "../lib/audit.js";
 import { notify } from "../lib/notifications.js";
 import {
@@ -519,8 +520,9 @@ async function adminDocumentRoutes(app: FastifyInstance) {
   /** File d'attente : toutes les pièces qui attendent un examen. */
   app.get("/api/admin/client-documents", async (request) => {
     const { status } = request.query as { status?: string };
+    const perimetre = await scopeWhereUser(request);
     const pieces = await prisma.clientDocument.findMany({
-      where: status ? { status } : { status: STATUT_ATTENTE },
+      where: { status: status || STATUT_ATTENTE, user: perimetre },
       orderBy: { uploadedAt: "asc" },
       take: 300,
       select: {

@@ -4,7 +4,13 @@ import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
-import { requireClient, hashPassword, signToken, verifyPassword } from "../lib/auth.js";
+import {
+  requireClient,
+  hashPassword,
+  signToken,
+  verifyPassword,
+  setAuthCookies,
+} from "../lib/auth.js";
 import { env } from "../lib/env.js";
 import { encryptSecret, decryptSecret } from "../lib/crypto.js";
 import { notify } from "../lib/notifications.js";
@@ -1208,6 +1214,8 @@ async function routesEnrolementForce(app: FastifyInstance) {
     // La session, enfin. Elle porte le tokenVersion courant : elle tombera avec
     // les autres au prochain changement de mot de passe.
     const token = signToken({ sub: user.id, role: "CLIENT", tv: user.tokenVersion });
+    // Les pages s'authentifient par le cookie : sans lui, retour à la connexion.
+    setAuthCookies(reply, token);
 
     return reply.send({
       ok: true,

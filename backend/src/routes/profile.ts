@@ -2,7 +2,13 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
-import { requireClient, hashPassword, verifyPassword, signToken } from "../lib/auth.js";
+import {
+  requireClient,
+  hashPassword,
+  verifyPassword,
+  signToken,
+  setAuthCookies,
+} from "../lib/auth.js";
 import { notify } from "../lib/notifications.js";
 import { formatIban } from "../lib/iban.js";
 import { formatCustomerNumber } from "../lib/identifiers.js";
@@ -272,6 +278,8 @@ export async function profileRoutes(app: FastifyInstance) {
     // …ce qui vaut AUSSI pour le jeton du client qui vient de faire le changement :
     // on lui en rend un frais, sinon sa propre page se déconnecterait aussitôt.
     const token = signToken({ sub: user.id, role: "CLIENT", tv: updated.tokenVersion });
+    // Le cookie en place porte l'ancien tokenVersion : on le remplace.
+    setAuthCookies(reply, token);
 
     await notify(
       user.id,
