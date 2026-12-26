@@ -1806,7 +1806,7 @@ export async function envoyerModele(
       modele.sujet,
       modele.corpsHtml,
       banque ? liensDeBanque(variables, banque) : variables,
-      banque ? { nom: nomDeMarque(banque).full, logoUrl: null } : undefined
+      banque ? { nom: nomDeMarque(banque).full, logoUrl: banque.logoUrl } : undefined
     );
     return await envoyerEmail({
       expediteurNom: banque ? nomDeMarque(banque).full : undefined,
@@ -1840,7 +1840,7 @@ export async function envoyerEmailVerification(
 ): Promise<ResultatEnvoi> {
   const banque = await banqueDuDestinataire(destinataire);
   const identite = banque
-    ? { nom: nomDeMarque(banque).full, logoUrl: null }
+    ? { nom: nomDeMarque(banque).full, logoUrl: banque.logoUrl }
     : await lireMarqueEmail();
   const marque = identite.nom;
   const expediteurNom = banque ? marque : undefined;

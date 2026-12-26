@@ -26,6 +26,8 @@ export interface BanqueHote {
   brandSuffix: string;
   primaryColor: string;
   secondaryColor: string;
+  themePreset: string;
+  logoUrl: string | null;
 }
 
 export const SELECTION_BANQUE = {
@@ -37,6 +39,8 @@ export const SELECTION_BANQUE = {
   brandSuffix: true,
   primaryColor: true,
   secondaryColor: true,
+  themePreset: true,
+  logoUrl: true,
 } as const;
 
 /** « https://www.Exemple.com/page » → « exemple.com ». Chaîne vide si ce n'est pas un domaine. */

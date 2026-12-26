@@ -13,7 +13,9 @@
   .sa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 16px; margin: 0 0 24px; }
   .sa-bank { margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .sa-id { display: flex; gap: 12px; align-items: center; min-width: 0; }
-  .sa-id img { width: 44px; height: 44px; flex: none; }
+  .sa-id img { width: 44px; height: 44px; flex: none; object-fit: contain; }
+  .sa-form input[type="file"] { padding: 6px 0; border: 0; background: none; }
+  #apercu-logo { object-fit: contain; }
   .sa-id h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
   .sa-meta { color: var(--ek-ink-soft, #6b7280); font-size: .85rem; margin: 0; }
   .sa-url { overflow-wrap: anywhere; font-weight: 600; }
@@ -94,6 +96,19 @@
 
         <div class="sa-two">
           <div>
+            <label for="b-theme">Thème</label>
+            <select id="b-theme"></select>
+          </div>
+          <div>
+            <label for="b-logo">Son logo (facultatif)</label>
+            <input type="file" id="b-logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" />
+          </div>
+        </div>
+        <p class="sa-meta" id="note-theme" hidden>Avec ce thème, l'écran prend les couleurs du thème, pas celles choisies ci-dessus.</p>
+        <p class="sa-meta">Logo : une image carrée de 4 Mo au plus, PNG conseillé (un SVG ou un WebP ne s'affiche pas dans les e-mails). Sans logo, il est dessiné aux couleurs ci-dessus.</p>
+
+        <div class="sa-two">
+          <div>
             <label for="b-admin-nom">Administrateur de cette banque (facultatif)</label>
             <input id="b-admin-nom" maxlength="120" placeholder="Nom complet" autocomplete="off" />
           </div>
@@ -146,6 +161,40 @@
       var $ = function (id) { return document.getElementById(id); };
       var banques = [];
       var domainePrincipal = null;
+      var THEMES = [
+        ["defaut", "Modern EK (par défaut)"], ["classic-ek", "Classic EK"], ["pro-banque", "Pro-banque"],
+        ["neo-sombre", "Néo-banque sombre"], ["banque-privee", "Banque privée"], ["afrique-premium", "Afrique premium"],
+        ["banque-fr-classique", "Banque FR classique"], ["banque-ca-royale", "Banque CA royale"],
+        ["cooperative-mutualiste", "Coopérative mutualiste"],
+      ];
+      /* « modern-ek » est le même habillage que le thème par défaut. */
+      function themeDe(valeur) { return !valeur || valeur === "modern-ek" ? "defaut" : valeur; }
+      function nomTheme(valeur) {
+        var t = THEMES.find(function (x) { return x[0] === themeDe(valeur); });
+        return t ? t[1] : valeur;
+      }
+      function choixTheme(select, valeur) {
+        THEMES.forEach(function (t) { var o = document.createElement("option"); o.value = t[0]; o.textContent = t[1]; select.append(o); });
+        select.value = themeDe(valeur);
+      }
+      /* Envoi dans la médiathèque : un fichier, donc pas de JSON comme api(). */
+      function envoyerImage(fichier) {
+        var form = new FormData();
+        form.append("file", fichier);
+        var csrf = getCsrfToken();
+        return fetch("/api/admin/site/media", { method: "POST", credentials: "same-origin", headers: csrf ? { "X-CSRF-Token": csrf } : {}, body: form })
+          .then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (d) {
+              if (!r.ok) throw new Error(d.error || "Envoi de l'image refusé (" + r.status + ").");
+              return d.url;
+            });
+          });
+      }
+      function poserLogo(bankId, fichier) {
+        return envoyerImage(fichier).then(function (url) {
+          return api("/api/admin/system/banks/" + bankId, { method: "PATCH", body: { logoUrl: url } });
+        });
+      }
 
       /* Tout ce qui vient de la base passe par textContent : jamais de HTML assemblé. */
       function h(tag, attrs, enfants) {
@@ -180,13 +229,23 @@
         var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="120" fill="' + fond +
           '"/><path d="M382.1 233.8A128 128 0 1 1 278.2 129.9" fill="none" stroke="' + (clair ? "#1A1A1A" : "#FFFFFF") +
           '" stroke-width="62" stroke-linecap="round"/><circle cx="346.5" cy="165.5" r="34" fill="' + point + '"/></svg>';
-        $("apercu-logo").src = "data:image/svg+xml," + encodeURIComponent(svg);
+        if (!logoChoisi) $("apercu-logo").src = "data:image/svg+xml," + encodeURIComponent(svg);
+        else $("apercu-logo").src = logoChoisi;
+        $("note-theme").hidden = $("b-theme").value === "defaut";
         $("apercu-sous").textContent = ($("b-slug").value || "identifiant") + "." + (domainePrincipal || "votre-domaine");
         var propre = document.querySelector('input[name="adresse"]:checked').value === "propre";
         $("b-domaine").hidden = !propre;
         $("b-domaine").required = propre;
       }
       var slugTouche = false;
+      var logoChoisi = null;
+      choixTheme($("b-theme"), "defaut");
+      $("b-logo").addEventListener("change", function () {
+        if (logoChoisi) URL.revokeObjectURL(logoChoisi);
+        logoChoisi = this.files[0] ? URL.createObjectURL(this.files[0]) : null;
+        apercu();
+      });
+      $("form-banque").addEventListener("reset", function () { logoChoisi = null; });
       $("b-nom").addEventListener("input", function () { if (!slugTouche) $("b-slug").value = identifiantDe($("b-nom").value); apercu(); });
       $("b-slug").addEventListener("input", function () { slugTouche = true; apercu(); });
       $("form-banque").addEventListener("input", apercu);
@@ -245,21 +304,31 @@
         var domaine = champ("d", "Domaine propre (vide : sous-domaine)", b.domain || "", { maxlength: "253" });
         var couleur = champ("c", "Couleur principale", b.primaryColor, { type: "color" });
         var accent = champ("a", "Couleur d'accent", b.secondaryColor, { type: "color" });
+        var theme = h("select", { id: "t" + b.id });
+        choixTheme(theme, b.themePreset);
+        zoneEdition.append(h("label", { for: "t" + b.id, text: "Thème" }), theme);
+        var logo = champ("l", "Nouveau logo (laisser vide pour garder l'actuel)", "", { type: "file", accept: "image/png,image/jpeg,image/webp,image/svg+xml" });
+        var genere = h("input", { type: "checkbox", id: "g" + b.id });
+        if (b.logoUrl) zoneEdition.append(h("label", { class: "sa-choice" }, [genere, h("span", { text: "Revenir au logo dessiné à ses couleurs" })]));
         zoneEdition.append(h("div", { class: "sa-actions" }, [h("button", { type: "submit", text: "Enregistrer" })]));
         zoneEdition.addEventListener("submit", function (ev) {
           ev.preventDefault();
-          api("/api/admin/system/banks/" + b.id, {
-            method: "PATCH",
-            body: { name: nom.value.trim(), domain: domaine.value.trim() || null, primaryColor: couleur.value, secondaryColor: accent.value },
-          }).then(function () { message("Banque « " + nom.value.trim() + " » enregistrée.", "success"); return charger(); }).catch(echec);
+          var corps = { name: nom.value.trim(), domain: domaine.value.trim() || null, primaryColor: couleur.value,
+            secondaryColor: accent.value, themePreset: theme.value };
+          if (genere.checked) corps.logoUrl = null;
+          api("/api/admin/system/banks/" + b.id, { method: "PATCH", body: corps })
+            .then(function () { return logo.files[0] && !genere.checked ? poserLogo(b.id, logo.files[0]) : null; })
+            .then(function () { message("Banque « " + nom.value.trim() + " » enregistrée.", "success"); return charger(); })
+            .catch(function (e) { echec(e); });
         });
 
         return h("article", { class: "card sa-bank", "data-banque": b.slug }, [
           h("div", { class: "sa-id" }, [
-            h("img", { src: "/brand/" + encodeURIComponent(b.slug) + "/logo.svg?v=" + encodeURIComponent(b.updatedAt), alt: "" }),
+            h("img", { src: b.logoUrl || "/brand/" + encodeURIComponent(b.slug) + "/logo.svg?v=" + encodeURIComponent(b.updatedAt), alt: "" }),
             h("div", {}, [
               h("h2", { text: b.name }),
               h("p", { class: "sa-meta", text: pluriel(b._count.users, "client") + " · " + pluriel(b._count.admins, "administrateur") }),
+              h("p", { class: "sa-meta", text: "Thème : " + nomTheme(b.themePreset) }),
             ]),
           ]),
           b.url
@@ -371,14 +440,19 @@
         api("/api/admin/system/banks", {
           method: "POST",
           body: { name: nom, slug: $("b-slug").value.trim(), domain: propre ? $("b-domaine").value.trim() : null,
-            primaryColor: $("b-couleur").value, secondaryColor: $("b-accent").value },
+            primaryColor: $("b-couleur").value, secondaryColor: $("b-accent").value, themePreset: $("b-theme").value },
         }).then(function (r) {
           var banque = r.bank;
+          var souci = null;
           var fin = function () {
             ev.target.reset(); slugTouche = false; montrerFormulaire(false);
-            message("Banque « " + nom + " » créée" + (banque.url ? " : " + banque.url : "") + ".", "success");
+            message("Banque « " + nom + " » créée" + (banque.url ? " : " + banque.url : "") + "." +
+              (souci ? " Son logo n'a pas été accepté : " + souci : ""), souci ? "error" : "success");
             return charger();
           };
+          var fichier = $("b-logo").files[0];
+          var logo = fichier ? poserLogo(banque.id, fichier).catch(function (e) { souci = e.message; }) : Promise.resolve();
+          return logo.then(function () {
           if (!email) return fin();
           return api("/api/admin/system/admins", { method: "POST", body: { email: email, name: nomAdmin, role: "ADMIN", bankId: banque.id } })
             .then(function (a) {
@@ -386,6 +460,7 @@
               return fin();
             })
             .catch(function (err) { return fin().then(function () { message("Banque créée, mais pas son administrateur : " + err.message, "error"); }); });
+          });
         }).catch(echec).then(function () { bouton.disabled = false; });
       });
 
