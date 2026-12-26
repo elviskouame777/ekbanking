@@ -1206,6 +1206,12 @@ model Bank {
   /// qui reste d'ailleurs ouvert même quand un domaine propre est posé.
   domain String? @unique
 
+  /// Thème de l'espace de cette banque (liste : THEME_PRESETS_AUTORISES).
+  themePreset String @default("defaut")
+
+  /// Logo envoyé par le super admin (/uploads/…). Vide : logo généré à ses couleurs.
+  logoUrl String?
+
   /// Nom d'affichage de la banque. S'affiche dans l'UI admin pour que
   /// l'opérateur sache quelle banque il manipule.
   name String

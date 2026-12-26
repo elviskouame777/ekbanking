@@ -316,6 +316,10 @@ code, kbd, samp {
 }
 /* Le <h1> est le logotype de la banque — on le pose comme une ligne de
    marque, pas comme un gros titre marketing. */
+/* Des thèmes mettent .auth-container en flex : ses blocs restent l'un sous
+   l'autre, au lieu de s'aligner côte à côte et de déborder de l'écran. */
+.auth-page .auth-container { flex-direction: column; }
+
 .auth-container h1 {
   margin: 0 0 6px;
   font-size: 1.25rem;

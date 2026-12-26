@@ -215,3 +215,21 @@ body.admin.auth-page .auth-container h1 { color: #FFFFFF; }
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
+
+/* ─── Connexion en deux colonnes (espace client) ─────────────────────────
+   Le fond du thème couvre toute la colonne de droite ; le bloc central n'est
+   plus un écran entier, et les formulaires longs (inscription) gardent leur
+   largeur. */
+.auth-split .auth-panel { background: radial-gradient(ellipse at center top, rgba(139, 92, 246, 0.2) 0%, transparent 60%), #0A0A0F; }
+.auth-split .auth-container { background: none; min-height: 0; padding: 0; align-items: stretch; }
+.auth-split .auth-container::before { content: none; }
+.auth-split .auth-container form { position: relative; max-width: none; padding: 28px 24px; }
+.auth-split .auth-panel h1 { color: #FFFFFF; }
+.auth-split .auth-panel form label { color: #E4E4EC !important; }
+.auth-split .auth-panel .devenir-client-band p { color: #E4E4EC; }
+
+/* Connexion du back-office (une seule colonne) : le fond occupe tout l'écran. */
+body.admin.auth-page { background: radial-gradient(ellipse at center top, rgba(139, 92, 246, 0.2) 0%, transparent 60%), #0A0A0F; min-height: 100vh; }
+body.admin.auth-page .auth-container { background: none; border: 0; box-shadow: none; min-height: 0; }
+body.admin.auth-page .auth-container::before { content: none; }
+body.admin.auth-page .auth-container form label { color: #E4E4EC !important; }

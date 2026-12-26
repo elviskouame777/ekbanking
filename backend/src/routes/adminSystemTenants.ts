@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prisma.js";
 import { requireAdmin, requireAdminSudo } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
+import { THEME_PRESETS_AUTORISES } from "../lib/siteConfig.js";
 import {
   INSTANCE_ID,
   SELECTION_BANQUE,
@@ -42,6 +43,13 @@ import {
  *     réponse de création/reset — pas stockés en clair, pas re-consultables
  */
 
+/** Un logo de banque est une image de la médiathèque, jamais une adresse quelconque. */
+async function logoInconnu(url: string | null | undefined): Promise<boolean> {
+  if (!url) return false;
+  const media = await prisma.mediaAsset.findUnique({ where: { url }, select: { mimeType: true } });
+  return !media?.mimeType.startsWith("image/");
+}
+
 /** Slug URL-safe : minuscules, chiffres, tirets. Jamais vide. Entre 2 et 48 chars. */
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const COULEUR_HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -56,6 +64,9 @@ const corpsBanqueCreation = z.object({
   notes: z.string().max(2000).optional(),
   /** Vide ou null : la banque reste sur son sous-domaine. */
   domain: z.string().max(253).nullable().optional(),
+  themePreset: z.enum(THEME_PRESETS_AUTORISES).optional(),
+  /** Image de la médiathèque. Null : logo généré aux couleurs de la banque. */
+  logoUrl: z.string().max(300).nullable().optional(),
 });
 
 const corpsBanquePatch = corpsBanqueCreation.partial();
@@ -154,6 +165,8 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
         primaryColor: true,
         secondaryColor: true,
         domain: true,
+        themePreset: true,
+        logoUrl: true,
         notes: true,
         createdAt: true,
         updatedAt: true,
@@ -185,6 +198,9 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
     if (erreur) return reply.code(400).send({ error: erreur });
     if (domaine && (await prisma.bank.findUnique({ where: { domain: domaine } }))) {
       return reply.code(409).send({ error: "Ce domaine est déjà celui d'une autre banque." });
+    }
+    if (await logoInconnu(parse.data.logoUrl)) {
+      return reply.code(400).send({ error: "Ce logo n'est pas une image envoyée ici." });
     }
     const banque = await prisma.bank.create({ data: { ...parse.data, domain: domaine ?? null } });
     oublierBanques();
@@ -224,6 +240,10 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
       const prise = await prisma.bank.findUnique({ where: { domain: domaine } });
       if (prise)
         return reply.code(409).send({ error: "Ce domaine est déjà celui d'une autre banque." });
+    }
+
+    if (await logoInconnu(parse.data.logoUrl)) {
+      return reply.code(400).send({ error: "Ce logo n'est pas une image envoyée ici." });
     }
 
     const miseAJour = await prisma.bank.update({

@@ -888,18 +888,19 @@ export async function adminSiteRoutes(app: FastifyInstance) {
     if (!asset) return reply.code(404).send({ error: "Média introuvable" });
 
     // Refuse la suppression tant que le média est référencé quelque part.
-    const [slides, images, setting] = await Promise.all([
+    const [slides, images, setting, banques] = await Promise.all([
       prisma.heroSlide.count({ where: { imageUrl: asset.url } }),
       prisma.siteImage.count({ where: { imageUrl: asset.url } }),
       getSiteSetting(),
+      prisma.bank.count({ where: { logoUrl: asset.url } }),
     ]);
     const usedInBranding = [setting.logoUrl, setting.cardLogoUrl, setting.faviconUrl].includes(
       asset.url
     );
-    if (slides > 0 || images > 0 || usedInBranding) {
+    if (slides > 0 || images > 0 || usedInBranding || banques > 0) {
       return reply.code(409).send({
         error: "Ce média est encore utilisé sur le site. Retirez-le d'abord de son emplacement.",
-        utilisePar: { diapositives: slides, images: images, identite: usedInBranding },
+        utilisePar: { diapositives: slides, images: images, identite: usedInBranding, banques },
       });
     }
 

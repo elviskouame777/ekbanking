@@ -232,7 +232,8 @@ function aLaMarqueDe(banque: BanqueHote, config: Awaited<ReturnType<typeof confi
   const ancien = config.brand.full.trim();
   const renommer = <T extends string | null>(texte: T): T =>
     (texte && ancien ? texte.split(ancien).join(marque.full) : texte) as T;
-  const logoUrl = `/brand/${banque.slug}/logo.svg`;
+  // Son logo envoyé, sinon le logo généré à ses couleurs.
+  const logoUrl = banque.logoUrl || `/brand/${banque.slug}/logo.svg`;
 
   return {
     ...config,
@@ -241,7 +242,7 @@ function aLaMarqueDe(banque: BanqueHote, config: Awaited<ReturnType<typeof confi
       ...marque,
       tagline: renommer(config.brand.tagline),
       logoUrl,
-      cardLogoUrl: `/brand/${banque.slug}/carte.svg`,
+      cardLogoUrl: banque.logoUrl || `/brand/${banque.slug}/carte.svg`,
       faviconUrl: logoUrl,
       logoDisplayMode: "logo_et_nom",
     },
@@ -265,7 +266,8 @@ function aLaMarqueDe(banque: BanqueHote, config: Awaited<ReturnType<typeof confi
     },
     theme: {
       ...config.theme,
-      preset: THEME_PRESET_DEFAUT,
+      // Hors thème par défaut, le navigateur garde la palette du thème choisi.
+      preset: bornerPreset(banque.themePreset),
       primary: lisibleSousBlanc(bornerCouleur(banque.primaryColor, THEME_PRIMARY_DEFAUT)),
       accent: bornerCouleur(banque.secondaryColor, THEME_ACCENT_DEFAUT),
     },
