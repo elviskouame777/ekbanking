@@ -398,6 +398,14 @@ await app.register(fastifyStatic, {
   decorateReply: false,
 });
 
+/* Adresses courtes : /admin (super admin et admins) et /app (clients) mènent à
+   leur page de connexion, au lieu d'un 404. */
+for (const dossier of ["admin", "app"]) {
+  for (const chemin of [`/${dossier}`, `/${dossier}/`]) {
+    app.get(chemin, async (_request, reply) => reply.redirect(`/${dossier}/login.html`));
+  }
+}
+
 app.get("/health", async () => ({ ok: true }));
 
 /* Handler 404 personnalisé : sert public-site/404.html (page aux couleurs de
