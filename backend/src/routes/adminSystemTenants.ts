@@ -6,6 +6,15 @@ import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prisma.js";
 import { requireAdmin, requireAdminSudo } from "../lib/auth.js";
 import { logAdminAction } from "../lib/audit.js";
+import { PrivateFileError } from "../lib/privateFiles.js";
+import {
+  ArchiveError,
+  MAX_ARCHIVE_BYTES,
+  composerArchive,
+  importerArchive,
+  ouvrirArchive,
+  scellerArchive,
+} from "../lib/transfertBanque.js";
 import { THEME_PRESETS_AUTORISES } from "../lib/siteConfig.js";
 import {
   INSTANCE_ID,
@@ -228,6 +237,8 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
     });
     return {
       banks: banques.map(avecAdresses),
+      /** Clients rattachés à aucune banque : ceux de la banque principale. */
+      sansBanque: await prisma.user.count({ where: { bankId: null } }),
       domainePrincipal: adressePrincipale()?.hote ?? null,
       ...(await reglageSousDomaines()),
     };
@@ -680,5 +691,72 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
       to: bankId,
     });
     return { ok: true, bankId };
+  });
+
+  /* ─────────────── DÉMÉNAGEMENT DES DONNÉES ─────────────── */
+
+  const motDePasseFichier = z.string().min(8).max(200);
+
+  /** « principale » désigne les clients rattachés à aucune banque. */
+  async function banqueVisee(id: string) {
+    if (id === "principale") return { bankId: null, slug: "principale", name: "Banque principale" };
+    if (!z.string().uuid().safeParse(id).success) return null;
+    const banque = await prisma.bank.findUnique({ where: { id } });
+    return banque && { bankId: banque.id, slug: banque.slug, name: banque.name };
+  }
+
+  app.post("/api/admin/system/banks/:id/export", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const cible = await banqueVisee((request.params as { id: string }).id);
+    if (!cible) return reply.code(404).send({ error: "Banque introuvable." });
+    const corps = z.object({ motDePasse: motDePasseFichier }).safeParse(request.body);
+    if (!corps.success) {
+      return reply.code(400).send({ error: "Choisissez un mot de passe d'au moins 8 caractères." });
+    }
+    const { archive, resume } = await composerArchive(cible.bankId, cible.name);
+    if (!resume.clients) {
+      return reply.code(409).send({ error: "Cette banque n'a aucun client à exporter." });
+    }
+    await logAdminAction(request.auth!.sub, "BANK_EXPORT", "Bank", cible.bankId ?? "principale", {
+      ...resume,
+    });
+    const jour = new Date().toISOString().slice(0, 10);
+    return reply
+      .header("Content-Type", "application/octet-stream")
+      .header("Content-Disposition", `attachment; filename="openbanking-${cible.slug}-${jour}.obx"`)
+      .header("Cache-Control", "no-store")
+      .send(scellerArchive(archive, corps.data.motDePasse));
+  });
+
+  app.post("/api/admin/system/banks/:id/import", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const cible = await banqueVisee((request.params as { id: string }).id);
+    if (!cible) return reply.code(404).send({ error: "Banque introuvable." });
+    try {
+      const piece = await request.file({ limits: { fileSize: MAX_ARCHIVE_BYTES, files: 1 } });
+      if (!piece) return reply.code(400).send({ error: "Choisissez le fichier à importer." });
+      const contenu = await piece.toBuffer();
+      // Le mot de passe est envoyé AVANT le fichier : multipart ne lit que ce qui précède.
+      const champ = piece.fields.motDePasse as { value?: unknown } | undefined;
+      const motDePasse = motDePasseFichier.safeParse(champ?.value);
+      if (!motDePasse.success) {
+        return reply.code(400).send({ error: "Saisissez le mot de passe choisi à l'export." });
+      }
+      const archive = ouvrirArchive(contenu, motDePasse.data);
+      const resume = await importerArchive(cible.bankId, archive);
+      await logAdminAction(request.auth!.sub, "BANK_IMPORT", "Bank", cible.bankId ?? "principale", {
+        ...resume,
+        origine: archive.origine,
+      });
+      return { ok: true, resume };
+    } catch (erreur) {
+      if (erreur instanceof ArchiveError || erreur instanceof PrivateFileError) {
+        return reply.code(400).send({ error: erreur.message });
+      }
+      if ((erreur as { code?: string }).code === "FST_REQ_FILE_TOO_LARGE") {
+        return reply.code(413).send({ error: "Fichier trop volumineux (100 Mo au maximum)." });
+      }
+      throw erreur;
+    }
   });
 }

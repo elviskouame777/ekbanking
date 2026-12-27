@@ -88,6 +88,10 @@ async function api(path, options = {}) {
   const methode = (options.method || "GET").toUpperCase();
   const csrf = METHODES_SURES.has(methode) ? null : getCsrfToken();
 
+  /* Un envoi de fichier (FormData) part tel quel : le navigateur pose lui-même
+     son Content-Type. */
+  const formulaire = options.body instanceof FormData;
+
   async function envoyer(headersSupplementaires = {}) {
     return fetch(path, {
       ...options,
@@ -96,13 +100,13 @@ async function api(path, options = {}) {
          déploiements cross-subdomain futurs. */
       credentials: "same-origin",
       headers: {
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(options.body && !formulaire ? { "Content-Type": "application/json" } : {}),
         ...(csrf ? { "X-CSRF-Token": csrf } : {}),
         ...(sudoActif() ? { "X-Admin-Sudo": sudoTokenCourant } : {}),
         ...headersSupplementaires,
         ...(options.headers || {}),
       },
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      body: options.body ? (formulaire ? options.body : JSON.stringify(options.body)) : undefined,
     });
   }
 
@@ -120,6 +124,9 @@ async function api(path, options = {}) {
       res = await envoyer({ "X-Admin-Sudo": token });
     }
   }
+
+  /* `fichier: true` : la réponse est un fichier à télécharger, rendue telle quelle. */
+  if (options.fichier && res.ok) return res;
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.formErrors?.[0] || data?.error || `Erreur ${res.status}`);

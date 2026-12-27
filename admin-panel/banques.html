@@ -307,6 +307,82 @@
         });
       }
 
+      /* ── Déménager les clients d'une banque : un fichier protégé par mot de passe ── */
+      function zoneDonnees(cible, nom, clients) {
+        var zone = h("div", { class: "sa-form" });
+        zone.hidden = true;
+        function champ(id, libelle, attrs) {
+          var input = h("input", Object.assign({ id: id + cible }, attrs));
+          return [h("label", { for: id + cible, text: libelle }), input];
+        }
+        /* Chaque partie est son propre formulaire : la touche Entrée lance la bonne action. */
+        function partie(titre, champs, bouton, faire) {
+          var f = h("form", { class: "sa-form" }, [h("p", {}, [h("strong", { text: titre })])]);
+          champs.forEach(function (c) { f.append(c[0], c[1]); });
+          var b = h("button", { type: "submit", text: bouton });
+          f.append(h("div", { class: "sa-actions" }, [b]));
+          f.addEventListener("submit", function (ev) {
+            ev.preventDefault();
+            b.disabled = true;
+            b.textContent = "Patientez…";
+            faire().catch(echec).then(function () { b.disabled = false; b.textContent = bouton; });
+          });
+          return f;
+        }
+
+        var fichier = champ("if", "Fichier exporté (.obx)", { type: "file", accept: ".obx", required: "" });
+        var mdpImport = champ("im", "Mot de passe du fichier", { type: "password", required: "", minlength: "8", autocomplete: "off" });
+        zone.append(partie("Importer des clients dans cette banque", [fichier, mdpImport], "Importer", function () {
+          var corps = new FormData();
+          corps.append("motDePasse", mdpImport[1].value); // avant le fichier, sinon le serveur ne le lit pas
+          corps.append("fichier", fichier[1].files[0]);
+          return api("/api/admin/system/banks/" + cible + "/import", { method: "POST", body: corps }).then(function (r) {
+            var n = r.resume;
+            message("Importé dans « " + nom + " » : " + pluriel(n.clients, "client") + ", " + pluriel(n.comptes, "compte") + ", " +
+              pluriel(n.virements, "virement") + ", " + pluriel(n.cartes, "carte") + "." +
+              (n.piecesManquantes ? " Pièces jointes déjà introuvables à l'origine : " + n.piecesManquantes + "." : "") +
+              (n.cartesIllisibles ? " Numéros de carte déjà illisibles à l'origine : " + n.cartesIllisibles + "." : ""), "success");
+            return charger();
+          });
+        }));
+
+        if (clients > 0) {
+          var mdpExport = champ("em", "Choisissez un mot de passe pour le fichier (8 caractères au moins)",
+            { type: "password", required: "", minlength: "8", autocomplete: "new-password" });
+          zone.append(partie("Exporter ses clients", [mdpExport], "Télécharger le fichier", function () {
+            return api("/api/admin/system/banks/" + cible + "/export",
+              { method: "POST", body: { motDePasse: mdpExport[1].value }, fichier: true }).then(function (r) {
+              var nomFichier = ekNomDepuisEntete(r.headers.get("Content-Disposition"), "openbanking.obx");
+              return r.blob().then(function (contenu) {
+                var a = h("a", { href: URL.createObjectURL(contenu), download: nomFichier });
+                document.body.append(a);
+                a.click();
+                a.remove();
+                setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+                mdpExport[1].value = "";
+                message("Fichier « " + nomFichier + " » téléchargé. Gardez son mot de passe : sans lui, il est illisible.", "success");
+              });
+            });
+          }));
+        }
+        return zone;
+      }
+      function boutonDonnees(zone) {
+        return h("button", { type: "button", class: "secondary", text: "Données", onclick: function () { zone.hidden = !zone.hidden; } });
+      }
+      /* Les clients rattachés à aucune banque : ceux d'avant les banques, surtout. */
+      function cartePrincipale(clients) {
+        var donnees = zoneDonnees("principale", "Banque principale", clients);
+        return h("article", { class: "card sa-bank", "data-banque": "principale" }, [
+          h("div", {}, [
+            h("h2", { text: "Banque principale", style: "margin:0;font-size:1.05rem;" }),
+            h("p", { class: "sa-meta", text: pluriel(clients, "client") + " sans banque affiliée" }),
+          ]),
+          donnees,
+          h("div", { class: "sa-actions" }, [boutonDonnees(donnees)]),
+        ]);
+      }
+
       /* ── Cartes des banques ── */
       function carte(b) {
         var badge = h("span", { class: "badge pending", text: b.url ? "Non vérifiée" : "Pas encore d'adresse" });
@@ -342,6 +418,8 @@
             .catch(function (e) { echec(e); });
         });
 
+        var donnees = zoneDonnees(b.id, b.name, b._count.users);
+
         return h("article", { class: "card sa-bank", "data-banque": b.slug }, [
           h("div", { class: "sa-id" }, [
             h("img", { src: b.logoUrl || "/brand/" + encodeURIComponent(b.slug) + "/logo.svg?v=" + encodeURIComponent(b.updatedAt), alt: "" }),
@@ -365,10 +443,12 @@
           ]),
           b.domain ? etapes(b.domain) : null,
           zoneEdition,
+          donnees,
           h("div", { class: "sa-actions" }, [
             b.url ? h("a", { class: "sa-btn", href: b.url + "/app/login.html", target: "_blank", rel: "noopener", text: "Espace client" }) : null,
             b.url ? h("a", { class: "sa-btn", href: b.url + "/admin/login.html", target: "_blank", rel: "noopener", text: "Administration" }) : null,
             h("button", { type: "button", class: "secondary", text: "Modifier", onclick: function () { zoneEdition.hidden = !zoneEdition.hidden; } }),
+            boutonDonnees(donnees),
             h("button", { type: "button", class: "danger", text: "Supprimer", onclick: function () {
               if (!confirm("Supprimer la banque « " + b.name + " » ? Elle ne doit avoir ni client ni administrateur.")) return;
               api("/api/admin/system/banks/" + b.id, { method: "DELETE" })
@@ -448,9 +528,9 @@
           domainePrincipal = r.domainePrincipal;
           $("sans-domaine").hidden = !!domainePrincipal;
           var cartes = banques.map(carte);
-          $("banques").replaceChildren.apply($("banques"), banques.length
+          $("banques").replaceChildren.apply($("banques"), [cartePrincipale(r.sansBanque || 0)].concat(banques.length
             ? cartes
-            : [h("p", { class: "sa-meta", text: "Aucune banque affiliée. « Nouvelle banque » pour créer la première." })]);
+            : [h("p", { class: "sa-meta", text: "Aucune banque affiliée. « Nouvelle banque » pour créer la première." })]));
           banques.forEach(function (b, i) { if (b.url) verifierSeul(b, cartes[i].querySelector(".sa-line .badge")); });
           choixBanque($("a-banque"), "");
           return api("/api/admin/system/admins");
