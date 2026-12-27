@@ -192,9 +192,9 @@
           banques = r[1].banks || [];
           adresseServeur = r[0].adresseServeur;
           $("sans-domaine").hidden = !!r[0].domainePrincipal;
-          $("joker").hidden = !r[0].domainePrincipal;
-          $("joker").textContent = "Sous-domaines : un seul enregistrement A « *." + r[0].domainePrincipal + " » vers " +
-            (adresseServeur || "l'adresse IP du serveur") + " suffit pour toutes vos banques.";
+          $("joker").hidden = r[0].sousDomainesPrets !== false;
+          $("joker").textContent = "À faire une seule fois pour les adresses automatiques : un enregistrement A « *." +
+            r[0].domainePrincipal + " » vers " + (adresseServeur || "l'adresse IP du serveur") + ".";
           $("domaines").replaceChildren.apply($("domaines"), liste.length
             ? liste.map(carte)
             : [h("p", { class: "sa-meta", text: "Aucun domaine pour l'instant." })]);

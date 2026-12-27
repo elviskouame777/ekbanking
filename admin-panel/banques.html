@@ -66,6 +66,8 @@
       chaque banque recevra alors son adresse « identifiant.votre-domaine ». Un domaine propre reste possible dès maintenant.
     </div>
 
+    <div id="joker" class="sa-note" hidden></div>
+
     <section class="card" id="section-creer" hidden>
       <h2>Nouvelle banque</h2>
       <form id="form-banque" class="sa-form">
@@ -82,7 +84,7 @@
 
         <label>Adresse de la banque</label>
         <label class="sa-choice"><input type="radio" name="adresse" value="sous" checked />
-          <span>Sous-domaine du domaine principal : <strong id="apercu-sous">identifiant.votre-domaine</strong></span></label>
+          <span>Adresse automatique : <strong id="apercu-sous">identifiant.votre-domaine</strong></span></label>
         <label class="sa-choice"><input type="radio" name="adresse" value="propre" />
           <span>Son propre domaine</span></label>
         <select id="b-domaine" aria-label="Domaine propre de la banque" hidden></select>
@@ -269,16 +271,12 @@
       $("nouvelle").addEventListener("click", function () { montrerFormulaire($("section-creer").hidden); });
       $("annuler").addEventListener("click", function () { montrerFormulaire(false); });
 
-      /* ── Mettre une adresse en ligne ── */
-      function etapes(url) {
-        var hote = url.replace(/^[a-z]+:\/\//, "");
+      /* ── Un domaine séparé est le seul cas qui demande un réglage ── */
+      function etapes(hote) {
         return h("details", {}, [
-          h("summary", { text: "Mettre cette adresse en ligne" }),
-          h("ol", {}, [
-            h("li", { text: "Chez votre registraire, créez un enregistrement A « " + hote + " » vers " + (adresseServeur || "l'adresse IP du serveur") + "." }),
-            h("li", { text: "Sur un serveur avec EKPanel 1.55 ou plus récent, rien d'autre à faire. Sinon : EKPanel → Sites → Ajouter un site → Application, même port que la banque principale, domaine " + hote + "." }),
-            h("li", { text: "Revenez ici et cliquez sur « Vérifier »." }),
-          ]),
+          h("summary", { text: "Réglage de ce domaine" }),
+          h("p", { class: "sa-meta", text: "Chez son registraire, un enregistrement A « " + hote + " » vers " +
+            (adresseServeur || "l'adresse IP du serveur") + ". Avec EKPanel sur un serveur, rien d'autre." }),
         ]);
       }
 
@@ -298,7 +296,15 @@
           var e = ETATS[r.etat] || ["pending", r.etat];
           badge.className = "badge " + e[0];
           badge.textContent = e[1];
+          return r.etat;
         }).catch(function (err) { badge.textContent = "Vérification impossible"; echec(err); });
+      }
+      /* Chaque adresse se vérifie toute seule. Un premier certificat HTTPS peut
+         prendre quelques secondes : on réessaie une fois. */
+      function verifierSeul(banque, badge) {
+        verifier(banque, badge).then(function (etat) {
+          if (etat === "injoignable") setTimeout(function () { verifier(banque, badge); }, 8000);
+        });
       }
 
       /* ── Cartes des banques ── */
@@ -350,14 +356,14 @@
                 h("a", { class: "sa-url", href: b.url, target: "_blank", rel: "noopener", text: b.url.replace(/^[a-z]+:\/\//, "") }),
                 h("p", { class: "sa-meta", text: b.domain
                   ? "Domaine propre" + (b.sousDomaine ? " · aussi sur " + b.sousDomaine : "")
-                  : "Sous-domaine du domaine principal" }),
+                  : "Adresse automatique" }),
               ])
             : h("p", { class: "sa-meta", text: "En attente du domaine principal." }),
           h("div", { class: "sa-line" }, [
             badge,
             b.url ? h("button", { type: "button", class: "secondary", text: "Vérifier", onclick: function () { verifier(b, badge); } }) : null,
           ]),
-          b.url ? etapes(b.url) : null,
+          b.domain ? etapes(b.domain) : null,
           zoneEdition,
           h("div", { class: "sa-actions" }, [
             b.url ? h("a", { class: "sa-btn", href: b.url + "/app/login.html", target: "_blank", rel: "noopener", text: "Espace client" }) : null,
@@ -432,14 +438,20 @@
           var r = tout[0];
           banques = r.banks || [];
           domaines = tout[1].domains || [];
-          adresseServeur = tout[1].adresseServeur;
+          adresseServeur = r.adresseServeur;
+          $("joker").hidden = r.sousDomainesPrets !== false;
+          $("joker").textContent = "À faire une seule fois : chez le registraire de " + domainePrincipal +
+            ", ajoutez un enregistrement A « * » vers " + (adresseServeur || "l'adresse IP du serveur") +
+            ". Ensuite chaque banque a son adresse automatiquement.";
           choixDomaine($("b-domaine"), $("b-domaine").value, domaines.some(function (d) { return !d.bank; })
             ? "Choisissez un domaine" : "Aucun domaine libre");
           domainePrincipal = r.domainePrincipal;
           $("sans-domaine").hidden = !!domainePrincipal;
+          var cartes = banques.map(carte);
           $("banques").replaceChildren.apply($("banques"), banques.length
-            ? banques.map(carte)
+            ? cartes
             : [h("p", { class: "sa-meta", text: "Aucune banque affiliée. « Nouvelle banque » pour créer la première." })]);
+          banques.forEach(function (b, i) { if (b.url) verifierSeul(b, cartes[i].querySelector(".sa-line .badge")); });
           choixBanque($("a-banque"), "");
           return api("/api/admin/system/admins");
         }).then(function (r) {

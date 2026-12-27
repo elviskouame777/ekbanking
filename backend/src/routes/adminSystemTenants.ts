@@ -130,6 +130,24 @@ async function adressesIp(hote: string): Promise<string[]> {
 }
 
 /**
+ * Un nom pris au hasard sous le domaine principal arrive-t-il sur ce serveur ?
+ * Si oui, l'enregistrement « * » est posé : chaque nouvelle banque a son adresse
+ * sans rien régler. NULL tant que le domaine principal n'est pas connu.
+ */
+async function reglageSousDomaines() {
+  const principale = adressePrincipale();
+  if (!principale) return { sousDomainesPrets: null, adresseServeur: null };
+  const [ici, essai] = await Promise.all([
+    adressesIp(principale.hote),
+    adressesIp(`verification-${crypto.randomBytes(4).toString("hex")}.${principale.hote}`),
+  ]);
+  return {
+    sousDomainesPrets: essai.some((ip) => ici.includes(ip)),
+    adresseServeur: ici[0] ?? null,
+  };
+}
+
+/**
  * L'adresse d'une banque arrive-t-elle bien sur CETTE installation ? On appelle
  * son /api/instance : même identifiant et même banque = en ligne. EKPanel
  * répond « pro-requis » quand le domaine dépasse l'offre gratuite.
@@ -211,6 +229,7 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
     return {
       banks: banques.map(avecAdresses),
       domainePrincipal: adressePrincipale()?.hote ?? null,
+      ...(await reglageSousDomaines()),
     };
   });
 
@@ -326,7 +345,7 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
       }),
       domainePrincipal: principale?.hote ?? null,
       // L'IP à mettre chez le registraire : celle où arrive déjà le domaine principal.
-      adresseServeur: principale ? ((await adressesIp(principale.hote))[0] ?? null) : null,
+      ...(await reglageSousDomaines()),
     };
   });
 
