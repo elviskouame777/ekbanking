@@ -1960,3 +1960,11 @@ model TokenSetting {
   lastRotationAt              DateTime?
   lastRotationBy              String?
 }
+
+/// Domaine ajouté par le super admin dans son espace. `Bank.domain` dit quelle
+/// banque l'utilise ; une ligne sans banque attend d'être attribuée.
+model Domain {
+  id        String   @id @default(uuid())
+  host      String   @unique
+  createdAt DateTime @default(now())
+}
