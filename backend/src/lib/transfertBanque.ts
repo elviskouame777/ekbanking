@@ -2,7 +2,11 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { prisma } from "./prisma.js";
 import { encryptSecret, decryptSecret } from "./crypto.js";
-import { readPrivateDocument, restorePrivateDocument, deletePrivateDocument } from "./privateFiles.js";
+import {
+  readPrivateDocument,
+  restorePrivateDocument,
+  deletePrivateDocument,
+} from "./privateFiles.js";
 
 /**
  * DÉMÉNAGEMENT DES CLIENTS D'UNE BANQUE vers une autre installation.
@@ -249,7 +253,10 @@ export function ouvrirArchive(fichier: Buffer, motDePasse: string): Archive {
   try {
     const dechiffreur = crypto.createDecipheriv("aes-256-gcm", cleDe(motDePasse, sel), iv);
     dechiffreur.setAuthTag(sceau);
-    const clair = Buffer.concat([dechiffreur.update(fichier.subarray(enTete)), dechiffreur.final()]);
+    const clair = Buffer.concat([
+      dechiffreur.update(fichier.subarray(enTete)),
+      dechiffreur.final(),
+    ]);
     archive = JSON.parse(
       zlib.gunzipSync(clair, { maxOutputLength: 4 * MAX_ARCHIVE_BYTES }).toString("utf8")
     );
@@ -331,7 +338,10 @@ export async function importerArchive(bankId: string | null, a: Archive): Promis
 
     await prisma.$transaction(
       async (tx) => {
-        const creer = async (modele: { createMany: (args: any) => Promise<unknown> }, data: Ligne[]) => {
+        const creer = async (
+          modele: { createMany: (args: any) => Promise<unknown> },
+          data: Ligne[]
+        ) => {
           if (data.length) await modele.createMany({ data });
         };
         await creer(
@@ -349,7 +359,10 @@ export async function importerArchive(bankId: string | null, a: Archive): Promis
         await creer(tx.category, a.categories);
         await creer(tx.categoryRule, a.categoryRules);
         await creer(tx.monthlyBudget, a.monthlyBudgets);
-        await creer(tx.beneficiary, a.beneficiaries.map((b) => ({ ...b, approvedById: null })));
+        await creer(
+          tx.beneficiary,
+          a.beneficiaries.map((b) => ({ ...b, approvedById: null }))
+        );
         // Les liens d'un virement ou d'une carte vers une ligne sœur sont posés après coup.
         await creer(
           tx.transfer,
@@ -375,9 +388,15 @@ export async function importerArchive(bankId: string | null, a: Archive): Promis
         for (const c of a.cards.filter((c) => c.replacedById)) {
           await tx.card.update({ where: { id: c.id }, data: { replacedById: c.replacedById } });
         }
-        await creer(tx.clientDocument, a.documents.map((d) => ({ ...d, reviewedById: null })));
+        await creer(
+          tx.clientDocument,
+          a.documents.map((d) => ({ ...d, reviewedById: null }))
+        );
         await creer(tx.conversation, a.conversations);
-        await creer(tx.message, a.messages.map((m) => ({ ...m, senderAdminId: null })));
+        await creer(
+          tx.message,
+          a.messages.map((m) => ({ ...m, senderAdminId: null }))
+        );
         await creer(tx.notification, a.notifications);
         await creer(tx.clientAlert, a.alerts);
         await creer(tx.clientAlertDismissal, a.alertDismissals);
