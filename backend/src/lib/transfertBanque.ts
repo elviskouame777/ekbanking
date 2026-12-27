@@ -281,6 +281,53 @@ const quelques = (valeurs: string[]) =>
 const valeurs = (lignes: Ligne[], champ: string): string[] =>
   lignes.map((l) => l[champ]).filter((v): v is string => typeof v === "string" && v !== "");
 
+/** Qui renvoie à quoi d'une table du fichier à l'autre : [table, champ, table visée]. */
+const LIENS: [(typeof TABLES)[number], string, (typeof TABLES)[number]][] = [
+  ["users", "referredByUserId", "users"],
+  ["accounts", "userId", "users"],
+  ["memberships", "accountId", "accounts"],
+  ["memberships", "userId", "users"],
+  ["categories", "userId", "users"],
+  ["categoryRules", "userId", "users"],
+  ["categoryRules", "categoryId", "categories"],
+  ["monthlyBudgets", "userId", "users"],
+  ["monthlyBudgets", "categoryId", "categories"],
+  ["beneficiaries", "userId", "users"],
+  ["transfers", "fromAccountId", "accounts"],
+  ["transfers", "toAccountId", "accounts"],
+  ["transfers", "beneficiaryId", "beneficiaries"],
+  ["transfers", "parentTransferId", "transfers"],
+  ["ledgerEntries", "accountId", "accounts"],
+  ["ledgerEntries", "transferId", "transfers"],
+  ["ledgerEntries", "categoryId", "categories"],
+  ["cards", "accountId", "accounts"],
+  ["cards", "parentAccountId", "accounts"],
+  ["cards", "replacedById", "cards"],
+  ["documents", "userId", "users"],
+  ["conversations", "userId", "users"],
+  ["messages", "conversationId", "conversations"],
+  ["notifications", "userId", "users"],
+  ["alerts", "targetUserId", "users"],
+  ["alertDismissals", "alertId", "alerts"],
+  ["alertDismissals", "userId", "users"],
+];
+
+/**
+ * Un fichier ne rattache ses lignes qu'à ce qu'il apporte lui-même. Sans ce
+ * contrôle, un fichier fabriqué pourrait ajouter des écritures, des cartes ou
+ * des messages sur des comptes déjà présents ici.
+ */
+function refuserLesLiensExterieurs(a: Archive): void {
+  const connus = new Map(TABLES.map((t) => [t, ids(a[t])]));
+  for (const [table, champ, cible] of LIENS) {
+    if (a[table].some((ligne) => ligne[champ] != null && !connus.get(cible)!.has(ligne[champ]))) {
+      throw new ArchiveError(
+        "Ce fichier renvoie à des données qu'il ne contient pas. Rien n'a été importé."
+      );
+    }
+  }
+}
+
 /** Rien n'est écrasé : au moindre doublon, l'import est refusé en entier. */
 async function refuserLesDoublons(a: Archive): Promise<void> {
   const [clients, comptes] = await Promise.all([
@@ -319,6 +366,7 @@ async function refuserLesDoublons(a: Archive): Promise<void> {
 }
 
 export async function importerArchive(bankId: string | null, a: Archive): Promise<Resume> {
+  refuserLesLiensExterieurs(a);
   await refuserLesDoublons(a);
 
   const parrainages = new Set(
