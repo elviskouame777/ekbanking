@@ -566,7 +566,12 @@ function renderNav(active) {
         { href: "alertes.html", label: "Alertes diffusées", icon: "warning" },
       ],
     },
-    ...(admin && admin.role === "SUPERADMIN" ? [{ href: "banques.html", label: "Banques", icon: "wallet" }] : []),
+    ...(admin && admin.role === "SUPERADMIN"
+      ? [
+          { href: "banques.html", label: "Banques", icon: "wallet" },
+          { href: "domaines.html", label: "Domaines", icon: "globe" },
+        ]
+      : []),
     { href: "site.html", label: "Site web", icon: "globe" },
     {
       label: "Paramètres",

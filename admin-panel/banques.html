@@ -85,7 +85,8 @@
           <span>Sous-domaine du domaine principal : <strong id="apercu-sous">identifiant.votre-domaine</strong></span></label>
         <label class="sa-choice"><input type="radio" name="adresse" value="propre" />
           <span>Son propre domaine</span></label>
-        <input id="b-domaine" maxlength="253" placeholder="banque-acme.com" autocomplete="off" aria-label="Domaine propre de la banque" hidden />
+        <select id="b-domaine" aria-label="Domaine propre de la banque" hidden></select>
+        <p class="sa-meta">Ajoutez vos noms de domaine dans la page <a href="domaines.html">Domaines</a>.</p>
 
         <label>Couleurs du logo et de l'espace client</label>
         <div class="sa-colors">
@@ -161,6 +162,16 @@
       var $ = function (id) { return document.getElementById(id); };
       var banques = [];
       var domainePrincipal = null;
+      var domaines = [];
+      var adresseServeur = null;
+      /* Les domaines libres, plus celui que la banque utilise déjà. */
+      function choixDomaine(select, actuel, vide) {
+        select.replaceChildren(h("option", { value: "", text: vide }));
+        domaines.forEach(function (d) {
+          if (!d.bank || d.host === actuel) select.append(h("option", { value: d.host, text: d.host }));
+        });
+        select.value = actuel || "";
+      }
       var THEMES = [
         ["defaut", "Modern EK (par défaut)"], ["classic-ek", "Classic EK"], ["pro-banque", "Pro-banque"],
         ["neo-sombre", "Néo-banque sombre"], ["banque-privee", "Banque privée"], ["afrique-premium", "Afrique premium"],
@@ -264,8 +275,8 @@
         return h("details", {}, [
           h("summary", { text: "Mettre cette adresse en ligne" }),
           h("ol", {}, [
-            h("li", { text: "Dans EKPanel : Sites → Ajouter un site → Application, même port que la banque principale, domaine " + hote + "." }),
-            h("li", { text: "Sur un serveur (VPS), créez aussi chez votre registraire un enregistrement A « " + hote + " » vers l'adresse IP du serveur. Avec Cloudflare, EKPanel s'en charge." }),
+            h("li", { text: "Chez votre registraire, créez un enregistrement A « " + hote + " » vers " + (adresseServeur || "l'adresse IP du serveur") + "." }),
+            h("li", { text: "Sur un serveur avec EKPanel 1.55 ou plus récent, rien d'autre à faire. Sinon : EKPanel → Sites → Ajouter un site → Application, même port que la banque principale, domaine " + hote + "." }),
             h("li", { text: "Revenez ici et cliquez sur « Vérifier »." }),
           ]),
         ]);
@@ -278,6 +289,7 @@
         "ailleurs": ["bad", "Arrive sur un autre serveur"],
         "nom-perdu": ["bad", "Nom de domaine non transmis"],
         "sans-adresse": ["pending", "Pas encore d'adresse"],
+        "pro": ["bad", "Réservé à EKPanel Pro"],
       };
       function verifier(banque, badge) {
         badge.className = "badge";
@@ -301,7 +313,9 @@
           return input;
         }
         var nom = champ("n", "Nom", b.name, { required: "", maxlength: "120" });
-        var domaine = champ("d", "Domaine propre (vide : sous-domaine)", b.domain || "", { maxlength: "253" });
+        var domaine = h("select", { id: "d" + b.id });
+        choixDomaine(domaine, b.domain, "Aucun : son sous-domaine");
+        zoneEdition.append(h("label", { for: "d" + b.id, text: "Domaine propre" }), domaine);
         var couleur = champ("c", "Couleur principale", b.primaryColor, { type: "color" });
         var accent = champ("a", "Couleur d'accent", b.secondaryColor, { type: "color" });
         var theme = h("select", { id: "t" + b.id });
@@ -313,7 +327,7 @@
         zoneEdition.append(h("div", { class: "sa-actions" }, [h("button", { type: "submit", text: "Enregistrer" })]));
         zoneEdition.addEventListener("submit", function (ev) {
           ev.preventDefault();
-          var corps = { name: nom.value.trim(), domain: domaine.value.trim() || null, primaryColor: couleur.value,
+          var corps = { name: nom.value.trim(), domain: domaine.value || null, primaryColor: couleur.value,
             secondaryColor: accent.value, themePreset: theme.value };
           if (genere.checked) corps.logoUrl = null;
           api("/api/admin/system/banks/" + b.id, { method: "PATCH", body: corps })
@@ -414,8 +428,13 @@
       }
 
       function charger() {
-        return api("/api/admin/system/banks").then(function (r) {
+        return Promise.all([api("/api/admin/system/banks"), api("/api/admin/system/domains")]).then(function (tout) {
+          var r = tout[0];
           banques = r.banks || [];
+          domaines = tout[1].domains || [];
+          adresseServeur = tout[1].adresseServeur;
+          choixDomaine($("b-domaine"), $("b-domaine").value, domaines.some(function (d) { return !d.bank; })
+            ? "Choisissez un domaine" : "Aucun domaine libre");
           domainePrincipal = r.domainePrincipal;
           $("sans-domaine").hidden = !!domainePrincipal;
           $("banques").replaceChildren.apply($("banques"), banques.length
@@ -439,7 +458,7 @@
         bouton.disabled = true;
         api("/api/admin/system/banks", {
           method: "POST",
-          body: { name: nom, slug: $("b-slug").value.trim(), domain: propre ? $("b-domaine").value.trim() : null,
+          body: { name: nom, slug: $("b-slug").value.trim(), domain: propre ? $("b-domaine").value : null,
             primaryColor: $("b-couleur").value, secondaryColor: $("b-accent").value, themePreset: $("b-theme").value },
         }).then(function (r) {
           var banque = r.bank;

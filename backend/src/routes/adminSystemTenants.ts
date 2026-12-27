@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import crypto from "node:crypto";
+import { resolve4 } from "node:dns/promises";
 import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prisma.js";
 import { requireAdmin, requireAdminSudo } from "../lib/auth.js";
@@ -118,6 +119,40 @@ function avecAdresses<T extends { slug: string; domain: string | null }>(banque:
   };
 }
 
+/** Un domaine posé sur une banque figure toujours dans la liste du super admin. */
+async function inscrireDomaine(host: string): Promise<void> {
+  await prisma.domain.upsert({ where: { host }, create: { host }, update: {} });
+}
+
+/** Adresses IPv4 d'un nom. Vide s'il n'est pas encore pointé. */
+async function adressesIp(hote: string): Promise<string[]> {
+  return resolve4(hote).catch(() => []);
+}
+
+/**
+ * L'adresse d'une banque arrive-t-elle bien sur CETTE installation ? On appelle
+ * son /api/instance : même identifiant et même banque = en ligne. EKPanel
+ * répond « pro-requis » quand le domaine dépasse l'offre gratuite.
+ */
+async function etatAdresse(url: string, slug: string): Promise<string> {
+  try {
+    const reponse = await fetch(`${url}/api/instance`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(6000),
+    });
+    if (reponse.headers.get("x-ekpanel") === "pro-requis") return "pro";
+    const recu = (await reponse.json().catch(() => null)) as {
+      instance?: string;
+      banque?: string | null;
+    } | null;
+    if (recu?.instance !== INSTANCE_ID) return "ailleurs";
+    return recu.banque === slug ? "en-ligne" : "nom-perdu";
+  } catch (e) {
+    const code = (e as { cause?: { code?: string } }).cause?.code;
+    return code === "ENOTFOUND" ? "dns" : "injoignable";
+  }
+}
+
 /** Vérifie que l'appelant est SUPERADMIN. Renvoie 403 sinon. */
 async function garantirSuperAdmin(
   adminId: string,
@@ -203,6 +238,7 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: "Ce logo n'est pas une image envoyée ici." });
     }
     const banque = await prisma.bank.create({ data: { ...parse.data, domain: domaine ?? null } });
+    if (domaine) await inscrireDomaine(domaine);
     oublierBanques();
     await logAdminAction(request.auth!.sub, "BANK_CREATE", "Bank", banque.id, {
       slug: banque.slug,
@@ -250,13 +286,12 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
       where: { id },
       data: { ...parse.data, domain: domaine },
     });
+    if (domaine) await inscrireDomaine(domaine);
     oublierBanques();
     await logAdminAction(request.auth!.sub, "BANK_UPDATE", "Bank", id, parse.data);
     return { bank: avecAdresses(miseAJour) };
   });
 
-  /* L'adresse de la banque arrive-t-elle bien sur CETTE installation ? On
-     appelle son /api/instance : même identifiant et même banque = en ligne. */
   app.post("/api/admin/system/banks/:id/verify", async (request, reply) => {
     if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
     const { id } = request.params as { id: string };
@@ -264,21 +299,88 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
     if (!banque) return reply.code(404).send({ error: "Banque introuvable." });
     const url = urlDeBanque(banque);
     if (!url) return { etat: "sans-adresse" };
-    try {
-      const reponse = await fetch(`${url}/api/instance`, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(6000),
-      });
-      const recu = (await reponse.json().catch(() => null)) as {
-        instance?: string;
-        banque?: string | null;
-      } | null;
-      if (recu?.instance !== INSTANCE_ID) return { etat: "ailleurs", url };
-      return { etat: recu.banque === banque.slug ? "en-ligne" : "nom-perdu", url };
-    } catch (e) {
-      const code = (e as { cause?: { code?: string } }).cause?.code;
-      return { etat: code === "ENOTFOUND" ? "dns" : "injoignable", url };
+    return { etat: await etatAdresse(url, banque.slug), url };
+  });
+
+  /* ─────────────────────── DOMAINES ─────────────────────── */
+
+  app.get("/api/admin/system/domains", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const [domaines, banques] = await Promise.all([
+      prisma.domain.findMany({ orderBy: { host: "asc" } }),
+      prisma.bank.findMany({
+        where: { domain: { not: null } },
+        select: { id: true, name: true, slug: true, domain: true },
+      }),
+    ]);
+    const principale = adressePrincipale();
+    return {
+      domains: domaines.map((d) => {
+        const banque = banques.find((b) => b.domain === d.host);
+        return {
+          id: d.id,
+          host: d.host,
+          bank: banque ? { id: banque.id, name: banque.name } : null,
+          url: banque ? urlDeBanque(banque) : null,
+        };
+      }),
+      domainePrincipal: principale?.hote ?? null,
+      // L'IP à mettre chez le registraire : celle où arrive déjà le domaine principal.
+      adresseServeur: principale ? ((await adressesIp(principale.hote))[0] ?? null) : null,
+    };
+  });
+
+  app.post("/api/admin/system/domains", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const parse = z.object({ host: z.string().min(1).max(253) }).safeParse(request.body);
+    if (!parse.success) return reply.code(400).send({ error: "Indiquez un nom de domaine." });
+    const { domaine, erreur } = lireDomaine(parse.data.host);
+    if (erreur || !domaine) {
+      return reply.code(400).send({ error: erreur ?? "Indiquez un nom de domaine." });
     }
+    if (await prisma.domain.findUnique({ where: { host: domaine } })) {
+      return reply.code(409).send({ error: "Ce domaine est déjà dans la liste." });
+    }
+    const cree = await prisma.domain.create({ data: { host: domaine } });
+    await logAdminAction(request.auth!.sub, "DOMAIN_CREATE", "Domain", cree.id, { host: domaine });
+    return reply.code(201).send({ domain: cree });
+  });
+
+  app.post("/api/admin/system/domains/:id/verify", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const { id } = request.params as { id: string };
+    const domaine = await prisma.domain.findUnique({ where: { id } });
+    if (!domaine) return reply.code(404).send({ error: "Domaine introuvable." });
+    const banque = await prisma.bank.findUnique({
+      where: { domain: domaine.host },
+      select: SELECTION_BANQUE,
+    });
+    const url = banque ? urlDeBanque(banque) : null;
+    if (banque && url) return { etat: await etatAdresse(url, banque.slug) };
+    // Sans banque, rien ne répond encore : seul le réglage DNS se vérifie.
+    const principale = adressePrincipale();
+    const [ici, la] = await Promise.all([
+      principale ? adressesIp(principale.hote) : Promise.resolve([]),
+      adressesIp(domaine.host),
+    ]);
+    if (!la.length) return { etat: "dns" };
+    if (ici.length && !la.some((ip) => ici.includes(ip))) return { etat: "ailleurs" };
+    return { etat: "a-attribuer" };
+  });
+
+  app.delete("/api/admin/system/domains/:id", async (request, reply) => {
+    if (!(await garantirSuperAdmin(request.auth!.sub, reply))) return;
+    const { id } = request.params as { id: string };
+    const domaine = await prisma.domain.findUnique({ where: { id } });
+    if (!domaine) return reply.code(404).send({ error: "Domaine introuvable." });
+    // La banque qui l'utilisait revient sur son sous-domaine.
+    await prisma.$transaction([
+      prisma.bank.updateMany({ where: { domain: domaine.host }, data: { domain: null } }),
+      prisma.domain.delete({ where: { id } }),
+    ]);
+    oublierBanques();
+    await logAdminAction(request.auth!.sub, "DOMAIN_DELETE", "Domain", id, { host: domaine.host });
+    return { ok: true };
   });
 
   app.delete("/api/admin/system/banks/:id", async (request, reply) => {
