@@ -106,9 +106,13 @@
             <label for="b-logo">Son logo (facultatif)</label>
             <input type="file" id="b-logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" />
           </div>
+          <div>
+            <label for="b-favicon">Son favicon, l'icône de l'onglet (facultatif)</label>
+            <input type="file" id="b-favicon" accept="image/png,image/jpeg,image/webp,image/svg+xml" />
+          </div>
         </div>
         <p class="sa-meta" id="note-theme" hidden>Avec ce thème, l'écran prend les couleurs du thème, pas celles choisies ci-dessus.</p>
-        <p class="sa-meta">Logo : une image carrée de 4 Mo au plus, PNG conseillé (un SVG ou un WebP ne s'affiche pas dans les e-mails). Sans logo, il est dessiné aux couleurs ci-dessus.</p>
+        <p class="sa-meta">Logo : une image carrée de 4 Mo au plus, PNG conseillé (un SVG ou un WebP ne s'affiche pas dans les e-mails). Sans logo, il est dessiné aux couleurs ci-dessus. Sans favicon, l'onglet montre le logo.</p>
 
         <div class="sa-two">
           <div>
@@ -203,9 +207,12 @@
             });
           });
       }
-      function poserLogo(bankId, fichier) {
+      /* champ : « logoUrl » ou « faviconUrl ». */
+      function poserImage(bankId, champ, fichier) {
         return envoyerImage(fichier).then(function (url) {
-          return api("/api/admin/system/banks/" + bankId, { method: "PATCH", body: { logoUrl: url } });
+          var corps = {};
+          corps[champ] = url;
+          return api("/api/admin/system/banks/" + bankId, { method: "PATCH", body: corps });
         });
       }
 
@@ -406,14 +413,19 @@
         var logo = champ("l", "Nouveau logo (laisser vide pour garder l'actuel)", "", { type: "file", accept: "image/png,image/jpeg,image/webp,image/svg+xml" });
         var genere = h("input", { type: "checkbox", id: "g" + b.id });
         if (b.logoUrl) zoneEdition.append(h("label", { class: "sa-choice" }, [genere, h("span", { text: "Revenir au logo dessiné à ses couleurs" })]));
+        var favicon = champ("f", "Nouveau favicon, l'icône de l'onglet (vide : inchangé)", "", { type: "file", accept: "image/png,image/jpeg,image/webp,image/svg+xml" });
+        var sansFavicon = h("input", { type: "checkbox", id: "s" + b.id });
+        if (b.faviconUrl) zoneEdition.append(h("label", { class: "sa-choice" }, [sansFavicon, h("span", { text: "Reprendre le logo comme favicon" })]));
         zoneEdition.append(h("div", { class: "sa-actions" }, [h("button", { type: "submit", text: "Enregistrer" })]));
         zoneEdition.addEventListener("submit", function (ev) {
           ev.preventDefault();
           var corps = { name: nom.value.trim(), domain: domaine.value || null, primaryColor: couleur.value,
             secondaryColor: accent.value, themePreset: theme.value };
           if (genere.checked) corps.logoUrl = null;
+          if (sansFavicon.checked) corps.faviconUrl = null;
           api("/api/admin/system/banks/" + b.id, { method: "PATCH", body: corps })
-            .then(function () { return logo.files[0] && !genere.checked ? poserLogo(b.id, logo.files[0]) : null; })
+            .then(function () { return logo.files[0] && !genere.checked ? poserImage(b.id, "logoUrl", logo.files[0]) : null; })
+            .then(function () { return favicon.files[0] && !sansFavicon.checked ? poserImage(b.id, "faviconUrl", favicon.files[0]) : null; })
             .then(function () { message("Banque « " + nom.value.trim() + " » enregistrée.", "success"); return charger(); })
             .catch(function (e) { echec(e); });
         });
@@ -519,13 +531,13 @@
           banques = r.banks || [];
           domaines = tout[1].domains || [];
           adresseServeur = r.adresseServeur;
+          domainePrincipal = r.domainePrincipal; // avant le message qui le cite
           $("joker").hidden = r.sousDomainesPrets !== false;
           $("joker").textContent = "À faire une seule fois : chez le registraire de " + domainePrincipal +
             ", ajoutez un enregistrement A « * » vers " + (adresseServeur || "l'adresse IP du serveur") +
             ". Ensuite chaque banque a son adresse automatiquement.";
           choixDomaine($("b-domaine"), $("b-domaine").value, domaines.some(function (d) { return !d.bank; })
             ? "Choisissez un domaine" : "Aucun domaine libre");
-          domainePrincipal = r.domainePrincipal;
           $("sans-domaine").hidden = !!domainePrincipal;
           var cartes = banques.map(carte);
           $("banques").replaceChildren.apply($("banques"), [cartePrincipale(r.sansBanque || 0)].concat(banques.length
@@ -558,12 +570,14 @@
           var fin = function () {
             ev.target.reset(); slugTouche = false; montrerFormulaire(false);
             message("Banque « " + nom + " » créée" + (banque.url ? " : " + banque.url : "") + "." +
-              (souci ? " Son logo n'a pas été accepté : " + souci : ""), souci ? "error" : "success");
+              (souci ? " Une image n'a pas été acceptée : " + souci : ""), souci ? "error" : "success");
             return charger();
           };
-          var fichier = $("b-logo").files[0];
-          var logo = fichier ? poserLogo(banque.id, fichier).catch(function (e) { souci = e.message; }) : Promise.resolve();
-          return logo.then(function () {
+          var envoi = function (id, champ) {
+            var fichier = $(id).files[0];
+            return fichier ? poserImage(banque.id, champ, fichier).catch(function (e) { souci = e.message; }) : Promise.resolve();
+          };
+          return envoi("b-logo", "logoUrl").then(function () { return envoi("b-favicon", "faviconUrl"); }).then(function () {
           if (!email) return fin();
           return api("/api/admin/system/admins", { method: "POST", body: { email: email, name: nomAdmin, role: "ADMIN", bankId: banque.id } })
             .then(function (a) {

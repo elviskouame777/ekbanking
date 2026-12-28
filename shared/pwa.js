@@ -37,13 +37,19 @@
     poserBouton();
   });
 
+  /* Nom de la banque affichée (site-config.js), sinon le nom d'origine. */
+  function marque() {
+    var cfg = window.EKSite && window.EKSite.config;
+    return (cfg && cfg.brand && cfg.brand.full) || 'OpenBanking';
+  }
+
   function poserBouton() {
     if (document.getElementById('ek-pwa-install')) return;
     var b = document.createElement('button');
     b.id = 'ek-pwa-install';
     b.type = 'button';
     b.textContent = '📱 Installer l\'application';
-    b.setAttribute('aria-label', 'Installer OpenBanking sur cet appareil');
+    b.setAttribute('aria-label', 'Installer ' + marque() + ' sur cet appareil');
     b.style.cssText = [
       'position:fixed', 'bottom:76px', 'right:16px', 'z-index:9000',
       'padding:12px 18px', 'border-radius:999px',
@@ -58,7 +64,7 @@
       deferredPrompt = null;
       b.remove();
       if (choice.outcome === 'accepted' && window.EKToast) {
-        EKToast.ok('OpenBanking est désormais installée sur votre appareil.');
+        EKToast.ok(marque() + ' est désormais installée sur votre appareil.');
       }
     });
     document.body.appendChild(b);

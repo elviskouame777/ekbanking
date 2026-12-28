@@ -892,7 +892,7 @@ export async function adminSiteRoutes(app: FastifyInstance) {
       prisma.heroSlide.count({ where: { imageUrl: asset.url } }),
       prisma.siteImage.count({ where: { imageUrl: asset.url } }),
       getSiteSetting(),
-      prisma.bank.count({ where: { logoUrl: asset.url } }),
+      prisma.bank.count({ where: { OR: [{ logoUrl: asset.url }, { faviconUrl: asset.url }] } }),
     ]);
     const usedInBranding = [setting.logoUrl, setting.cardLogoUrl, setting.faviconUrl].includes(
       asset.url

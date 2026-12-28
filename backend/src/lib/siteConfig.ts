@@ -243,7 +243,7 @@ function aLaMarqueDe(banque: BanqueHote, config: Awaited<ReturnType<typeof confi
       tagline: renommer(config.brand.tagline),
       logoUrl,
       cardLogoUrl: banque.logoUrl || `/brand/${banque.slug}/carte.svg`,
-      faviconUrl: logoUrl,
+      faviconUrl: banque.faviconUrl || logoUrl,
       logoDisplayMode: "logo_et_nom",
     },
     hero: {

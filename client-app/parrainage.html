@@ -134,7 +134,7 @@
       const code = $("code").textContent;
       const url = location.origin + "/signup?parrain=" + encodeURIComponent(code);
       if (navigator.share) {
-        try { await navigator.share({ title: "Rejoignez-moi sur OpenBanking", text: "Mon code parrain : " + code, url }); }
+        try { await navigator.share({ title: "Rejoignez-moi sur " + (window.EKSite?.config?.brand?.full || "OpenBanking"), text: "Mon code parrain : " + code, url }); }
         catch (_) {}
       } else {
         try { await navigator.clipboard.writeText(url); alert("Lien copié : " + url); }

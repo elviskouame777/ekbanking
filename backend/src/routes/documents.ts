@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireClient, requireAdmin } from "../lib/auth.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
+import { banqueDuClient, nomDeMarque } from "../lib/banques.js";
 import { notify } from "../lib/notifications.js";
 import { logAdminAction } from "../lib/audit.js";
 import { composerExportClient } from "../lib/exportDonnees.js";
@@ -61,10 +62,10 @@ function periodeParDefaut(): { du: Date; au: Date } {
   return { du, au };
 }
 
-/** Identité de la banque telle qu'elle apparaît sur les documents édités. */
-async function marqueBanque(): Promise<MarqueBanque> {
-  const s = await getSiteSetting();
-  return {
+/** Identité de la banque DU TITULAIRE, telle qu'elle apparaît sur ses documents. */
+async function marqueBanque(userId: string): Promise<MarqueBanque> {
+  const [s, banque] = await Promise.all([getSiteSetting(), banqueDuClient(userId)]);
+  const principale: MarqueBanque = {
     nom: `${s.brandPrefix}${s.brandSuffix}`,
     logoPath: s.logoUrl,
     contactEmail: s.contactEmail,
@@ -74,6 +75,17 @@ async function marqueBanque(): Promise<MarqueBanque> {
     // quand le logo est coupé, absent ou illisible.
     pdfLogoEnabled: s.pdfLogoEnabled,
     logoDisplayMode: s.logoDisplayMode === "logo_seul" ? "logo_seul" : "logo_et_nom",
+  };
+  if (!banque) return principale;
+  /* Les coordonnées de la banque principale ne sont pas les siennes. */
+  return {
+    ...principale,
+    nom: nomDeMarque(banque).full,
+    logoPath: banque.logoUrl,
+    contactEmail: null,
+    contactPhone: null,
+    contactAddress: null,
+    logoDisplayMode: "logo_et_nom",
   };
 }
 
@@ -140,7 +152,7 @@ export async function documentRoutes(app: FastifyInstance) {
       select: { createdAt: true, type: true, amount: true, balanceAfter: true, note: true },
     });
 
-    const marque = await marqueBanque();
+    const marque = await marqueBanque(request.auth!.sub);
     const titulaire = {
       nom: `${account.user.firstName} ${account.user.lastName}`,
       email: account.user.email,
@@ -239,7 +251,7 @@ export async function documentRoutes(app: FastifyInstance) {
       });
     }
 
-    const marque = await marqueBanque();
+    const marque = await marqueBanque(request.auth!.sub);
 
     const pdf = await genererAttestationIban({
       marque,
@@ -350,7 +362,7 @@ export async function documentRoutes(app: FastifyInstance) {
       if (debit) soldeApres = debit.balanceAfter.toString();
     }
 
-    const marque = await marqueBanque();
+    const marque = await marqueBanque(request.auth!.sub);
     const reference = referenceVirement(transfer);
     const identite = identiteAvis(transfer.status);
 
@@ -489,7 +501,7 @@ export async function adminDocumentRoutes(app: FastifyInstance) {
     });
 
     const pdf = await genererReleve({
-      marque: await marqueBanque(),
+      marque: await marqueBanque(account.userId),
       titulaire: {
         nom: `${account.user.firstName} ${account.user.lastName}`,
         email: account.user.email,
@@ -541,8 +553,6 @@ export async function adminDocumentRoutes(app: FastifyInstance) {
       return reply.code(404).send({ error: "Client introuvable" });
     }
 
-    const reglages = await getSiteSetting();
-
     /* Les exports que le TITULAIRE a demandés lui-même. Ceux édités par la
        banque portent une action d'audit distincte et ne sont pas mêlés aux
        siens : le fichier ne doit pas lui faire croire qu'il a téléchargé ce
@@ -559,9 +569,10 @@ export async function adminDocumentRoutes(app: FastifyInstance) {
       select: { createdAt: true },
     });
 
+    const marque = await marqueBanque(id);
     const donnees = await composerExportClient(id, {
-      nomBanque: `${reglages.brandPrefix}${reglages.brandSuffix}`,
-      contactEmail: reglages.contactEmail ?? null,
+      nomBanque: marque.nom,
+      contactEmail: marque.contactEmail ?? null,
       exportsPrecedents: precedents.map((p) => p.createdAt),
     });
     if (!donnees) return reply.code(404).send({ error: "Client introuvable" });
