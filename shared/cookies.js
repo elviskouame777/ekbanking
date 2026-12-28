@@ -353,6 +353,19 @@
     "  flex: 1 1 min(340px, 100%);",
     "  min-width: 0;",
     "}",
+    "#" + ID_BANDEAU + " .ek-cookies-marque {",
+    "  margin: 0 0 var(--ek-sp-2, 8px);",
+    "  color: var(--ek-ink, #0C1414);",
+    "  font-weight: 700;",
+    "  line-height: 1.35;",
+    "}",
+    "#" + ID_BANDEAU + " .ek-cookies-marque img {",
+    "  height: 24px;",
+    "  width: auto;",
+    "  max-width: 120px;",
+    "  margin-right: 8px;",
+    "  vertical-align: middle;",
+    "}",
     "#" + ID_BANDEAU + " .ek-cookies-titre {",
     "  margin: 0 0 var(--ek-sp-2, 8px);",
     /* Noir pur — identité Qonto, plus lisible que l'accent vert. */
@@ -504,6 +517,17 @@
     var dire = document.createElement("div");
     dire.className = "ek-cookies-dire";
 
+    /* Logo et nom de la banque affichée : remplis par site-config.js (data-ek). */
+    var marque = document.createElement("p");
+    marque.className = "ek-cookies-marque";
+    marque.setAttribute("data-ek", "brand");
+    var logo = document.createElement("img");
+    logo.setAttribute("data-ek", "logo");
+    logo.alt = "";
+    logo.style.display = "none";
+    marque.appendChild(logo);
+    marque.appendChild(document.createTextNode("OpenBanking"));
+
     var titre = document.createElement("p");
     titre.id = ID_TITRE;
     titre.className = "ek-cookies-titre";
@@ -528,6 +552,7 @@
     texte.appendChild(lien);
     texte.appendChild(document.createTextNode("."));
 
+    dire.appendChild(marque);
     dire.appendChild(titre);
     dire.appendChild(texte);
 
@@ -552,6 +577,11 @@
     inner.appendChild(dire);
     inner.appendChild(actions);
     boite.appendChild(inner);
+
+    /* Le bandeau peut naître après le passage de site-config.js : on le repasse. */
+    if (window.EKSite && typeof window.EKSite.onReady === "function") {
+      window.EKSite.onReady(function () { window.EKSite.apply(boite); });
+    }
 
     /* Échap ferme le bandeau SANS rien enregistrer : ce n'est pas un
        accord tacite, le bandeau reviendra à la prochaine visite. */

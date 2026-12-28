@@ -188,7 +188,7 @@
       }
       try {
         await navigator.share({
-          title: "Mon RIB OpenBanking",
+          title: "Mon RIB " + (window.EKSite?.config?.brand?.full || "OpenBanking"),
           text: "Voici mon RIB pour effectuer un virement : " + ($("iban-aff").textContent),
         });
       } catch (_) { /* annulé */ }

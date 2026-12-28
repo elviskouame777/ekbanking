@@ -28,6 +28,7 @@ export interface BanqueHote {
   secondaryColor: string;
   themePreset: string;
   logoUrl: string | null;
+  faviconUrl: string | null;
 }
 
 export const SELECTION_BANQUE = {
@@ -41,6 +42,7 @@ export const SELECTION_BANQUE = {
   secondaryColor: true,
   themePreset: true,
   logoUrl: true,
+  faviconUrl: true,
 } as const;
 
 /** « https://www.Exemple.com/page » → « exemple.com ». Chaîne vide si ce n'est pas un domaine. */
@@ -107,6 +109,15 @@ export async function banqueDeLHote(entete: unknown): Promise<BanqueHote | null>
 
 export async function banqueDuSlug(slug: string): Promise<BanqueHote | null> {
   return (await toutesLesBanques()).find((b) => b.slug === slug) ?? null;
+}
+
+/** La banque d'un client, ou NULL pour la banque principale. */
+export async function banqueDuClient(userId: string): Promise<BanqueHote | null> {
+  const client = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { bank: { select: SELECTION_BANQUE } },
+  });
+  return client?.bank ?? null;
 }
 
 /** La banque du client à qui l'on écrit. Ne lève jamais : un courrier part quand même. */

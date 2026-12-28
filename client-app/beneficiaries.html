@@ -808,7 +808,7 @@
         return;
       }
       if (kind === "INTERNAL" && !accountNumber) {
-        showMsg(msgEl, "Indiquez le numéro de compte OpenBanking du destinataire.", "error");
+        showMsg(msgEl, "Indiquez le numéro de compte " + brandName() + " du destinataire.", "error");
         document.getElementById("toAccountNumber").focus();
         return;
       }

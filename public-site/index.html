@@ -334,6 +334,9 @@
     justify-content: space-between;
   }
   .mockup-card .brand-mini { font-size: 0.75rem; font-weight: 700; letter-spacing: -0.01em; }
+  .mockup-card .brand-mini img { height: 18px; width: auto; max-width: 90px; margin-right: 6px; vertical-align: middle; }
+  /* La couleur d'accent de la banque, éclaircie pour rester lisible sur la carte sombre. */
+  .mockup-card .brand-mini span { color: color-mix(in srgb, var(--ek-mint, #A8F0CF) 60%, #fff); }
   .mockup-card .chip-logo { width: 28px; height: 20px; background: linear-gradient(135deg, #d4a94a, #8a6a1e); border-radius: 3px; }
   .mockup-card .num { font-size: 0.875rem; letter-spacing: 0.15em; font-family: ui-monospace, monospace; }
   .mockup-card .holder { font-size: 0.625rem; letter-spacing: 0.08em; text-transform: uppercase; color: #aaa; }
@@ -757,7 +760,7 @@
     <div class="showcase-card dark" data-reveal data-reveal-delay="100">
       <div class="mockup-card" aria-hidden="true">
         <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-          <span class="brand-mini">Open<span style="color:#A8F0CF">Banking</span></span>
+          <span class="brand-mini" data-ek="brand"><img data-ek="card-logo" alt="" aria-hidden="true" style="display:none" />Open<span>Banking</span></span>
           <div class="chip-logo"></div>
         </div>
         <div>

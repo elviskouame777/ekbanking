@@ -17,6 +17,7 @@ import { notify } from "../lib/notifications.js";
 import { notifierTelegram } from "../lib/telegram.js";
 import { alerterSecuriteParEmail } from "../lib/mailer.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
+import { banqueDuClient, nomDeMarque } from "../lib/banques.js";
 import { pinTropDevinable } from "../lib/codeSecret.js";
 import {
   NOMBRE_CODES_SECOURS,
@@ -480,8 +481,7 @@ async function routesTitulaire(app: FastifyInstance) {
     }
 
     const secret = genererSecretTotp();
-    const setting = await getSiteSetting();
-    const issuer = `${setting.brandPrefix}${setting.brandSuffix}`;
+    const issuer = await nomPourAuthentificateur(user.id);
     const uri = construireUriOtpauth({ secret, label: user.email, issuer });
 
     let qr: string | null = null;
@@ -797,8 +797,7 @@ async function routesTitulaire(app: FastifyInstance) {
     effacerEssais(user.id, "reconfigure");
 
     const nouveauSecret = genererSecretTotp();
-    const setting = await getSiteSetting();
-    const issuer = `${setting.brandPrefix}${setting.brandSuffix}`;
+    const issuer = await nomPourAuthentificateur(user.id);
     const uri = construireUriOtpauth({ secret: nouveauSecret, label: user.email, issuer });
 
     let qr: string | null = null;
@@ -1080,8 +1079,7 @@ async function routesEnrolementForce(app: FastifyInstance) {
     }
 
     const secret = genererSecretTotp();
-    const setting = await getSiteSetting();
-    const issuer = `${setting.brandPrefix}${setting.brandSuffix}`;
+    const issuer = await nomPourAuthentificateur(user.id);
     const uri = construireUriOtpauth({ secret, label: user.email, issuer });
 
     let qr: string | null = null;
@@ -1233,6 +1231,14 @@ async function routesEnrolementForce(app: FastifyInstance) {
         "seront plus jamais affichés, et chacun ne sert qu'une fois.",
     });
   });
+}
+
+/** Nom sous lequel le compte apparaît dans l'application d'authentification. */
+async function nomPourAuthentificateur(userId: string): Promise<string> {
+  const banque = await banqueDuClient(userId);
+  if (banque) return nomDeMarque(banque).full;
+  const setting = await getSiteSetting();
+  return `${setting.brandPrefix}${setting.brandSuffix}`;
 }
 
 /**

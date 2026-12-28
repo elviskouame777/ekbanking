@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { requireClient } from "../lib/auth.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
+import { banqueDuClient, nomDeMarque } from "../lib/banques.js";
 import { notify } from "../lib/notifications.js";
 import { composerExportClient } from "../lib/exportDonnees.js";
 import { formatCustomerNumber } from "../lib/identifiers.js";
@@ -114,9 +115,12 @@ export async function clientExportRoutes(app: FastifyInstance) {
       }),
     ]);
 
+    const banque = await banqueDuClient(userId);
     const donnees = await composerExportClient(userId, {
-      nomBanque: `${reglages.brandPrefix}${reglages.brandSuffix}`,
-      contactEmail: reglages.contactEmail ?? null,
+      nomBanque: banque
+        ? nomDeMarque(banque).full
+        : `${reglages.brandPrefix}${reglages.brandSuffix}`,
+      contactEmail: banque ? null : (reglages.contactEmail ?? null),
       exportsPrecedents: precedents.map((p) => p.createdAt),
     });
 

@@ -53,7 +53,7 @@ import {
  *     réponse de création/reset — pas stockés en clair, pas re-consultables
  */
 
-/** Un logo de banque est une image de la médiathèque, jamais une adresse quelconque. */
+/** Logo et favicon d'une banque : une image de la médiathèque, jamais une adresse quelconque. */
 async function logoInconnu(url: string | null | undefined): Promise<boolean> {
   if (!url) return false;
   const media = await prisma.mediaAsset.findUnique({ where: { url }, select: { mimeType: true } });
@@ -77,6 +77,8 @@ const corpsBanqueCreation = z.object({
   themePreset: z.enum(THEME_PRESETS_AUTORISES).optional(),
   /** Image de la médiathèque. Null : logo généré aux couleurs de la banque. */
   logoUrl: z.string().max(300).nullable().optional(),
+  /** Image de la médiathèque. Null : le logo sert d'icône d'onglet. */
+  faviconUrl: z.string().max(300).nullable().optional(),
 });
 
 const corpsBanquePatch = corpsBanqueCreation.partial();
@@ -229,6 +231,7 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
         domain: true,
         themePreset: true,
         logoUrl: true,
+        faviconUrl: true,
         notes: true,
         createdAt: true,
         updatedAt: true,
@@ -266,6 +269,9 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
     }
     if (await logoInconnu(parse.data.logoUrl)) {
       return reply.code(400).send({ error: "Ce logo n'est pas une image envoyée ici." });
+    }
+    if (await logoInconnu(parse.data.faviconUrl)) {
+      return reply.code(400).send({ error: "Ce favicon n'est pas une image envoyée ici." });
     }
     const banque = await prisma.bank.create({ data: { ...parse.data, domain: domaine ?? null } });
     if (domaine) await inscrireDomaine(domaine);
@@ -310,6 +316,9 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
 
     if (await logoInconnu(parse.data.logoUrl)) {
       return reply.code(400).send({ error: "Ce logo n'est pas une image envoyée ici." });
+    }
+    if (await logoInconnu(parse.data.faviconUrl)) {
+      return reply.code(400).send({ error: "Ce favicon n'est pas une image envoyée ici." });
     }
 
     const miseAJour = await prisma.bank.update({

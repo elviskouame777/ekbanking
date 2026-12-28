@@ -1212,6 +1212,9 @@ model Bank {
   /// Logo envoyé par le super admin (/uploads/…). Vide : logo généré à ses couleurs.
   logoUrl String?
 
+  /// Icône d'onglet propre à la banque (/uploads/…). Vide : son logo.
+  faviconUrl String?
+
   /// Nom d'affichage de la banque. S'affiche dans l'UI admin pour que
   /// l'opérateur sache quelle banque il manipule.
   name String

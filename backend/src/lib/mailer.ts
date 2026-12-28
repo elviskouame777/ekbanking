@@ -886,7 +886,7 @@ export async function diagnosticLogoEmail(logoUrl: string | null | undefined): P
  * Renvoie null si l'en-tête n'est pas reconnu : on préfère ne pas afficher
  * d'image plutôt que d'en afficher une aux proportions inventées.
  */
-function dimensionsImage(buf: Buffer): { w: number; h: number } | null {
+export function dimensionsImage(buf: Buffer): { w: number; h: number } | null {
   // PNG : signature 8 octets, puis le bloc IHDR (largeur et hauteur en big-endian).
   if (
     buf.length >= 24 &&
