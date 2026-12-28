@@ -52,6 +52,7 @@ import {
   analyserDateDeNaissance,
   analyserDateExpirationPiece,
 } from "../lib/accountOpening.js";
+import { LANGUES_SITE } from "../lib/devises.js";
 
 /**
  * Adresse email CANONIQUE : espaces retirés, casse normalisée, AVANT toute
@@ -266,6 +267,8 @@ const registerSchema = z
       .max(8)
       .regex(/^[2-9BCDFGHJKMNPQRSTVWXYZ]{0,8}$/)
       .optional(),
+    /* Langue choisie par le visiteur avant l'inscription. */
+    preferredLanguage: z.enum(LANGUES_SITE).optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
@@ -1316,6 +1319,7 @@ export async function authRoutes(app: FastifyInstance) {
           customerNumber,
           bankId: banque?.id ?? null,
           referredByUserId, // Pack 12 — null si pas de parrain valide
+          preferredLanguage: parsed.data.preferredLanguage ?? null,
           passwordHash: await hashPassword(password),
           /* Empreinte bcrypt coût 12, comme le mot de passe : le code n'est
              jamais stocké en clair, jamais journalisé, jamais renvoyé — pas

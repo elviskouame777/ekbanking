@@ -15,6 +15,7 @@ import {
   type MarqueBanque,
 } from "../lib/pdf.js";
 import { formatCustomerNumber, referenceVirement } from "../lib/identifiers.js";
+import { langueDuClient } from "../lib/langues.js";
 
 /**
  * Documents PDF remis au client : relevé de compte, attestation d'IBAN et avis
@@ -160,6 +161,7 @@ export async function documentRoutes(app: FastifyInstance) {
     };
 
     const pdf = await genererReleve({
+      langue: await langueDuClient(request.auth!.sub),
       marque,
       titulaire,
       compte: {
@@ -254,6 +256,7 @@ export async function documentRoutes(app: FastifyInstance) {
     const marque = await marqueBanque(request.auth!.sub);
 
     const pdf = await genererAttestationIban({
+      langue: await langueDuClient(request.auth!.sub),
       marque,
       /**
        * PAS de numéro client ici, à la différence du relevé.
@@ -367,6 +370,7 @@ export async function documentRoutes(app: FastifyInstance) {
     const identite = identiteAvis(transfer.status);
 
     const pdf = await genererAvisVirement({
+      langue: await langueDuClient(request.auth!.sub),
       marque,
       titulaire: {
         nom: `${transfer.fromAccount.user.firstName} ${transfer.fromAccount.user.lastName}`,
@@ -501,6 +505,8 @@ export async function adminDocumentRoutes(app: FastifyInstance) {
     });
 
     const pdf = await genererReleve({
+      // La langue du titulaire : le document lui est destiné.
+      langue: await langueDuClient(account.userId),
       marque: await marqueBanque(account.userId),
       titulaire: {
         nom: `${account.user.firstName} ${account.user.lastName}`,

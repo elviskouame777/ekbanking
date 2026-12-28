@@ -126,19 +126,6 @@ export async function banqueDuClient(userId: string): Promise<BanqueHote | null>
   return client?.bank ?? null;
 }
 
-/** La banque du client à qui l'on écrit. Ne lève jamais : un courrier part quand même. */
-export async function banqueDuDestinataire(email: string): Promise<BanqueHote | null> {
-  try {
-    const client = await prisma.user.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
-      select: { bank: { select: SELECTION_BANQUE } },
-    });
-    return client?.bank ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export function nomDeMarque(banque: { name: string; brandPrefix: string; brandSuffix: string }) {
   return banque.brandPrefix
     ? {
