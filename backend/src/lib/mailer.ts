@@ -1,10 +1,18 @@
 import fs from "node:fs/promises";
-import { banqueDuDestinataire, nomDeMarque, urlDeBanque } from "./banques.js";
+import { nomDeMarque, urlDeBanque } from "./banques.js";
 import nodemailer, { type Transporter } from "nodemailer";
 import { env } from "./env.js";
 import { prisma } from "./prisma.js";
 import { decryptSecret } from "./crypto.js";
 import { SINGLETON_ID } from "./siteConfig.js";
+import { horodatage, remplir, type Langue } from "./formats.js";
+import { lireDestinataire } from "./langues.js";
+import {
+  COURRIELS,
+  PIEDS,
+  type CleModele,
+  type EvenementSecurite,
+} from "./traductions/courriels.js";
 import { situerMedia, signalerVisuelIntrouvable } from "./logoFichier.js";
 
 /**
@@ -619,7 +627,7 @@ export function notifierParEmail(
 export function alerterSecuriteParEmail(
   destinataire: string,
   prenom: string,
-  evenement: string,
+  evenement: EvenementSecurite,
   contexte: { appareil?: string | null; adresseIp?: string | null } = {}
 ): void {
   notifierParEmail("securite_alerte", destinataire, {
@@ -1015,7 +1023,7 @@ async function logoPourEmail(brut: string | null | undefined): Promise<LogoEmail
  * Si l'image est bloquée par la messagerie, il reste une pastille blanche portant
  * le texte de remplacement, et le nom de la banque en toutes lettres à côté.
  */
-function bandeauMarque(marque: string, logo: LogoEmail | null): string {
+function bandeauMarque(marque: string, logo: LogoEmail | null, rtl: boolean): string {
   const police = "font-family:Arial,Helvetica,sans-serif;";
   const nom =
     `<span style="${police}font-size:19px;font-weight:700;letter-spacing:0.04em;color:#FFFFFF;">` +
@@ -1031,7 +1039,7 @@ function bandeauMarque(marque: string, logo: LogoEmail | null): string {
               <img src="${echapper(logo.src)}" width="${logo.width}" height="${logo.height}" alt="${echapper(marque)}" border="0"
                    style="display:block;width:${logo.width}px;height:${logo.height}px;border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;" />
             </td>
-            <td valign="middle" style="padding-left:14px;">${nom}</td>
+            <td valign="middle" style="padding-${rtl ? "right" : "left"}:14px;">${nom}</td>
           </tr></table>
         </td></tr>`;
 }
@@ -1048,6 +1056,7 @@ const STYLE_BOUTON =
   `display:inline-block;padding:13px 26px;border-radius:8px;background:${ROUGE_MARQUE};` +
   `color:#FFFFFF;font-size:15px;font-weight:600;text-decoration:none;`;
 const STYLE_LISTE = `margin:0 0 16px 0;padding:0 0 0 20px;font-size:15px;line-height:1.6;color:${ENCRE};`;
+const STYLE_LISTE_RTL = STYLE_LISTE.replace("padding:0 0 0 20px", "padding:0 20px 0 0");
 const STYLE_DISCRET = `margin:0 0 16px;font-size:13px;line-height:1.6;color:${ENCRE_DOUCE};`;
 
 /**
@@ -1105,27 +1114,31 @@ interface EnveloppeOptions {
   pied: string;
   /** Logo du bandeau, déjà résolu. Absent ou null = bandeau texte seul. */
   logo?: LogoEmail | null;
+  langue?: Langue;
 }
 
 /** Enveloppe commune : bandeau de marque, corps, pied de page. */
 function enveloppe(options: EnveloppeOptions): string {
-  const { marque, corpsHtml, pied, logo } = options;
+  const { marque, corpsHtml, pied, logo, langue = "fr" } = options;
+  const rtl = langue === "ar";
+  const sens = rtl ? ' dir="rtl"' : "";
+  const alignement = rtl ? "text-align:right;" : "";
   return `<!doctype html>
-<html lang="fr">
+<html lang="${langue}"${sens}>
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
 <meta name="color-scheme" content="light dark" />
 <meta name="supported-color-schemes" content="light dark" />
 <title>${echapper(marque)}</title>
 <style>${STYLE_SOMBRE}</style></head>
-<body class="ek-page" style="margin:0;padding:0;background:${FOND};">
+<body class="ek-page"${sens} style="margin:0;padding:0;background:${FOND};">
   <table role="presentation" class="ek-page" width="100%" cellpadding="0" cellspacing="0" style="background:${FOND};padding:28px 12px;">
     <tr><td align="center">
-      <table role="presentation" class="ek-carte" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid ${BORDURE};">
-        ${bandeauMarque(marque, logo ?? null)}
-        <tr><td class="ek-corps" style="padding:28px;font-family:Arial,Helvetica,sans-serif;">
+      <table role="presentation"${sens} class="ek-carte" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid ${BORDURE};">
+        ${bandeauMarque(marque, logo ?? null, rtl)}
+        <tr><td class="ek-corps" style="padding:28px;font-family:Arial,Helvetica,sans-serif;${alignement}">
           ${corpsHtml}
         </td></tr>
-        <tr><td class="ek-pied" style="padding:18px 28px;border-top:1px solid ${BORDURE};font-family:Arial,Helvetica,sans-serif;">
+        <tr><td class="ek-pied" style="padding:18px 28px;border-top:1px solid ${BORDURE};font-family:Arial,Helvetica,sans-serif;${alignement}">
           <p style="margin:0;font-size:12px;line-height:1.6;color:${ENCRE_DOUCE};">${echapper(pied)}</p>
         </td></tr>
       </table>
@@ -1645,8 +1658,48 @@ export interface ModeleRendu {
   variablesManquantes: string[];
 }
 
-function piedDePage(marque: string): string {
-  return `${marque} — message automatique, merci de ne pas y répondre. Nous ne vous demanderons jamais votre mot de passe par email.`;
+function piedDePage(marque: string, langue: Langue = "fr"): string {
+  return remplir(PIEDS[langue], { marque });
+}
+
+/** Clés dont la valeur peut être un mot écrit en français par une route. */
+const CLES_TRADUISIBLES = [
+  "appareil",
+  "adresseIp",
+  "beneficiaire",
+  "iban",
+  "typeCarte",
+  "conseiller",
+];
+
+/**
+ * Les variables dans la langue du destinataire. Une route peut passer une
+ * fonction `(langue) => texte` pour ce qui se met en forme (un montant).
+ */
+function variablesDansLaLangue(
+  variables: Record<string, unknown>,
+  langue: Langue
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(variables).map(([cle, v]) => {
+      if (typeof v === "function") return [cle, (v as (l: Langue) => string)(langue)];
+      if (langue === "fr" || typeof v !== "string") return [cle, v];
+      const textes = COURRIELS[langue];
+      const table: Record<string, string> =
+        cle === "evenement"
+          ? textes.evenements
+          : CLES_TRADUISIBLES.includes(cle)
+            ? textes.valeurs
+            : {};
+      return [cle, table[v] ?? v];
+    })
+  );
+}
+
+/** Le modèle traduit, ou null en français (modèle modifiable dans l'administration). */
+function modeleTraduit(cle: string, langue: Langue) {
+  if (langue === "fr" || !estModeleConnu(cle)) return null;
+  return COURRIELS[langue].modeles[cle as CleModele];
 }
 
 /**
@@ -1660,7 +1713,8 @@ export async function rendreModele(
   corpsBrut: string,
   variables: Record<string, unknown>,
   /** Marque déjà lue par l'appelant : évite une seconde requête sur la même ligne. */
-  marqueForcee?: MarqueEmail
+  marqueForcee?: MarqueEmail,
+  langue: Langue = "fr"
 ): Promise<ModeleRendu> {
   const identite = marqueForcee ?? (await lireMarqueEmail());
   const marque = identite.nom;
@@ -1668,7 +1722,7 @@ export async function rendreModele(
   // sa place dans une fonction déjà asynchrone, pas dans un assembleur de HTML.
   const logo = await logoPourEmail(identite.logoUrl);
 
-  const valeurs: Record<string, string> = { marque, date: new Date().toLocaleString("fr-FR") };
+  const valeurs: Record<string, string> = { marque, date: horodatage(new Date(), langue) };
   for (const [k, v] of Object.entries(variables)) {
     if (v === null || v === undefined) continue;
     valeurs[k] = String(v);
@@ -1685,19 +1739,21 @@ export async function rendreModele(
   // Ordre imposé : on nettoie le GABARIT, puis on substitue (valeurs échappées),
   // puis on habille. Voir l'avertissement de nettoyerHtml().
   const sujet = substituerTexte(sujetBrut, valeurs).trim() || marque;
-  const corps = embellirCorps(
+  const habille = embellirCorps(
     // Dernier filet APRÈS substitution : une variable valant « javascript:… » ne
     // contient aucun caractère à échapper et se glisserait donc telle quelle dans
     // un href. Les clients de messagerie la refusent, l'aperçu est en iframe
     // sandbox — mais on ne laisse pas une URL exécutable traverser deux couches.
     substituerHtml(nettoyerHtml(corpsBrut), valeurs).replace(/javascript\s*:/gi, "")
   );
-  const pied = piedDePage(marque);
+  // En arabe, le retrait des listes passe à droite.
+  const corps = langue === "ar" ? habille.replaceAll(STYLE_LISTE, STYLE_LISTE_RTL) : habille;
+  const pied = piedDePage(marque, langue);
 
   return {
     cle,
     sujet,
-    html: enveloppe({ marque, corpsHtml: corps, pied, logo }),
+    html: enveloppe({ marque, corpsHtml: corps, pied, logo, langue }),
     text: `${marque}\n\n${htmlEnTexte(corps)}\n\n${pied}`,
     variablesManquantes: [...manquantes],
   };
@@ -1800,13 +1856,16 @@ export async function envoyerModele(
       return { envoye: false, raison: `modèle « ${cle} » désactivé` };
     }
 
-    const banque = await banqueDuDestinataire(destinataire);
+    const { langue, banque } = await lireDestinataire(destinataire);
+    const traduit = modeleTraduit(cle, langue);
+    const valeurs = variablesDansLaLangue(variables, langue);
     const rendu = await rendreModele(
       cle,
-      modele.sujet,
-      modele.corpsHtml,
-      banque ? liensDeBanque(variables, banque) : variables,
-      banque ? { nom: nomDeMarque(banque).full, logoUrl: banque.logoUrl } : undefined
+      traduit?.sujet ?? modele.sujet,
+      traduit?.corpsHtml ?? modele.corpsHtml,
+      banque ? liensDeBanque(valeurs, banque) : valeurs,
+      banque ? { nom: nomDeMarque(banque).full, logoUrl: banque.logoUrl } : undefined,
+      langue
     );
     return await envoyerEmail({
       expediteurNom: banque ? nomDeMarque(banque).full : undefined,
@@ -1838,7 +1897,7 @@ export async function envoyerEmailVerification(
   prenom: string,
   token: string
 ): Promise<ResultatEnvoi> {
-  const banque = await banqueDuDestinataire(destinataire);
+  const { langue, banque } = await lireDestinataire(destinataire);
   const identite = banque
     ? { nom: nomDeMarque(banque).full, logoUrl: banque.logoUrl }
     : await lireMarqueEmail();
@@ -1849,14 +1908,17 @@ export async function envoyerEmailVerification(
     : lienVerification(token);
 
   try {
-    const modele = await lireModele("verification_email");
-    if (modele && modele.actif) {
+    const modele =
+      modeleTraduit("verification_email", langue) ??
+      (await lireModele("verification_email").then((m) => (m?.actif ? m : null)));
+    if (modele) {
       const rendu = await rendreModele(
         "verification_email",
         modele.sujet,
         modele.corpsHtml,
         { prenom, email: destinataire, lien },
-        identite
+        identite,
+        langue
       );
       return await envoyerEmail({
         expediteurNom,

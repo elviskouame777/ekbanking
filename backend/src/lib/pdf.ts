@@ -2,6 +2,9 @@ import PDFDocument from "pdfkit";
 import { Prisma } from "@prisma/client";
 import { situerMedia, mediaExiste, signalerVisuelIntrouvable } from "./logoFichier.js";
 import { formatIban } from "./iban.js";
+import { jour, heure, montant, remplir, type Langue } from "./formats.js";
+import { Plume } from "./pdfPlume.js";
+import { DOCUMENTS, type TextesDocuments } from "./traductions/documents.js";
 
 /**
  * Documents PDF remis au client : relevé de compte, attestation d'IBAN et avis
@@ -11,8 +14,9 @@ import { formatIban } from "./iban.js";
  * quelques mégaoctets, démarre instantanément et tourne sans dépendance système —
  * ce qui compte sur un petit plan Render, où lancer Chromium n'est pas envisageable.
  *
- * Les polices intégrées (Helvetica) couvrent le latin-1 : les accents français
- * s'affichent correctement sans embarquer de fichier de police.
+ * Les polices intégrées (Helvetica) couvrent le latin-1 : français, anglais,
+ * espagnol et allemand. Le grec et l'arabe embarquent DejaVu — voir lib/pdfPlume.ts.
+ * Les textes sont dans lib/traductions/documents.ts.
  */
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -225,20 +229,37 @@ export async function diagnosticLogoPdf(
   };
 }
 
-function euros(montant: Prisma.Decimal | string | number, devise: string) {
-  const n = new Prisma.Decimal(montant).toFixed(2);
-  // Séparateur de milliers à la française, sans dépendre de Intl côté serveur.
-  const [entier, dec] = n.split(".");
-  const espace = entier!.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  return `${espace},${dec} ${devise}`;
+/** Ce qu'il faut savoir d'un document en cours de composition. */
+interface Page {
+  doc: PDFKit.PDFDocument;
+  p: Plume;
+  t: TextesDocuments;
+  langue: Langue;
 }
 
-function dateFr(d: Date) {
-  return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
+function nouvellePage(langue: Langue = "fr"): Page {
+  const doc = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
+  return { doc, p: new Plume(doc, langue), t: DOCUMENTS[langue], langue };
 }
 
-function dateHeureFr(d: Date) {
-  return `${dateFr(d)} à ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+function dateHeure({ t, langue }: Page, d: Date) {
+  return remplir(t.dateHeure, { date: jour(d, langue), heure: heure(d, langue) });
+}
+
+/** Un montant sur une seule ligne : la police rétrécit s'il dépasse sa colonne. */
+function ecrireMontant(
+  { doc, p }: Page,
+  texte: string,
+  x: number,
+  y: number,
+  largeur: number,
+  taille = 8.5
+) {
+  let corps = taille;
+  doc.fontSize(corps);
+  while (corps > 5 && p.largeur(texte) > largeur) doc.fontSize((corps -= 0.5));
+  p.ecrire(texte, x, y, { width: largeur, align: "right", lineBreak: false });
+  doc.fontSize(taille);
 }
 
 /** Assemble le flux pdfkit en un Buffer. */
@@ -253,7 +274,7 @@ function versBuffer(doc: PDFKit.PDFDocument): Promise<Buffer> {
 }
 
 /** Filigrane : le logo très pâle, centré, sous le contenu. */
-function poserFiligrane(doc: PDFKit.PDFDocument, logo: string | null, nomBanque: string) {
+function poserFiligrane({ doc, p }: Page, logo: string | null, nomBanque: string) {
   const { width, height } = doc.page;
   doc.save();
   doc.opacity(0.06);
@@ -272,10 +293,10 @@ function poserFiligrane(doc: PDFKit.PDFDocument, logo: string | null, nomBanque:
     doc
       .fontSize(72)
       .fillColor(ROUGE_MARQUE)
-      .font("Helvetica-Bold")
-      .rotate(-30, { origin: [width / 2, height / 2] })
-      .text(nomBanque, 0, height / 2 - 40, { width, align: "center" })
-      .rotate(30, { origin: [width / 2, height / 2] });
+      .font(p.grasse)
+      .rotate(-30, { origin: [width / 2, height / 2] });
+    p.ecrire(nomBanque, 0, height / 2 - 40, { width, align: "center" });
+    doc.rotate(30, { origin: [width / 2, height / 2] });
   }
   doc.opacity(1);
   doc.restore();
@@ -293,17 +314,17 @@ function poserFiligrane(doc: PDFKit.PDFDocument, logo: string | null, nomBanque:
  *
  * Appelée après poserFiligrane et avant poserEntete, qui repositionne doc.y.
  */
-function poserMentionDiagonale(doc: PDFKit.PDFDocument, texte: string, couleur: string) {
+function poserMentionDiagonale({ doc, p }: Page, texte: string, couleur: string) {
   const { width, height } = doc.page;
   doc.save();
   doc.opacity(0.12);
   doc
     .fontSize(44)
     .fillColor(couleur)
-    .font("Helvetica-Bold")
-    .rotate(-30, { origin: [width / 2, height / 2] })
-    .text(texte, 0, height / 2 - 26, { width, align: "center" })
-    .rotate(30, { origin: [width / 2, height / 2] });
+    .font(p.grasse)
+    .rotate(-30, { origin: [width / 2, height / 2] });
+  p.ecrire(texte, 0, height / 2 - 26, { width, align: "center" });
+  doc.rotate(30, { origin: [width / 2, height / 2] });
   doc.opacity(1);
   doc.restore();
 }
@@ -315,25 +336,25 @@ function poserMentionDiagonale(doc: PDFKit.PDFDocument, texte: string, couleur: 
  * ou le logo suivi du nom. Sans logo utilisable, le nom est écrit seul — on ne
  * laisse jamais un en-tête sans marque.
  */
-function poserEntete(
-  doc: PDFKit.PDFDocument,
-  marque: MarqueBanque,
-  logo: string | null,
-  titre: string
-) {
+function poserEntete({ doc, p }: Page, marque: MarqueBanque, logo: string | null, titre: string) {
   const y = 48;
 
   /* Largeur réellement occupée par l'intitulé, aligné à droite : le nom de la
      banque s'arrête avant, sinon les deux textes se chevaucheraient sur un
      document au titre long. */
-  doc.fontSize(16).font("Helvetica");
-  const largeurTitre = Math.min(doc.widthOfString(titre), doc.page.width - 96);
+  // Un intitulé très long (allemand, grec) rétrécit pour laisser place au nom.
+  let tailleTitre = 16;
+  doc.font(p.normale).fontSize(tailleTitre);
+  while (tailleTitre > 11 && p.largeur(titre) > doc.page.width - 246) {
+    doc.fontSize((tailleTitre -= 1));
+  }
+  const largeurTitre = Math.min(p.largeur(titre), doc.page.width - 96);
 
   let logoPose = false;
   let x = 48;
   if (logo) {
     try {
-      doc.image(logo, x, y - 6, { fit: [120, 40] });
+      doc.image(logo, p.x(x, 120), y - 6, { fit: [120, 40], align: p.rtl ? "right" : undefined });
       logoPose = true;
       x += 128;
     } catch {
@@ -342,7 +363,8 @@ function poserEntete(
   }
 
   if (!logoPose) {
-    doc.fontSize(20).fillColor(ROUGE_MARQUE).font("Helvetica-Bold").text(marque.nom, 48, y);
+    doc.fontSize(20).fillColor(ROUGE_MARQUE).font(p.grasse);
+    p.ecrire(marque.nom, 48, y);
   } else if (nomAvecLogo(marque)) {
     const dispo = doc.page.width - 48 - largeurTitre - 12 - x;
     // Sous ~40 pt il ne resterait qu'un moignon de nom collé au titre : on
@@ -359,17 +381,16 @@ function poserEntete(
          Le défaut n'était pas propre à ce nom : tout nom de plus de six
          caractères environ débordait sur ce titre. */
       let taille = 20;
-      doc.font("Helvetica-Bold").fontSize(taille);
-      while (taille > 12 && doc.widthOfString(marque.nom) > dispo) {
+      doc.font(p.grasse).fontSize(taille);
+      while (taille > 12 && p.largeur(marque.nom) > dispo) {
         taille -= 1;
         doc.fontSize(taille);
       }
-      if (doc.widthOfString(marque.nom) <= dispo) {
+      if (p.largeur(marque.nom) <= dispo) {
         // Recentré verticalement dans la hauteur qu'occupait le nom à 20 pt,
         // pour qu'un nom rétréci ne remonte pas au-dessus du logo.
-        doc
-          .fillColor(ROUGE_MARQUE)
-          .text(marque.nom, x, y + 6 + (20 - taille) * 0.5, { width: dispo, lineBreak: false });
+        doc.fillColor(ROUGE_MARQUE);
+        p.ecrire(marque.nom, x, y + 6 + (20 - taille) * 0.5, { width: dispo, lineBreak: false });
       }
       /* Toujours trop long à 12 pt : on n'imprime rien ici. Le logo, lui, est
          posé — la marque reste présente, elle n'est simplement pas doublée
@@ -377,11 +398,8 @@ function poserEntete(
     }
   }
 
-  doc
-    .fontSize(16)
-    .fillColor(ENCRE)
-    .font("Helvetica")
-    .text(titre, 48, y, { width: doc.page.width - 96, align: "right" });
+  doc.fontSize(tailleTitre).fillColor(ENCRE).font(p.normale);
+  p.ecrire(titre, 48, y, { width: doc.page.width - 96, align: "right" });
 
   doc
     .moveTo(48, y + 52)
@@ -394,7 +412,8 @@ function poserEntete(
 }
 
 /** Pied de page : coordonnées de la banque et mention de non-signature. */
-function poserPied(doc: PDFKit.PDFDocument, marque: MarqueBanque) {
+function poserPied(page: Page, marque: MarqueBanque) {
+  const { doc, p, t } = page;
   const y = doc.page.height - 68;
   doc
     .moveTo(48, y)
@@ -407,14 +426,19 @@ function poserPied(doc: PDFKit.PDFDocument, marque: MarqueBanque) {
     .filter(Boolean)
     .join("  ·  ");
 
-  doc.fontSize(7.5).fillColor(GRIS).font("Helvetica");
-  if (contacts) doc.text(contacts, 48, y + 8, { width: doc.page.width - 96, align: "center" });
-  doc.text(
-    `${marque.nom} — document généré automatiquement le ${dateHeureFr(new Date())}. Édité sans signature manuscrite.`,
+  // Le pied vit dans la marge : sans cela, pdfkit ouvrirait une page vide.
+  const marge = doc.page.margins.bottom;
+  doc.page.margins.bottom = 0;
+  doc.fontSize(7.5).fillColor(GRIS).font(p.normale);
+  const largeur = doc.page.width - 96;
+  if (contacts) p.ecrire(contacts, 48, y + 8, { width: largeur, align: "center" });
+  p.ecrire(
+    remplir(t.pied, { banque: marque.nom, date: dateHeure(page, new Date()) }),
     48,
     y + (contacts ? 20 : 8),
-    { width: doc.page.width - 96, align: "center" }
+    { width: largeur, align: "center" }
   );
+  doc.page.margins.bottom = marge;
 }
 
 /**
@@ -444,6 +468,7 @@ export interface DonneesReleve {
     balance: Prisma.Decimal | string;
   };
   periode: { du: Date; au: Date };
+  langue?: Langue;
   ecritures: Array<{
     createdAt: Date;
     type: string;
@@ -453,63 +478,70 @@ export interface DonneesReleve {
   }>;
 }
 
+/** Les libellés écrits par la banque sont enregistrés en français. */
+function libelleEcriture(note: string | null, credit: boolean, t: TextesDocuments): string {
+  if (!note) return credit ? t.ligneCredit : t.ligneDebit;
+  const motifs: Array<[RegExp, string, string]> = [
+    [/^Virement interne vers (.+)$/, t.libelleVers, "cible"],
+    [/^Virement interne depuis (.+)$/, t.libelleDepuis, "cible"],
+    [/^Virement externe vers (.+)$/, t.libelleExterne, "cible"],
+    [/^Ajustement manuel: ([\s\S]+)$/, t.libelleAjustement, "motif"],
+    [/^Intérêts du mois (.+)$/, t.libelleInterets, "mois"],
+    [/^Prime de parrainage de (.+)$/, t.libelleParrainage, "prenom"],
+  ];
+  for (const [motif, modele, cle] of motifs) {
+    const trouve = motif.exec(note);
+    if (!trouve) continue;
+    const valeur = trouve[1] === "bénéficiaire externe" ? t.beneficiaireExterne : trouve[1]!;
+    return remplir(modele, { [cle]: valeur });
+  }
+  // Motif saisi par le client : on ne le traduit pas.
+  return note;
+}
+
 /** Relevé de compte : identité, solde, puis le détail des écritures de la période. */
 export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
   const logo = await logoDuDocument(d.marque);
-  const doc = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
+  const page = nouvellePage(d.langue);
+  const { doc, p, t, langue } = page;
+  const devise = d.compte.currency;
 
-  poserFiligrane(doc, logo, d.marque.nom);
-  poserEntete(doc, d.marque, logo, "Relevé de compte");
+  poserFiligrane(page, logo, d.marque.nom);
+  poserEntete(page, d.marque, logo, t.releve);
 
   // ── Bloc identité ────────────────────────────────────
   const hautBloc = doc.y;
-  doc.fontSize(9).fillColor(GRIS).font("Helvetica").text("TITULAIRE", 48, hautBloc);
-  doc
-    .fontSize(11)
-    .fillColor(ENCRE)
-    .font("Helvetica-Bold")
-    .text(d.titulaire.nom, 48, hautBloc + 13);
-  doc
-    .fontSize(9)
-    .fillColor(GRIS)
-    .font("Helvetica")
-    .text(d.titulaire.email, 48, hautBloc + 28);
+  doc.fontSize(9).fillColor(GRIS).font(p.normale);
+  p.ecrire(t.titulaireMaj, 48, hautBloc);
+  doc.fontSize(11).fillColor(ENCRE).font(p.grasse);
+  p.ecrire(d.titulaire.nom, 48, hautBloc + 13);
+  doc.fontSize(9).fillColor(GRIS).font(p.normale);
+  p.ecrire(d.titulaire.email, 48, hautBloc + 28);
   if (d.titulaire.numeroClient) {
-    doc
-      .fontSize(9)
-      .fillColor(GRIS)
-      .font("Helvetica")
-      .text(`N° client ${d.titulaire.numeroClient}`, 48, hautBloc + 41);
+    p.ecrire(remplir(t.numeroClient, { numero: d.titulaire.numeroClient }), 48, hautBloc + 41);
   }
 
   const colonne = doc.page.width / 2 + 10;
-  doc.fontSize(9).fillColor(GRIS).text("COMPTE", colonne, hautBloc);
-  doc
-    .fontSize(11)
-    .fillColor(ENCRE)
-    .font("Helvetica-Bold")
-    .text(d.compte.accountNumber, colonne, hautBloc + 13);
+  doc.fontSize(9).fillColor(GRIS);
+  p.ecrire(t.compteMaj, colonne, hautBloc);
+  doc.fontSize(11).fillColor(ENCRE).font(p.grasse);
+  p.ecrire(d.compte.accountNumber, colonne, hautBloc + 13);
   if (d.compte.iban) {
-    doc
-      .fontSize(9)
-      .fillColor(GRIS)
-      .font("Helvetica")
-      .text(`IBAN ${formatIban(d.compte.iban)}`, colonne, hautBloc + 28);
+    doc.fontSize(9).fillColor(GRIS).font(p.normale);
+    p.ecrire(`IBAN ${formatIban(d.compte.iban)}`, colonne, hautBloc + 28);
   }
 
   // ── Bandeau période + solde ──────────────────────────
   // + 68 et non + 54 : le bloc identité porte une 4e ligne (le numéro client).
   const yBandeau = hautBloc + 68;
   doc.roundedRect(48, yBandeau, doc.page.width - 96, 46, 6).fill(ROSE_PALE);
-  doc
-    .fontSize(9)
-    .fillColor(GRIS)
-    .font("Helvetica")
-    .text(`Période du ${dateFr(d.periode.du)} au ${dateFr(d.periode.au)}`, 60, yBandeau + 11);
-  doc
-    .fontSize(9)
-    .fillColor(GRIS)
-    .text("SOLDE AU TERME DE LA PÉRIODE", 60, yBandeau + 26);
+  doc.fontSize(9).fillColor(GRIS).font(p.normale);
+  p.ecrire(
+    remplir(t.periode, { du: jour(d.periode.du, langue), au: jour(d.periode.au, langue) }),
+    60,
+    yBandeau + 11
+  );
+  p.ecrire(t.soldeFinPeriode, 60, yBandeau + 26);
   /* ⚠️ LE SOLDE RESTE EN ENCRE, IL NE PASSE PAS AU ROUGE DE MARQUE.
      C'est le seul endroit du lot où la consigne « rouge et blanc » devait être
      refusée, et pour une raison bancaire, pas graphique : dans un relevé, un
@@ -517,29 +549,31 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
      créditeur ouvrirait son relevé sur un chiffre rouge. L'emphase est déjà
      portée par la taille (15 pt) et la graisse ; la teinte n'a rien à ajouter
      et pouvait, elle, faire dire au document le contraire de la vérité. */
-  doc
-    .fontSize(15)
-    .fillColor(ENCRE)
-    .font("Helvetica-Bold")
-    .text(euros(d.compte.balance, d.compte.currency), 48, yBandeau + 15, {
-      width: doc.page.width - 108,
-      align: "right",
-    });
+  doc.fillColor(ENCRE).font(p.grasse);
+  const largeurSolde = (doc.page.width - 96) / 2;
+  ecrireMontant(
+    page,
+    montant(d.compte.balance, devise, langue),
+    doc.page.width - 60 - largeurSolde,
+    yBandeau + 15,
+    largeurSolde,
+    15
+  );
 
   doc.y = yBandeau + 66;
 
   // ── Tableau des écritures ────────────────────────────
   const X = { date: 48, libelle: 118, debit: 330, credit: 405, solde: 480 };
-  const LARGEUR = { debit: 68, credit: 68, solde: 70 };
+  const LARGEUR = { date: 66, libelle: 204, debit: 68, credit: 68, solde: 70 };
 
   const enTeteTableau = () => {
     const y = doc.y;
-    doc.fontSize(8).fillColor(GRIS).font("Helvetica-Bold");
-    doc.text("DATE", X.date, y);
-    doc.text("LIBELLÉ", X.libelle, y);
-    doc.text("DÉBIT", X.debit, y, { width: LARGEUR.debit, align: "right" });
-    doc.text("CRÉDIT", X.credit, y, { width: LARGEUR.credit, align: "right" });
-    doc.text("SOLDE", X.solde, y, { width: LARGEUR.solde, align: "right" });
+    doc.fontSize(8).fillColor(GRIS).font(p.grasse);
+    p.ecrire(t.colDate, X.date, y, { width: LARGEUR.date });
+    p.ecrire(t.colLibelle, X.libelle, y, { width: LARGEUR.libelle });
+    p.ecrire(t.colDebit, X.debit, y, { width: LARGEUR.debit, align: "right" });
+    p.ecrire(t.colCredit, X.credit, y, { width: LARGEUR.credit, align: "right" });
+    p.ecrire(t.colSolde, X.solde, y, { width: LARGEUR.solde, align: "right" });
     doc
       .moveTo(48, y + 12)
       .lineTo(doc.page.width - 48, y + 12)
@@ -551,45 +585,42 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
   enTeteTableau();
 
   if (!d.ecritures.length) {
-    doc
-      .fontSize(10)
-      .fillColor(GRIS)
-      .font("Helvetica-Oblique")
-      .text("Aucune opération sur la période sélectionnée.", 48, doc.y + 10, {
-        width: doc.page.width - 96,
-        align: "center",
-      });
+    doc.fontSize(10).fillColor(GRIS).font(p.italique);
+    p.ecrire(t.aucuneOperation, 48, doc.y + 10, {
+      width: doc.page.width - 96,
+      align: "center",
+    });
   }
 
   for (const e of d.ecritures) {
     // Saut de page avant de déborder sur le pied.
     if (doc.y > doc.page.height - 110) {
       doc.addPage();
-      poserFiligrane(doc, logo, d.marque.nom);
-      poserEntete(doc, d.marque, logo, "Relevé de compte (suite)");
+      poserFiligrane(page, logo, d.marque.nom);
+      poserEntete(page, d.marque, logo, remplir(t.suite, { titre: t.releve }));
       enTeteTableau();
     }
 
     const y = doc.y;
     const credit = e.type === "CREDIT";
-    doc.fontSize(8.5).fillColor(ENCRE).font("Helvetica");
-    doc.text(dateFr(e.createdAt), X.date, y);
+    doc.fontSize(8.5).fillColor(ENCRE).font(p.normale);
+    p.ecrire(jour(e.createdAt, langue), X.date, y, { width: LARGEUR.date });
+    p.ecrire(libelleEcriture(e.note, credit, t), X.libelle, y, {
+      width: LARGEUR.libelle,
+      ellipsis: true,
+      height: 11,
+    });
 
-    const libelle = e.note || (credit ? "Crédit" : "Débit");
-    doc.text(libelle, X.libelle, y, { width: X.debit - X.libelle - 8, ellipsis: true, height: 11 });
-
-    doc.text(credit ? "" : euros(e.amount, d.compte.currency), X.debit, y, {
-      width: LARGEUR.debit,
-      align: "right",
-    });
-    doc.text(credit ? euros(e.amount, d.compte.currency) : "", X.credit, y, {
-      width: LARGEUR.credit,
-      align: "right",
-    });
-    doc.fillColor(GRIS).text(euros(e.balanceAfter, d.compte.currency), X.solde, y, {
-      width: LARGEUR.solde,
-      align: "right",
-    });
+    const somme = montant(e.amount, devise, langue);
+    ecrireMontant(
+      page,
+      somme,
+      credit ? X.credit : X.debit,
+      y,
+      credit ? LARGEUR.credit : LARGEUR.debit
+    );
+    doc.fillColor(GRIS);
+    ecrireMontant(page, montant(e.balanceAfter, devise, langue), X.solde, y, LARGEUR.solde);
 
     doc.y = y + 15;
     doc
@@ -604,7 +635,7 @@ export async function genererReleve(d: DonneesReleve): Promise<Buffer> {
   const plage = doc.bufferedPageRange();
   for (let i = plage.start; i < plage.start + plage.count; i++) {
     doc.switchToPage(i);
-    poserPied(doc, d.marque);
+    poserPied(page, d.marque);
   }
 
   return versBuffer(doc);
@@ -625,6 +656,7 @@ export interface DonneesIban {
     type: string;
   };
   bic?: string | null;
+  langue?: Langue;
 }
 
 /**
@@ -634,21 +666,16 @@ export interface DonneesIban {
  */
 export async function genererAttestationIban(d: DonneesIban): Promise<Buffer> {
   const logo = await logoDuDocument(d.marque);
-  const doc = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
+  const page = nouvellePage(d.langue);
+  const { doc, p, t, langue } = page;
 
-  poserFiligrane(doc, logo, d.marque.nom);
-  poserEntete(doc, d.marque, logo, "Attestation d'identité bancaire");
+  poserFiligrane(page, logo, d.marque.nom);
+  poserEntete(page, d.marque, logo, t.attestation);
 
-  doc
-    .fontSize(10)
-    .fillColor(GRIS)
-    .font("Helvetica")
-    .text(
-      `${d.marque.nom} atteste que le compte désigné ci-dessous est ouvert dans ses livres au nom du titulaire suivant.`,
-      48,
-      doc.y,
-      { width: doc.page.width - 96 }
-    );
+  doc.fontSize(10).fillColor(GRIS).font(p.normale);
+  p.ecrire(remplir(t.attestationTexte, { banque: d.marque.nom }), 48, doc.y, {
+    width: doc.page.width - 96,
+  });
 
   doc.moveDown(1.2);
 
@@ -658,86 +685,62 @@ export async function genererAttestationIban(d: DonneesIban): Promise<Buffer> {
   const hauteur = 190;
   doc.roundedRect(48, y0, largeur, hauteur, 8).lineWidth(1).strokeColor(ROUGE_MARQUE).stroke();
   doc.roundedRect(48, y0, largeur, 30, 8).fill(ROUGE_MARQUE);
-  doc
-    .fontSize(10)
-    .fillColor(BLANC)
-    .font("Helvetica-Bold")
-    .text("COORDONNÉES BANCAIRES", 60, y0 + 10);
+  doc.fontSize(10).fillColor(BLANC).font(p.grasse);
+  p.ecrire(t.coordonnees, 60, y0 + 10);
 
-  const ligne = (libelle: string, valeur: string, y: number, gras = false) => {
-    doc.fontSize(8.5).fillColor(GRIS).font("Helvetica").text(libelle, 62, y);
+  const ligne = (libelle: string, valeur: string, y: number, gras = false, place = 0) => {
+    doc.fontSize(8.5).fillColor(GRIS).font(p.normale);
+    p.ecrire(libelle, 62, y);
+    let taille = gras ? 12 : 10;
     doc
-      .fontSize(gras ? 12 : 10)
+      .fontSize(taille)
       .fillColor(ENCRE)
-      .font(gras ? "Helvetica-Bold" : "Helvetica")
-      .text(valeur, 62, y + 12, { width: largeur - 28 });
+      .font(gras ? p.grasse : p.normale);
+    // `place` : largeur laissée par une colonne voisine.
+    while (place && taille > 8 && p.largeur(valeur) > place) doc.fontSize((taille -= 0.5));
+    p.ecrire(valeur, 62, y + 12, { width: largeur - 28 });
   };
 
-  ligne("TITULAIRE DU COMPTE", d.titulaire.nom, y0 + 44);
-  ligne("IBAN", formatIban(d.compte.iban), y0 + 82, true);
-  ligne("NUMÉRO DE COMPTE INTERNE", d.compte.accountNumber, y0 + 124);
+  ligne(t.titulaireCompte, d.titulaire.nom, y0 + 44);
+  ligne("IBAN", formatIban(d.compte.iban), y0 + 82, true, d.bic ? largeur / 2 - 12 : 0);
+  ligne(t.numeroCompteInterne, d.compte.accountNumber, y0 + 124);
 
   const colonneD = 48 + largeur / 2 + 10;
-  doc
-    .fontSize(8.5)
-    .fillColor(GRIS)
-    .font("Helvetica")
-    .text("DEVISE DU COMPTE", colonneD, y0 + 124);
-  doc
-    .fontSize(10)
-    .fillColor(ENCRE)
-    .font("Helvetica")
-    .text(d.compte.currency, colonneD, y0 + 136);
-
-  if (d.bic) {
-    doc
-      .fontSize(8.5)
-      .fillColor(GRIS)
-      .font("Helvetica")
-      .text("BIC", colonneD, y0 + 82);
-    doc
-      .fontSize(10)
-      .fillColor(ENCRE)
-      .text(d.bic, colonneD, y0 + 94);
-  }
+  const champDroit = (libelle: string, valeur: string, y: number) => {
+    doc.fontSize(8.5).fillColor(GRIS).font(p.normale);
+    p.ecrire(libelle, colonneD, y);
+    doc.fontSize(10).fillColor(ENCRE);
+    p.ecrire(valeur, colonneD, y + 12);
+  };
+  champDroit(t.deviseCompte, d.compte.currency, y0 + 124);
+  if (d.bic) champDroit("BIC", d.bic, y0 + 82);
 
   doc.y = y0 + hauteur + 24;
 
   // ── Avertissement de portée ──────────────────────────
   const yAvert = doc.y;
-  doc.roundedRect(48, yAvert, largeur, 62, 6).fill(ROSE_PALE);
-  doc
-    .fontSize(8.5)
-    .fillColor(ENCRE)
-    .font("Helvetica-Bold")
-    .text("Portée de ce document", 62, yAvert + 10);
-  doc
-    .fontSize(8)
-    .fillColor(GRIS)
-    .font("Helvetica")
-    .text(
-      `Ces coordonnées identifient un compte tenu par ${d.marque.nom}. Toute opération est soumise à la validation ` +
-        `d'un administrateur de l'établissement. Ce document est délivré à la demande du titulaire et ne vaut pas ` +
-        `attestation de solvabilité.`,
-      62,
-      yAvert + 24,
-      { width: largeur - 28 }
-    );
+  const texte = remplir(t.attestationPortee, { banque: d.marque.nom });
+  doc.fontSize(8).font(p.normale);
+  const hAvert = Math.max(62, p.hauteur(texte, largeur - 28) + 34);
+  doc.roundedRect(48, yAvert, largeur, hAvert, 6).fill(ROSE_PALE);
+  doc.fontSize(8.5).fillColor(ENCRE).font(p.grasse);
+  p.ecrire(t.portee, 62, yAvert + 10);
+  doc.fontSize(8).fillColor(GRIS).font(p.normale);
+  p.ecrire(texte, 62, yAvert + 24, { width: largeur - 28 });
 
-  doc.y = yAvert + 84;
-  doc
-    .fontSize(9)
-    .fillColor(GRIS)
-    .font("Helvetica")
-    .text(`Délivré le ${dateFr(new Date())} à l'attention de ${d.titulaire.nom}.`, 48, doc.y, {
-      width: largeur,
-      align: "right",
-    });
+  doc.y = yAvert + hAvert + 22;
+  doc.fontSize(9).fillColor(GRIS).font(p.normale);
+  p.ecrire(
+    remplir(t.delivre, { date: jour(new Date(), langue), nom: d.titulaire.nom }),
+    48,
+    doc.y,
+    { width: largeur, align: "right" }
+  );
 
   const plage = doc.bufferedPageRange();
   for (let i = plage.start; i < plage.start + plage.count; i++) {
     doc.switchToPage(i);
-    poserPied(doc, d.marque);
+    poserPied(page, d.marque);
   }
 
   return versBuffer(doc);
@@ -813,45 +816,32 @@ export interface IdentiteAvis {
  * un jour) retombe sur la formulation la plus prudente — jamais sur « avis de
  * virement », qui ne doit désigner qu'une opération réellement exécutée.
  */
-export function identiteAvis(status: string): IdentiteAvis {
+export function identiteAvis(status: string, langue: Langue = "fr"): IdentiteAvis {
+  const t = DOCUMENTS[langue];
   if (status === "COMPLETED") {
     return {
-      titre: "Avis de virement",
+      titre: t.avisTitre,
       mention: null,
-      bandeauTitre: "Portée de ce document",
-      bandeauTexte:
-        "Ce document atteste que l'ordre de virement décrit ci-dessous a été exécuté et que le compte " +
-        "du donneur d'ordre a été débité du montant indiqué. Il est délivré à la demande du titulaire. " +
-        "Le crédit effectif du compte du bénéficiaire relève de son propre établissement.",
+      bandeauTitre: t.portee,
+      bandeauTexte: t.executeTexte,
       couleur: NEUTRE_INFO,
     };
   }
   if (status === "REJECTED" || status === "CANCELLED") {
     return {
-      titre: "Avis de non-exécution",
-      mention: "VIREMENT NON EXECUTE",
-      bandeauTitre: "Ce virement n'a PAS été exécuté",
-      bandeauTexte:
-        status === "REJECTED"
-          ? "L'ordre décrit ci-dessous a été refusé. Aucun montant n'a été débité du compte du donneur " +
-            "d'ordre et aucune somme n'a été transmise au bénéficiaire. Ce document ne vaut en aucun " +
-            "cas justificatif de paiement."
-          : "L'ordre décrit ci-dessous a été annulé avant son exécution. Aucun montant n'a été débité du " +
-            "compte du donneur d'ordre et aucune somme n'a été transmise au bénéficiaire. Ce document " +
-            "ne vaut en aucun cas justificatif de paiement.",
+      titre: t.refusTitre,
+      mention: t.refusMention,
+      bandeauTitre: t.refusBandeau,
+      bandeauTexte: status === "REJECTED" ? t.rejeteTexte : t.annuleTexte,
       couleur: ROUGE_ALERTE,
     };
   }
   // PENDING, BLOCKED, et tout statut inconnu : la formulation la plus prudente.
   return {
-    titre: "Accusé de réception d'ordre de virement",
-    mention: "ORDRE NON EXECUTE",
-    bandeauTitre: "Ordre enregistré — non exécuté à ce jour",
-    bandeauTexte:
-      "Cet ordre a été enregistré mais n'a PAS encore été exécuté : il est soumis à la validation d'un " +
-      "administrateur de l'établissement et reste susceptible d'être refusé. Aucun montant n'a été " +
-      "débité à ce jour. Ce document accuse réception d'une demande ; il ne vaut PAS justificatif de " +
-      "paiement et ne peut être présenté comme tel à un tiers.",
+    titre: t.accuseTitre,
+    mention: t.attenteMention,
+    bandeauTitre: t.attenteBandeau,
+    bandeauTexte: t.attenteTexte,
     couleur: OR,
   };
 }
@@ -899,11 +889,7 @@ export interface DonneesAvisVirement {
    * null tant que le virement n'a pas été exécuté : il n'y a alors rien à lire.
    */
   soldeApres?: Prisma.Decimal | string | null;
-}
-
-/** Libellé français du sens du virement. */
-function typeVirement(kind: string): string {
-  return kind === "INTERNAL" ? "Virement interne" : "Virement externe";
+  langue?: Langue;
 }
 
 /**
@@ -915,13 +901,15 @@ function typeVirement(kind: string): string {
  * les pages → versBuffer.
  */
 export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffer> {
-  const identite = identiteAvis(d.virement.status);
+  const identite = identiteAvis(d.virement.status, d.langue);
   const logo = await logoDuDocument(d.marque);
-  const doc = new PDFDocument({ size: "A4", margin: 48, bufferPages: true });
+  const page = nouvellePage(d.langue);
+  const { doc, p, t, langue } = page;
+  const devise = d.virement.currency;
 
-  poserFiligrane(doc, logo, d.marque.nom);
-  if (identite.mention) poserMentionDiagonale(doc, identite.mention, identite.couleur);
-  poserEntete(doc, d.marque, logo, identite.titre);
+  poserFiligrane(page, logo, d.marque.nom);
+  if (identite.mention) poserMentionDiagonale(page, identite.mention, identite.couleur);
+  poserEntete(page, d.marque, logo, identite.titre);
 
   const largeur = doc.page.width - 96;
   const gauche = 62;
@@ -932,9 +920,9 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
   const assurerPlace = (hauteur: number) => {
     if (doc.y + hauteur <= doc.page.height - 96) return;
     doc.addPage();
-    poserFiligrane(doc, logo, d.marque.nom);
-    if (identite.mention) poserMentionDiagonale(doc, identite.mention, identite.couleur);
-    poserEntete(doc, d.marque, logo, `${identite.titre} (suite)`);
+    poserFiligrane(page, logo, d.marque.nom);
+    if (identite.mention) poserMentionDiagonale(page, identite.mention, identite.couleur);
+    poserEntete(page, d.marque, logo, remplir(t.suite, { titre: identite.titre }));
   };
 
   /**
@@ -950,14 +938,14 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
     valeur: string,
     gras = false
   ): number => {
-    doc.fontSize(8).fillColor(GRIS).font("Helvetica");
-    doc.text(libelle, x, y, { width: largeurChamp, lineBreak: false });
+    doc.fontSize(8).fillColor(GRIS).font(p.normale);
+    p.ecrire(libelle, x, y, { width: largeurChamp, lineBreak: false });
     doc
       .fontSize(gras ? 13 : 10)
       .fillColor(ENCRE)
-      .font(gras ? "Helvetica-Bold" : "Helvetica");
-    const h = doc.heightOfString(valeur, { width: largeurChamp });
-    doc.text(valeur, x, y + 11, { width: largeurChamp });
+      .font(gras ? p.grasse : p.normale);
+    const h = p.hauteur(valeur, largeurChamp);
+    p.ecrire(valeur, x, y + 11, { width: largeurChamp });
     return y + 11 + h + 10;
   };
 
@@ -965,59 +953,56 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
   // Il est posé EN HAUT et non en pied de page : un lecteur pressé regarde le
   // montant et la date, pas les petits caractères. Sur un ordre non exécuté,
   // l'avertissement doit précéder le montant, jamais le suivre.
-  doc.fontSize(8).font("Helvetica");
-  const hBandeau = doc.heightOfString(identite.bandeauTexte, { width: largeur - 28 }) + 34;
+  doc.fontSize(8).font(p.normale);
+  const hBandeau = p.hauteur(identite.bandeauTexte, largeur - 28) + 34;
   const yBandeau = doc.y;
   doc.roundedRect(48, yBandeau, largeur, hBandeau, 6).fill(ROSE_PALE);
   doc
-    .moveTo(49.5, yBandeau + 3)
-    .lineTo(49.5, yBandeau + hBandeau - 3)
+    .moveTo(p.x(49.5), yBandeau + 3)
+    .lineTo(p.x(49.5), yBandeau + hBandeau - 3)
     .lineWidth(3)
     .strokeColor(identite.couleur)
     .stroke();
-  doc
-    .fontSize(9)
-    .fillColor(ENCRE)
-    .font("Helvetica-Bold")
-    .text(identite.bandeauTitre, gauche, yBandeau + 10, { width: largeur - 28 });
-  doc
-    .fontSize(8)
-    .fillColor(GRIS)
-    .font("Helvetica")
-    .text(identite.bandeauTexte, gauche, yBandeau + 24, { width: largeur - 28 });
+  doc.fontSize(9).fillColor(ENCRE).font(p.grasse);
+  p.ecrire(identite.bandeauTitre, gauche, yBandeau + 10, { width: largeur - 28 });
+  doc.fontSize(8).fillColor(GRIS).font(p.normale);
+  p.ecrire(identite.bandeauTexte, gauche, yBandeau + 24, { width: largeur - 28 });
   doc.y = yBandeau + hBandeau + 20;
 
   // ── Encadré « détail de l'opération » ───────────────────────────────
   const y0 = doc.y;
   doc.roundedRect(48, y0, largeur, 28, 8).fill(ROUGE_MARQUE);
-  doc
-    .fontSize(10)
-    .fillColor(BLANC)
-    .font("Helvetica-Bold")
-    .text("DÉTAIL DE L'OPÉRATION", gauche, y0 + 9);
+  doc.fontSize(10).fillColor(BLANC).font(p.grasse);
+  p.ecrire(t.detail, gauche, y0 + 9, { width: largeur - 28 });
 
   let yG = y0 + 42;
   let yD = y0 + 42;
-  yG = champ(gauche, yG, largeurCol, "RÉFÉRENCE DE L'OPÉRATION", d.reference, true);
+  yG = champ(gauche, yG, largeurCol, t.reference, d.reference, true);
   yD = champ(
     colonneD,
     yD,
     largeurCol,
-    "MONTANT",
-    euros(d.virement.amount, d.virement.currency),
+    t.montantMaj,
+    montant(d.virement.amount, devise, langue),
     true
   );
 
-  yG = champ(gauche, yG, largeurCol, "DATE DE L'ORDRE", dateHeureFr(d.virement.requestedAt));
-  yD = champ(colonneD, yD, largeurCol, "NATURE", typeVirement(d.virement.kind));
+  yG = champ(gauche, yG, largeurCol, t.dateOrdre, dateHeure(page, d.virement.requestedAt));
+  yD = champ(
+    colonneD,
+    yD,
+    largeurCol,
+    t.nature,
+    d.virement.kind === "INTERNAL" ? t.virementInterne : t.virementExterne
+  );
 
   /* DATE D'EXÉCUTION : imprimée UNIQUEMENT quand le virement a réellement été
      exécuté. Sur un ordre en attente, écrire une date — fût-ce « — » — à côté
      de ce libellé inviterait à la lire comme une date de paiement. */
   if (d.virement.status === "COMPLETED" && d.virement.completedAt) {
-    yG = champ(gauche, yG, largeurCol, "DATE D'EXÉCUTION", dateHeureFr(d.virement.completedAt));
+    yG = champ(gauche, yG, largeurCol, t.dateExecution, dateHeure(page, d.virement.completedAt));
   } else if (d.virement.status === "REJECTED" && d.virement.decidedAt) {
-    yG = champ(gauche, yG, largeurCol, "DATE DU REFUS", dateHeureFr(d.virement.decidedAt));
+    yG = champ(gauche, yG, largeurCol, t.dateRefus, dateHeure(page, d.virement.decidedAt));
   } else if (
     d.virement.status === "CANCELLED" &&
     (d.virement.cancelledAt || d.virement.decidedAt)
@@ -1026,31 +1011,25 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
       gauche,
       yG,
       largeurCol,
-      "DATE DE L'ANNULATION",
-      dateHeureFr(d.virement.cancelledAt ?? d.virement.decidedAt!)
+      t.dateAnnulation,
+      dateHeure(page, d.virement.cancelledAt ?? d.virement.decidedAt!)
     );
   }
 
   const etatLisible =
     d.virement.status === "COMPLETED"
-      ? "Exécuté"
+      ? t.etatExecute
       : d.virement.status === "REJECTED"
-        ? "Refusé — non exécuté"
+        ? t.etatRefuse
         : d.virement.status === "CANCELLED"
-          ? "Annulé — non exécuté"
+          ? t.etatAnnule
           : d.virement.status === "BLOCKED"
-            ? "En attente — mis en attente par la banque"
-            : "En attente de validation — non exécuté";
-  yD = champ(colonneD, yD, largeurCol, "ÉTAT DE L'ORDRE", etatLisible);
+            ? t.etatBloque
+            : t.etatAttente;
+  yD = champ(colonneD, yD, largeurCol, t.etatOrdre, etatLisible);
 
   if (d.virement.status === "COMPLETED" && d.soldeApres !== null && d.soldeApres !== undefined) {
-    yD = champ(
-      colonneD,
-      yD,
-      largeurCol,
-      "SOLDE DU COMPTE APRÈS OPÉRATION",
-      euros(d.soldeApres, d.virement.currency)
-    );
+    yD = champ(colonneD, yD, largeurCol, t.soldeApres, montant(d.soldeApres, devise, langue));
   }
 
   const yFin = Math.max(yG, yD) + 4;
@@ -1064,9 +1043,9 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
   // ── Les deux parties ────────────────────────────────────────────────
   assurerPlace(150);
   const yP = doc.y;
-  doc.fontSize(9).fillColor(ROUGE_MARQUE).font("Helvetica-Bold");
-  doc.text("DONNEUR D'ORDRE", gauche, yP, { width: largeurCol });
-  doc.text("BÉNÉFICIAIRE", colonneD, yP, { width: largeurCol });
+  doc.fontSize(9).fillColor(ROUGE_MARQUE).font(p.grasse);
+  p.ecrire(t.donneurOrdre, gauche, yP, { width: largeurCol });
+  p.ecrire(t.beneficiaireMaj, colonneD, yP, { width: largeurCol });
   doc
     .moveTo(48, yP + 14)
     .lineTo(doc.page.width - 48, yP + 14)
@@ -1076,23 +1055,23 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
 
   let yPG = yP + 24;
   let yPD = yP + 24;
-  yPG = champ(gauche, yPG, largeurCol, "TITULAIRE", d.titulaire.nom);
+  yPG = champ(gauche, yPG, largeurCol, t.titulaireMaj, d.titulaire.nom);
   if (d.emetteur.accountNumber) {
-    yPG = champ(gauche, yPG, largeurCol, "COMPTE DÉBITÉ", d.emetteur.accountNumber);
+    yPG = champ(gauche, yPG, largeurCol, t.compteDebite, d.emetteur.accountNumber);
   }
   if (d.emetteur.iban) {
     yPG = champ(gauche, yPG, largeurCol, "IBAN", formatIban(d.emetteur.iban));
   }
 
-  yPD = champ(colonneD, yPD, largeurCol, "NOM", d.beneficiaire.nom || "Non renseigné");
+  yPD = champ(colonneD, yPD, largeurCol, t.nom, d.beneficiaire.nom || t.nonRenseigne);
   if (d.beneficiaire.iban) {
     yPD = champ(colonneD, yPD, largeurCol, "IBAN", formatIban(d.beneficiaire.iban));
   }
   if (d.beneficiaire.accountNumber) {
-    yPD = champ(colonneD, yPD, largeurCol, "COMPTE DESTINATAIRE", d.beneficiaire.accountNumber);
+    yPD = champ(colonneD, yPD, largeurCol, t.compteDestinataire, d.beneficiaire.accountNumber);
   }
   if (d.beneficiaire.banque) {
-    yPD = champ(colonneD, yPD, largeurCol, "ÉTABLISSEMENT", d.beneficiaire.banque);
+    yPD = champ(colonneD, yPD, largeurCol, t.etablissement, d.beneficiaire.banque);
   }
 
   doc.y = Math.max(yPG, yPD) + 8;
@@ -1100,62 +1079,49 @@ export async function genererAvisVirement(d: DonneesAvisVirement): Promise<Buffe
   // ── Motif du client ─────────────────────────────────────────────────
   if (d.virement.note) {
     assurerPlace(60);
-    doc.y = champ(
-      gauche,
-      doc.y,
-      largeur - 28,
-      "MOTIF INDIQUÉ PAR LE DONNEUR D'ORDRE",
-      d.virement.note
-    );
+    doc.y = champ(gauche, doc.y, largeur - 28, t.motifClient, d.virement.note);
   }
 
   // ── Message de la banque (refus, annulation, mise en attente) ────────
   if (d.virement.decisionNote) {
-    doc.fontSize(8).font("Helvetica");
-    const hNote = doc.heightOfString(d.virement.decisionNote, { width: largeur - 28 }) + 34;
+    doc.fontSize(8).font(p.normale);
+    const hNote = p.hauteur(d.virement.decisionNote, largeur - 28) + 34;
     assurerPlace(hNote + 12);
     const yNote = doc.y;
     doc.roundedRect(48, yNote, largeur, hNote, 6).fill(ROSE_PALE);
     doc
-      .moveTo(49.5, yNote + 3)
-      .lineTo(49.5, yNote + hNote - 3)
+      .moveTo(p.x(49.5), yNote + 3)
+      .lineTo(p.x(49.5), yNote + hNote - 3)
       .lineWidth(3)
       .strokeColor(identite.couleur)
       .stroke();
     const enTeteNote =
       d.virement.status === "REJECTED"
-        ? "Motif du refus communiqué par l'établissement"
+        ? t.motifRefus
         : d.virement.status === "CANCELLED"
-          ? "Motif de l'annulation communiqué par l'établissement"
-          : "Message de l'établissement";
-    doc
-      .fontSize(9)
-      .fillColor(ENCRE)
-      .font("Helvetica-Bold")
-      .text(enTeteNote, gauche, yNote + 10, { width: largeur - 28 });
-    doc
-      .fontSize(8)
-      .fillColor(GRIS)
-      .font("Helvetica")
-      .text(d.virement.decisionNote, gauche, yNote + 24, { width: largeur - 28 });
+          ? t.motifAnnulation
+          : t.messageBanque;
+    doc.fontSize(9).fillColor(ENCRE).font(p.grasse);
+    p.ecrire(enTeteNote, gauche, yNote + 10, { width: largeur - 28 });
+    doc.fontSize(8).fillColor(GRIS).font(p.normale);
+    p.ecrire(d.virement.decisionNote, gauche, yNote + 24, { width: largeur - 28 });
     doc.y = yNote + hNote + 16;
   }
 
   // ── Date de délivrance ──────────────────────────────────────────────
   assurerPlace(30);
-  doc
-    .fontSize(9)
-    .fillColor(GRIS)
-    .font("Helvetica")
-    .text(`Délivré le ${dateFr(new Date())} à l'attention de ${d.titulaire.nom}.`, 48, doc.y, {
-      width: largeur,
-      align: "right",
-    });
+  doc.fontSize(9).fillColor(GRIS).font(p.normale);
+  p.ecrire(
+    remplir(t.delivre, { date: jour(new Date(), langue), nom: d.titulaire.nom }),
+    48,
+    doc.y,
+    { width: largeur, align: "right" }
+  );
 
   const plage = doc.bufferedPageRange();
   for (let i = plage.start; i < plage.start + plage.count; i++) {
     doc.switchToPage(i);
-    poserPied(doc, d.marque);
+    poserPied(page, d.marque);
   }
 
   return versBuffer(doc);

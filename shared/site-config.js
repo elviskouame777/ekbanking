@@ -140,6 +140,7 @@
 
   var callbacks = [];
   var applied = false;        // la première application a-t-elle eu lieu ?
+  var livre = false;          // les rappels en attente ont-ils été servis ?
 
   var EKSite = {
     config: null,
@@ -173,13 +174,43 @@
 
   /* Traductions : pour les pages publiques et l'espace client, pas pour
      l'administration. */
-  function chargerTraductions() {
-    if (/^\/admin(\/|$)/.test(window.location.pathname)) return;
-    if (window.EKI18n) { window.EKI18n.init(); return; }
+  function chargerTraductions(fini) {
+    if (/^\/admin(\/|$)/.test(window.location.pathname)) { fini(); return; }
+    var lancer = function () { window.EKI18n.init().then(fini, fini); };
+    if (window.EKI18n) { lancer(); return; }
     var s = document.createElement("script");
     s.src = "/shared/i18n.js";
-    s.onload = function () { window.EKI18n.init(); };
+    s.onload = lancer;
+    s.onerror = fini;
     document.head.appendChild(s);
+  }
+
+  /* Le serveur envoie la page masquée (classe ek-attente sur <html>). On la
+     révèle une fois les feuilles du thème et le logo arrivés ; son propre délai
+     de secours couvre tout ce qui ne répondrait pas. */
+  function reveler() {
+    var attendus = [];
+    var i;
+    var feuilles = document.querySelectorAll('link[rel="stylesheet"][id^="ek-"]');
+    for (i = 0; i < feuilles.length; i++) {
+      if (feuilles[i].id !== POLICE_LINK_ID && !feuilles[i].sheet) attendus.push(feuilles[i]);
+    }
+    var images = document.querySelectorAll('img[data-ek="logo"][src]');
+    for (i = 0; i < images.length; i++) {
+      if (!images[i].complete) attendus.push(images[i]);
+    }
+
+    var reste = attendus.length;
+    function montrer() {
+      var racine = document.documentElement;
+      if (racine && racine.classList) racine.classList.remove("ek-attente");
+    }
+    if (!reste) { montrer(); return; }
+    function un() { reste -= 1; if (reste === 0) montrer(); }
+    for (i = 0; i < attendus.length; i++) {
+      attendus[i].addEventListener("load", un, { once: true });
+      attendus[i].addEventListener("error", un, { once: true });
+    }
   }
 
   /* ----------------------------------------------------------------------
@@ -916,7 +947,7 @@
 
   function onReady(cb) {
     if (typeof cb !== "function") return;
-    if (EKSite.config || EKSite.failed) {
+    if (livre) {
       runCallback(cb, EKSite.config);
       return;
     }
@@ -932,6 +963,7 @@
   }
 
   function flushCallbacks(cfg) {
+    livre = true;
     var pending = callbacks;
     callbacks = [];
     for (var i = 0; i < pending.length; i++) runCallback(pending[i], cfg);
@@ -994,8 +1026,15 @@
     });
   }
 
-  /* Une seule requête par page, mise en cache dans la promesse EKSite.ready. */
-  EKSite.ready = fetchConfig().then(function (cfg) {
+  /* La configuration arrive avec la page (lib/pageMarquee.ts côté serveur) ; à
+     défaut — page hors ligne, autre serveur — on la demande à l'API. */
+  function obtenirConfig() {
+    var livree = window.__EK_SITE__;
+    return livree && typeof livree === "object" ? Promise.resolve(livree) : fetchConfig();
+  }
+
+  /* Une seule fois par page, mis en cache dans la promesse EKSite.ready. */
+  EKSite.ready = obtenirConfig().then(function (cfg) {
     if (cfg) {
       EKSite.config = cfg;
       /* AVANT le DOMContentLoaded, volontairement : <html> est déjà là et une
@@ -1007,7 +1046,6 @@
          Le preset se charge AVANT le thème : si sa feuille est présente, elle
          prend la main sur les tokens customisables. */
       applyThemePreset(cfg);
-      applyLoginLayout(cfg);
       applyTheme(cfg);
       applyLogoHeight(cfg);
     } else {
@@ -1015,9 +1053,11 @@
     }
 
     return new Promise(function (resolve) {
-      whenDomReady(function () {
+      function appliquer() {
         if (EKSite.config && !applied) {
           applied = true;
+          /* A besoin de <body> pour reconnaître une page de connexion. */
+          applyLoginLayout(EKSite.config);
           applyDocument(EKSite.config);
           apply(document);
           /* Après `apply` : l'écran de connexion a besoin que le DOM existe
@@ -1027,14 +1067,18 @@
         }
         flushCallbacks(EKSite.config);
         resolve(EKSite.config);
-        chargerTraductions();
-      });
+        chargerTraductions(reveler);
+      }
+      /* Le tour d'attente après le DOM laisse les scripts de la page construire
+         leur contenu avant qu'on y remplace la marque. */
+      whenDomReady(function () { window.setTimeout(appliquer, 0); });
     });
   }).catch(function () {
     /* Inatteignable en principe : ceinture et bretelles pour garantir que
        EKSite.ready ne rejette JAMAIS. */
     EKSite.failed = true;
     flushCallbacks(null);
+    reveler();
     return null;
   });
 

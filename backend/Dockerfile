@@ -64,6 +64,8 @@ RUN npm ci --omit=dev --no-audit --no-fund
 COPY --from=builder /app/backend/dist ./dist
 COPY --from=builder /app/backend/node_modules/.prisma ./node_modules/.prisma
 COPY backend/prisma ./prisma
+# Polices des documents PDF en grec et en arabe.
+COPY backend/assets ./assets
 
 # Frontends et assets partagés (servis en statique par Fastify)
 COPY --from=builder /app/public-site /app/public-site

@@ -49,6 +49,7 @@ import {
   PrivateFileError,
   MAX_DOCUMENT_BYTES,
 } from "../lib/privateFiles.js";
+import { nombre, type Langue } from "../lib/formats.js";
 
 /**
  * Cycle de vie complet du virement (client + admin) et carnet de bénéficiaires.
@@ -353,10 +354,7 @@ function alerterClientVirement(
     async () => (await titulaire())?.email ?? null,
     async () => ({
       prenom: (await titulaire())?.prenom ?? "",
-      montant: montantLisible(transfer.amount, transfer.currency).replace(
-        ` ${transfer.currency}`,
-        ""
-      ),
+      montant: (langue: Langue) => nombre(transfer.amount, transfer.currency, langue),
       devise: transfer.currency,
       beneficiaire: transfer.beneficiaryName ?? "bénéficiaire non renseigné",
       reference: referenceVirement(transfer),

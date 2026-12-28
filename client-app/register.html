@@ -847,6 +847,12 @@
           /* Champs facultatifs : on ne les envoie que renseignés, pour ne pas
              écrire des chaînes vides à la place d'un « non renseigné ». */
           if (val("addressLine2")) corps.addressLine2 = val("addressLine2");
+          /* Langue choisie par le visiteur : les e-mails et les documents la suivront. */
+          var choisie = null;
+          try { choisie = localStorage.getItem("ekbanking:langue"); } catch (err) { /* ignoré */ }
+          if (["fr", "en", "es", "de", "ar", "el"].indexOf(choisie) !== -1) {
+            corps.preferredLanguage = choisie;
+          }
           if (val("occupation")) corps.occupation = val("occupation");
           if (val("employerName")) corps.employerName = val("employerName");
           /* Pack 12 — Code parrain : uppercase-normalisé, envoyé seulement
