@@ -334,22 +334,6 @@
      premier rendu visible. */
   function initI18n(apres) {
     if (window.EKI18n) {
-      var pref = null;
-      try {
-        /* Audit : session en cookie HttpOnly. On ne peut plus vérifier
-           la présence d'un jeton avant l'appel ; on s'appuie sur le
-           cookie CSRF (posé en parallèle) pour deviner qu'une session
-           existe. Le fetch envoie le cookie session automatiquement
-           (credentials par défaut = same-origin). */
-        var sessionProbable = /(?:^|;\s*)ek_csrf=/.test(document.cookie || '');
-        if (sessionProbable) {
-          fetch('/api/client/me/language')
-            .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (d) { if (d && d.preferredLanguage) pref = d.preferredLanguage; })
-            .finally(function () { window.EKI18n.init({ preferenceServeur: pref }).finally(apres); });
-          return;
-        }
-      } catch (_) {}
       window.EKI18n.init().finally(apres);
       return;
     }

@@ -626,7 +626,7 @@
         var titre = (marque && marque.full) ? String(marque.full) : "OpenBanking";
         var contenu =
           titre + " — codes de secours\n" +
-          "Émis le " + new Date().toLocaleString("fr-FR") + "\n" +
+          "Émis le " + new Date().toLocaleString(formatLocal()) + "\n" +
           "Chaque code ne fonctionne qu'une seule fois. Ne les partagez avec personne :\n" +
           "aucun conseiller ne vous les demandera jamais.\n\n" +
           codesEnTexte() + "\n";

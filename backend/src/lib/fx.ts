@@ -50,22 +50,26 @@ export function contreValeur(
   solde: unknown,
   deviseDuCompte: string,
   deviseBanque: string,
-  taux: Record<string, number>
+  taux: Record<string, number>,
+  /** Devise en laquelle les taux sont exprimés (celle de la plateforme). */
+  referenceDesTaux: string = deviseBanque
 ): ContreValeur | null {
   const devise = deviseDuCompte.toUpperCase();
-  const reference = deviseBanque.toUpperCase();
-  if (devise === reference) return null;
+  const cible = deviseBanque.toUpperCase();
+  if (devise === cible) return null;
 
-  const t = taux[devise];
-  if (!t) return null;
+  const reference = referenceDesTaux.toUpperCase();
+  const tauxDe = devise === reference ? 1 : taux[devise];
+  const tauxVers = cible === reference ? 1 : taux[cible];
+  if (!tauxDe || !tauxVers) return null;
 
   const montant = Number(solde);
   if (!Number.isFinite(montant)) return null;
 
   return {
-    devise: reference,
-    montant: (montant / t).toFixed(2),
-    taux: String(t),
+    devise: cible,
+    montant: ((montant / tauxDe) * tauxVers).toFixed(2),
+    taux: String(Number((tauxDe / tauxVers).toPrecision(8))),
   };
 }
 

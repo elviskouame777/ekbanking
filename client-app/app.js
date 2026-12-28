@@ -136,13 +136,24 @@ async function logout() {
   window.location.href = "/app/login.html";
 }
 
-function money(amount, currency = "XOF") {
+/** Format d'affichage des nombres et des dates : celui de la langue choisie. */
+function formatLocal(devise) {
+  return window.EKSite ? window.EKSite.locale(devise) : "fr-FR";
+}
+
+function money(amount, currency) {
+  const devise = currency || (window.EKSite && window.EKSite.currency()) || "XOF";
   const n = Number(amount);
-  return `${n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+  const decimales = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  try {
+    return n.toLocaleString(formatLocal(devise), { style: "currency", currency: devise, ...decimales });
+  } catch {
+    return `${n.toLocaleString(formatLocal(devise), decimales)} ${devise}`;
+  }
 }
 
 function formatDate(iso) {
-  return new Date(iso).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+  return new Date(iso).toLocaleString(formatLocal(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 function showMsg(el, text, type = "info") {
@@ -367,8 +378,17 @@ function renderNav(active) {
   // un menu absolute s'ouvre sous lui. L'item parent reste cliquable si on
   // lui a donné un href (raccourci vers la page phare du groupe) ; sinon
   // c'est un <button>, inerte au clic hors sous-menu.
+  /* Le dictionnaire peut ne pas être encore chargé : on garde alors le libellé. */
+  const libelleMenu = (entree) => {
+    if (window.EKI18n && entree.i18nKey) {
+      const traduit = window.EKI18n.t(entree.i18nKey);
+      if (traduit !== entree.i18nKey) return traduit;
+    }
+    return entree.label;
+  };
+
   NAV_ITEMS.forEach((item) => {
-    const texte = (window.EKI18n && item.i18nKey) ? window.EKI18n.t(item.i18nKey) : item.label;
+    const texte = libelleMenu(item);
 
     if (item.children && item.children.length) {
       /* Wrapper .nav-group — porte le sous-menu, intercepte le survol. */
@@ -403,7 +423,7 @@ function renderNav(active) {
         link.className = "nav-group-item";
         link.setAttribute("role", "menuitem");
         link.setAttribute("data-icon", child.icon || "chevron");
-        const childText = (window.EKI18n && child.i18nKey) ? window.EKI18n.t(child.i18nKey) : child.label;
+        const childText = libelleMenu(child);
         link.appendChild(document.createTextNode(childText));
         if (child.i18nKey) link.setAttribute("data-i18n", child.i18nKey);
         if (active === child.href) {

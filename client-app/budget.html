@@ -192,14 +192,14 @@
        ====================================================== */
     const $ = (id) => document.getElementById(id);
     function money(cents) {
-      return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "XOF", maximumFractionDigits: 0 }).format((cents || 0) / 100);
+      return new Intl.NumberFormat(formatLocal(), { style: "currency", currency: (window.EKSite && window.EKSite.currency()) || "XOF", maximumFractionDigits: 0 }).format((cents || 0) / 100);
     }
     /* L'API renvoie les montants en Decimal (string) et en centimes selon le
        champ. La répartition par catégorie est en unités majeures de la
        devise ; les plafonds en centimes. On normalise ici. */
     function formatMonth(iso) {
       const [y, m] = iso.split("-");
-      return new Date(+y, +m - 1).toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
+      return new Date(+y, +m - 1).toLocaleDateString(formatLocal(), { month: "short", year: "2-digit" });
     }
 
     let state = {

@@ -294,7 +294,7 @@
       <div>
         <div class="card">
           <div class="section-title"><h2 data-i18n="profile.language">Langue d'affichage</h2></div>
-          <p class="hint" data-i18n="profile.languageHint">Ce choix est aussi utilisé pour les e-mails et les messages de votre conseiller.</p>
+          <p class="hint" data-i18n="profile.languageHint">Ce choix s'applique au site et à votre espace.</p>
           <div id="lang-msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
           <div id="lang-picker" class="lang-grid" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px"></div>
         </div>
@@ -690,7 +690,7 @@
     function formatDay(iso) {
       if (!iso) return "—";
       const d = new Date(iso);
-      return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("fr-FR", { dateStyle: "long" });
+      return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString(formatLocal(), { dateStyle: "long" });
     }
 
     /* Repli si l'API n'a pas renvoyé ibanFormate : blocs de 4. */
@@ -833,7 +833,7 @@
       box.replaceChildren(
         ligneNumeroClient(p),
         row("Prénom", p.firstName || "—"),
-        row("Nom", p.lastName || "—"),
+        row("Nom de famille", p.lastName || "—"),
         row("Email", p.email || "—"),
         row("Téléphone", p.phone || "Non renseigné"),
         row("Statut", statusLabel(p.status)),
@@ -1641,6 +1641,7 @@
       if (!window.EKI18n) { setTimeout(rendreLanguePicker, 100); return; }
       var hote = document.getElementById("lang-picker");
       if (!hote) return;
+      if (!window.EKI18n.choixAutorise()) { hote.closest(".card").parentElement.hidden = true; return; }
       hote.replaceChildren();
       var active = window.EKI18n.langueCourante();
       window.EKI18n.languesDisponibles.forEach(function (l) {

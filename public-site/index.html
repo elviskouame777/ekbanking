@@ -749,10 +749,10 @@
     <div class="showcase-card" data-reveal>
       <div class="mockup-balance" aria-hidden="true">
         <div class="label">Solde disponible</div>
-        <div class="amount">12 486,20 €</div>
-        <div class="row"><span>Virement SEPA reçu</span><span class="chip">+ 3 200 €</span></div>
-        <div class="row"><span>Virement interne</span><span>− 850 €</span></div>
-        <div class="row"><span>Facture fournisseur</span><span>− 220 €</span></div>
+        <div class="amount" data-ek-montant="1248620">12 486,20 €</div>
+        <div class="row"><span>Virement reçu</span><span class="chip" data-ek-montant="+320000">+ 3 200 €</span></div>
+        <div class="row"><span>Virement interne</span><span data-ek-montant="-85000">− 850 €</span></div>
+        <div class="row"><span>Facture fournisseur</span><span data-ek-montant="-22000">− 220 €</span></div>
       </div>
       <div class="showcase-caption">Un espace client lisible</div>
     </div>
@@ -774,7 +774,7 @@
     <div class="showcase-card" data-reveal data-reveal-delay="200">
       <div class="mockup-validator" aria-hidden="true">
         <div><span class="status-dot"></span><span class="mv-title">Virement validé</span></div>
-        <div class="mv-meta">Il y a 2 minutes · 1 240,00 €</div>
+        <div class="mv-meta">Il y a 2 minutes · <span data-ek-montant="124000">1 240,00 €</span></div>
         <hr class="mv-hr" />
         <div class="mv-approved">Vérifié par <em>Alice Martin, conseillère</em></div>
       </div>
@@ -839,7 +839,7 @@
   <div class="trustbar-inner">
     <div data-reveal><strong>100 %</strong><span>Opérations vérifiées humainement</span></div>
     <div data-reveal data-reveal-delay="100"><strong>&lt; 24 h</strong><span>Décision par un conseiller</span></div>
-    <div data-reveal data-reveal-delay="200"><strong>0 €</strong><span>Frais d'ouverture de compte</span></div>
+    <div data-reveal data-reveal-delay="200"><strong data-ek-montant="0">0 €</strong><span>Frais d'ouverture de compte</span></div>
     <div data-reveal data-reveal-delay="300"><strong>À vie</strong><span>Trace du valideur attachée à chaque opération</span></div>
   </div>
 </div>

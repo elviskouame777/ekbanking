@@ -1,5 +1,6 @@
 import { lisibleSousBlanc, nomDeMarque, type BanqueHote } from "./banques.js";
 import { prisma } from "./prisma.js";
+import { bornerLangue } from "./devises.js";
 
 export const SINGLETON_ID = "singleton";
 
@@ -237,6 +238,11 @@ function aLaMarqueDe(banque: BanqueHote, config: Awaited<ReturnType<typeof confi
 
   return {
     ...config,
+    locale: {
+      language: banque.language ? bornerLangue(banque.language) : config.locale.language,
+      languageChoice: banque.languageChoice,
+      currency: banque.currency || config.locale.currency,
+    },
     brand: {
       ...config.brand,
       ...marque,
@@ -288,6 +294,12 @@ async function configPrincipale() {
   ]);
 
   return {
+    /* Langue et monnaie affichées : shared/i18n.js traduit et formate avec elles. */
+    locale: {
+      language: bornerLangue(setting.language),
+      languageChoice: setting.languageChoice,
+      currency: setting.defaultCurrency,
+    },
     brand: {
       prefix: setting.brandPrefix,
       suffix: setting.brandSuffix,

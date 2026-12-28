@@ -17,6 +17,7 @@ import {
 } from "../lib/siteConfig.js";
 import { storeUpload, deleteUploadFile, UploadError, MAX_UPLOAD_BYTES } from "../lib/uploads.js";
 import { SUPPORTED_IBAN_COUNTRIES } from "../lib/iban.js";
+import { CURRENCY_CODES, LANGUES_SITE, SUPPORTED_CURRENCIES } from "../lib/devises.js";
 import { encryptSecret, decryptSecret } from "../lib/crypto.js";
 import { TELEGRAM_EVENEMENTS, estEvenementConnu, testerTelegram } from "../lib/telegram.js";
 import { situerMedia, mediaExiste } from "../lib/logoFichier.js";
@@ -42,27 +43,6 @@ function sansSecrets<
   const { telegramBotTokenEncrypted: _jeton, smtpPasswordEncrypted: _mdp, ...reste } = setting;
   return reste;
 }
-
-/**
- * Devises proposées à l'admin. Ce sont des ÉTIQUETTES : OpenBanking ne convertit
- * jamais un montant d'une devise à l'autre, ni à la création ni au changement.
- */
-export const SUPPORTED_CURRENCIES = [
-  { code: "XOF", libelle: "Franc CFA (UEMOA)", symbole: "F CFA" },
-  { code: "XAF", libelle: "Franc CFA (CEMAC)", symbole: "FCFA" },
-  { code: "EUR", libelle: "Euro", symbole: "€" },
-  { code: "USD", libelle: "Dollar américain", symbole: "$" },
-  { code: "MAD", libelle: "Dirham marocain", symbole: "DH" },
-  { code: "GBP", libelle: "Livre sterling", symbole: "£" },
-  { code: "CHF", libelle: "Franc suisse", symbole: "CHF" },
-  { code: "CAD", libelle: "Dollar canadien", symbole: "$ CA" },
-  { code: "NGN", libelle: "Naira nigérian", symbole: "₦" },
-  { code: "GHS", libelle: "Cedi ghanéen", symbole: "₵" },
-  { code: "TND", libelle: "Dinar tunisien", symbole: "DT" },
-  { code: "DZD", libelle: "Dinar algérien", symbole: "DA" },
-] as const;
-
-export const CURRENCY_CODES: string[] = SUPPORTED_CURRENCIES.map((c) => c.code);
 
 const nullableText = (max: number) =>
   z
@@ -94,6 +74,9 @@ const settingsSchema = z.object({
     .toUpperCase()
     .refine((c) => CURRENCY_CODES.includes(c), "Devise non prise en charge")
     .optional(),
+  /// Langue du site de la banque principale, et droit pour le client d'en changer.
+  language: z.enum(LANGUES_SITE).optional(),
+  languageChoice: z.boolean().optional(),
   /// Pays utilisé pour fabriquer les IBAN (clé mod-97 valide).
   ibanCountry: z
     .string()

@@ -271,7 +271,7 @@
       function heureLisible(iso) {
         var d = new Date(iso);
         if (isNaN(d.getTime())) return "—";
-        return d.toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+        return d.toLocaleString(formatLocal(), { dateStyle: "medium", timeStyle: "short" });
       }
 
       async function chargerContexte() {

@@ -165,3 +165,10 @@ html[dir="rtl"] [data-icon="chevron-right"] svg,
 html[dir="rtl"] [data-icon="chevron-left"] svg {
   transform: scaleX(-1);
 }
+
+/* 6. Le nom de la banque se lit de gauche à droite, même coupé en deux parties. */
+html[dir="rtl"] [data-ek="brand"],
+html[dir="rtl"] [data-ek="brand-full"] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}

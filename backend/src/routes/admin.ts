@@ -53,7 +53,7 @@ import {
   compteMasque,
 } from "../lib/telegram.js";
 import { notifierParEmail, baseUrlPublique } from "../lib/mailer.js";
-import { CURRENCY_CODES } from "./adminSite.js";
+import { CURRENCY_CODES } from "../lib/devises.js";
 
 /**
  * Lien vers l'espace client, repris dans tous les e-mails de la banque.
@@ -746,6 +746,14 @@ export async function adminRoutes(app: FastifyInstance) {
     // créé maintenant prend la devise en vigueur maintenant (jamais rétroactif).
     const setting = await getSiteSetting();
     const accountNumber = await generateAccountNumber();
+    const bankIdDuClient = user.bankId ?? bankIdAutoAffilie;
+    const banqueDuDossier = bankIdDuClient
+      ? await prisma.bank.findUnique({
+          where: { id: bankIdDuClient },
+          select: { currency: true },
+        })
+      : null;
+    const devise = banqueDuDossier?.currency || setting.defaultCurrency;
 
     let iban: string | null = null;
     try {
@@ -824,7 +832,7 @@ export async function adminRoutes(app: FastifyInstance) {
           userId: id,
           accountNumber,
           type: "CHECKING",
-          currency: setting.defaultCurrency,
+          currency: devise,
           iban,
         },
       }),
@@ -832,7 +840,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
     await logAdminAction(request.auth!.sub, "APPROVE_USER", "User", id, {
       accountNumber,
-      currency: setting.defaultCurrency,
+      currency: devise,
       iban,
       /**
        * Le FAIT qu'une porte a été posée, jamais le code : AuditLog se relit des

@@ -400,7 +400,7 @@
       </form>
 
       <form class="card" id="banking-form">
-        <div class="section-title"><h2>Devise et IBAN de la banque</h2></div>
+        <div class="section-title"><h2>Langue, devise et IBAN de la banque</h2></div>
 
         <div class="row">
           <div>
@@ -418,6 +418,27 @@
               Détermine la forme des IBAN générés ensuite (longueur et clé de contrôle mod-97).
               Les IBAN déjà attribués ne changent pas.
             </p>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="site-language">Langue du site</label>
+            <select id="site-language">
+              <option value="fr">Français</option>
+              <option value="en">English</option>
+              <option value="es">Español</option>
+              <option value="de">Deutsch</option>
+              <option value="ar">العربية</option>
+              <option value="el">Ελληνικά</option>
+            </select>
+          </div>
+          <div>
+            <label for="site-language-choice">Choix de la langue</label>
+            <select id="site-language-choice">
+              <option value="oui">Le client peut choisir une autre langue</option>
+              <option value="non">La même langue pour tous</option>
+            </select>
           </div>
         </div>
 
@@ -1551,8 +1572,9 @@
       }
 
       putSettings(
-        { defaultCurrency: currency, ibanCountry: country, bic: bic },
-        "Devise par défaut (" + currency + "), pays des IBAN (" + country + ") et " +
+        { defaultCurrency: currency, ibanCountry: country, bic: bic,
+          language: byId("site-language").value, languageChoice: byId("site-language-choice").value === "oui" },
+        "Langue, devise par défaut (" + currency + "), pays des IBAN (" + country + ") et " +
           (bic ? "BIC (" + bic + ")" : "BIC effacé — l'attestation d'IBAN sortira sans cette ligne") +
           " enregistrés. Les comptes existants sont inchangés.",
         byId("save-banking")
@@ -2432,6 +2454,8 @@
          avant ou après les réglages : on repose la valeur dans les deux sens. */
       selectValue(currencySelect, s.defaultCurrency);
       selectValue(ibanSelect, s.ibanCountry);
+      byId("site-language").value = s.language || "fr";
+      byId("site-language-choice").value = s.languageChoice === false ? "non" : "oui";
       bicInput.value = s.bic || "";
 
       // Réglages absents (serveur antérieur à la migration) : on retombe sur

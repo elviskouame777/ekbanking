@@ -142,7 +142,7 @@
   "profile": {
     "title": "Mein Profil",
     "language": "Anzeigesprache",
-    "languageHint": "Diese Auswahl gilt auch für E-Mails und Nachrichten Ihres Beraters.",
+    "languageHint": "Diese Auswahl gilt für die Website und Ihren Kundenbereich.",
     "saveLanguage": "Sprache speichern"
   },
   "a11y": {
