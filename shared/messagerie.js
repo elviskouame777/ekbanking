@@ -74,6 +74,10 @@
   /* ⚠️ `corps` en premier : c'est le nom servi par backend/src/routes/messages.ts
      (vueMessage). Les autres écritures sont un filet pour un remaniement, pas
      une hésitation sur le contrat. */
+  function locale() {
+    return window.EKSite && window.EKSite.locale ? window.EKSite.locale() : "fr-FR";
+  }
+
   function texteDe(m) {
     var candidats = [m.corps, m.body, m.texte, m.content, m.message, m.text];
     for (var i = 0; i < candidats.length; i++) {
@@ -246,13 +250,13 @@
   function heure(iso) {
     var v = d(iso);
     if (!v) return "";
-    return v.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    return v.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   }
 
   function horodatageComplet(iso) {
     var v = d(iso);
     if (!v) return "";
-    return v.toLocaleString("fr-FR", { dateStyle: "full", timeStyle: "short" });
+    return v.toLocaleString(locale(), { dateStyle: "full", timeStyle: "short" });
   }
 
   function cleJour(iso) {
@@ -272,7 +276,7 @@
     hier.setDate(hier.getDate() - 1);
     if (cleJour(iso) === cleJour(aujourdhui)) return "Aujourd'hui";
     if (cleJour(iso) === cleJour(hier)) return "Hier";
-    return v.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    return v.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   }
 
   /** Deux messages assez rapprochés pour former un bloc (5 min). Sans date
@@ -290,7 +294,7 @@
     var v = d(iso);
     if (!v) return "";
     if (cleJour(iso) === cleJour(new Date())) return heure(iso);
-    return v.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
+    return v.toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" });
   }
 
   /* ==========================================================================
@@ -573,7 +577,11 @@
          sans qu'un seul <br> soit fabriqué.
          Le paragraphe n'est posé QUE s'il y a du texte : un message qui ne
          porte qu'un fichier laisserait sinon une ligne vide au-dessus de lui. */
-      if (m.texte) node.appendChild(el("p", "ek-bulle-texte", m.texte));
+      if (m.texte) {
+        var corps = el("p", "ek-bulle-texte", m.texte);
+        corps.setAttribute("data-traduire", "non"); // écrit par une personne
+        node.appendChild(corps);
+      }
 
       if (m.piece) node.appendChild(pieceJointe(m));
 

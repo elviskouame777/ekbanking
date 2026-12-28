@@ -33,13 +33,14 @@ export async function siteRoutes(app: FastifyInstance) {
   /** L'application installée sur un téléphone porte le nom et l'icône de la banque. */
   app.get("/app/manifest.webmanifest", async (request, reply) => {
     const banque = await banqueDeLHote(request.headers.host);
-    const { brand } = await getPublicSiteConfig(banque);
+    const { brand, locale } = await getPublicSiteConfig(banque);
     const manifeste = JSON.parse(
       await fs.readFile(path.join(CODE_ROOT, "client-app", "manifest.webmanifest"), "utf8")
     );
     const nom = brand.full.trim() || "OpenBanking";
     manifeste.name = `${nom} — Espace client`;
     manifeste.short_name = nom;
+    manifeste.lang = locale.language;
     manifeste.description = `Mon espace bancaire ${nom} : comptes, virements, cartes, budget.`;
     const icone =
       (await iconeInstallable(brand.faviconUrl)) ??

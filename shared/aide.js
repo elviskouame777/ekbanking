@@ -134,13 +134,14 @@
 
   /* Intitulé du bouton : le début du texte, coupé proprement sur un mot. */
   function intitule(texte) {
+    var aide = window.EKI18n ? window.EKI18n.traduire("Aide") : "Aide";
     var brut = String(texte || "").replace(/\s+/g, " ").trim();
-    if (!brut) return "Aide";
-    if (brut.length <= 70) return "Aide : " + brut;
+    if (!brut) return aide;
+    if (brut.length <= 70) return aide + " : " + brut;
     var coupe = brut.slice(0, 70);
     var espace = coupe.lastIndexOf(" ");
     if (espace > 30) coupe = coupe.slice(0, espace);
-    return "Aide : " + coupe + "…";
+    return aide + " : " + coupe + "…";
   }
 
   function idUnique(el) {
@@ -180,6 +181,10 @@
     nom.className = "visually-hidden";
     nom.textContent = intitule(el.textContent);
     bouton.appendChild(nom);
+    /* La traduction peut arriver après : l'intitulé suit le texte. */
+    document.addEventListener("eki18n:change", function () {
+      nom.textContent = intitule(el.textContent);
+    });
 
     /* On insère la boîte à la place exacte du texte, puis on y range le
        texte : aucune autre position dans le document n'est modifiée. */

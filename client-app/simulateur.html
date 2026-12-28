@@ -145,7 +145,7 @@
     if (typeof renderNav === "function") renderNav("simulateur.html");
 
     const $ = (id) => document.getElementById(id);
-    const fmt = (n) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(Math.round(n));
+    const fmt = (n) => new Intl.NumberFormat(formatLocal(), { maximumFractionDigits: 0 }).format(Math.round(n));
 
     function calcMonthly(C, tauxAnnuel, n) {
       const t = tauxAnnuel / 100 / 12;

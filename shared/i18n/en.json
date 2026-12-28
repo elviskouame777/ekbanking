@@ -142,7 +142,7 @@
   "profile": {
     "title": "My profile",
     "language": "Display language",
-    "languageHint": "This choice is also used for emails and messages from your advisor.",
+    "languageHint": "This choice applies to the website and your account area.",
     "saveLanguage": "Save language"
   },
   "a11y": {

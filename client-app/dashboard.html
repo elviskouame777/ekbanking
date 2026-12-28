@@ -917,7 +917,7 @@
          Le crédit mensuel est posé par schedulerInteret.ts. Si le taux est
          nul, on n'affiche rien pour ne pas encombrer un simple CHECKING. */
       if (a.type === "SAVINGS" && typeof a.interestRateAnnualBps === "number" && a.interestRateAnnualBps > 0) {
-        const taux = (a.interestRateAnnualBps / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const taux = (a.interestRateAnnualBps / 100).toLocaleString(formatLocal(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const rate = el("div", "balance-meta");
         rate.style.marginTop = "2px";
         rate.textContent = `Intérêts : ${taux} % / an, crédités mensuellement`;

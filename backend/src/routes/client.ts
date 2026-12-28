@@ -7,6 +7,7 @@ import { decryptSecret, groupPan } from "../lib/crypto.js";
 import { formatIban } from "../lib/iban.js";
 import { getSiteSetting } from "../lib/siteConfig.js";
 import { contreValeur, lireTaux } from "../lib/fx.js";
+import { banqueDuClient } from "../lib/banques.js";
 import { notifierTelegram, nomClient } from "../lib/telegram.js";
 import { clientTransferView, incomingTransferView } from "./transfers.js";
 import { formaterEpcQr, genererCodeParrainage } from "../lib/epcQr.js";
@@ -305,6 +306,8 @@ export async function clientRoutes(app: FastifyInstance) {
     // plusieurs comptes, il serait absurde d'interroger la banque à chaque ligne.
     const reglages = await getSiteSetting();
     const taux = lireTaux(reglages.fxRates);
+    const deviseBanque =
+      (await banqueDuClient(request.auth!.sub))?.currency || reglages.defaultCurrency;
 
     // ibanFormate : version lisible (blocs de 4) pour l'affichage, sans perdre la valeur brute.
     return accounts.map((account) => ({
@@ -319,7 +322,13 @@ export async function clientRoutes(app: FastifyInstance) {
       // à convertir. Calculée ici et non dans le navigateur : le taux ne doit
       // avoir qu'une seule source, et deux écrans ne doivent pas pouvoir
       // afficher deux conversions différentes du même solde.
-      contreValeur: contreValeur(account.balance, account.currency, reglages.defaultCurrency, taux),
+      contreValeur: contreValeur(
+        account.balance,
+        account.currency,
+        deviseBanque,
+        taux,
+        reglages.defaultCurrency
+      ),
     }));
   });
 

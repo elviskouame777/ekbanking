@@ -111,6 +111,17 @@
             <input type="file" id="b-favicon" accept="image/png,image/jpeg,image/webp,image/svg+xml" />
           </div>
         </div>
+        <div class="sa-two">
+          <div>
+            <label for="b-langue">Langue du site</label>
+            <select id="b-langue"></select>
+          </div>
+          <div>
+            <label for="b-devise">Monnaie des comptes</label>
+            <select id="b-devise"></select>
+          </div>
+        </div>
+        <label class="sa-choice"><input type="checkbox" id="b-choix" checked /><span>Le client peut choisir une autre langue</span></label>
         <p class="sa-meta" id="note-theme" hidden>Avec ce thème, l'écran prend les couleurs du thème, pas celles choisies ci-dessus.</p>
         <p class="sa-meta">Logo : une image carrée de 4 Mo au plus, PNG conseillé (un SVG ou un WebP ne s'affiche pas dans les e-mails). Sans logo, il est dessiné aux couleurs ci-dessus. Sans favicon, l'onglet montre le logo.</p>
 
@@ -190,6 +201,22 @@
         var t = THEMES.find(function (x) { return x[0] === themeDe(valeur); });
         return t ? t[1] : valeur;
       }
+      var LANGUES = [["fr", "Français"], ["en", "English"], ["es", "Español"], ["de", "Deutsch"], ["ar", "العربية"], ["el", "Ελληνικά"]];
+      var devises = [];
+      function choixListe(select, liste, vide, valeur) {
+        select.replaceChildren(h("option", { value: "", text: vide }));
+        liste.forEach(function (x) { select.append(h("option", { value: x[0], text: x[1] })); });
+        select.value = valeur || "";
+      }
+      function choixLangue(select, valeur) { choixListe(select, LANGUES, "Celle de la plateforme", valeur); }
+      function choixDevise(select, valeur) {
+        choixListe(select, devises.map(function (d) { return [d.code, d.code + " — " + d.libelle]; }),
+          "Celle de la plateforme", valeur);
+      }
+      function nomLangue(code) {
+        var l = LANGUES.find(function (x) { return x[0] === code; });
+        return l ? l[1] : "de la plateforme";
+      }
       function choixTheme(select, valeur) {
         THEMES.forEach(function (t) { var o = document.createElement("option"); o.value = t[0]; o.textContent = t[1]; select.append(o); });
         select.value = themeDe(valeur);
@@ -260,6 +287,7 @@
       var slugTouche = false;
       var logoChoisi = null;
       choixTheme($("b-theme"), "defaut");
+      choixLangue($("b-langue"), "");
       $("b-logo").addEventListener("change", function () {
         if (logoChoisi) URL.revokeObjectURL(logoChoisi);
         logoChoisi = this.files[0] ? URL.createObjectURL(this.files[0]) : null;
@@ -410,6 +438,15 @@
         var theme = h("select", { id: "t" + b.id });
         choixTheme(theme, b.themePreset);
         zoneEdition.append(h("label", { for: "t" + b.id, text: "Thème" }), theme);
+        var langue = h("select", { id: "j" + b.id });
+        choixLangue(langue, b.language);
+        zoneEdition.append(h("label", { for: "j" + b.id, text: "Langue du site" }), langue);
+        var choix = h("input", { type: "checkbox", id: "k" + b.id });
+        choix.checked = b.languageChoice !== false;
+        zoneEdition.append(h("label", { class: "sa-choice" }, [choix, h("span", { text: "Le client peut choisir une autre langue" })]));
+        var devise = h("select", { id: "m" + b.id });
+        choixDevise(devise, b.currency);
+        zoneEdition.append(h("label", { for: "m" + b.id, text: "Monnaie des comptes ouverts ensuite" }), devise);
         var logo = champ("l", "Nouveau logo (laisser vide pour garder l'actuel)", "", { type: "file", accept: "image/png,image/jpeg,image/webp,image/svg+xml" });
         var genere = h("input", { type: "checkbox", id: "g" + b.id });
         if (b.logoUrl) zoneEdition.append(h("label", { class: "sa-choice" }, [genere, h("span", { text: "Revenir au logo dessiné à ses couleurs" })]));
@@ -420,7 +457,8 @@
         zoneEdition.addEventListener("submit", function (ev) {
           ev.preventDefault();
           var corps = { name: nom.value.trim(), domain: domaine.value || null, primaryColor: couleur.value,
-            secondaryColor: accent.value, themePreset: theme.value };
+            secondaryColor: accent.value, themePreset: theme.value,
+            language: langue.value || null, languageChoice: choix.checked, currency: devise.value || null };
           if (genere.checked) corps.logoUrl = null;
           if (sansFavicon.checked) corps.faviconUrl = null;
           api("/api/admin/system/banks/" + b.id, { method: "PATCH", body: corps })
@@ -439,6 +477,7 @@
               h("h2", { text: b.name }),
               h("p", { class: "sa-meta", text: pluriel(b._count.users, "client") + " · " + pluriel(b._count.admins, "administrateur") }),
               h("p", { class: "sa-meta", text: "Thème : " + nomTheme(b.themePreset) }),
+              h("p", { class: "sa-meta", text: "Langue : " + nomLangue(b.language) + " · Monnaie : " + (b.currency || "de la plateforme") }),
             ]),
           ]),
           b.url
@@ -526,8 +565,10 @@
       }
 
       function charger() {
-        return Promise.all([api("/api/admin/system/banks"), api("/api/admin/system/domains")]).then(function (tout) {
+        return Promise.all([api("/api/admin/system/banks"), api("/api/admin/system/domains"), api("/api/admin/site/currencies")]).then(function (tout) {
           var r = tout[0];
+          devises = tout[2].devises || [];
+          choixDevise($("b-devise"), $("b-devise").value);
           banques = r.banks || [];
           domaines = tout[1].domains || [];
           adresseServeur = r.adresseServeur;
@@ -563,7 +604,8 @@
         api("/api/admin/system/banks", {
           method: "POST",
           body: { name: nom, slug: $("b-slug").value.trim(), domain: propre ? $("b-domaine").value : null,
-            primaryColor: $("b-couleur").value, secondaryColor: $("b-accent").value, themePreset: $("b-theme").value },
+            primaryColor: $("b-couleur").value, secondaryColor: $("b-accent").value, themePreset: $("b-theme").value,
+            language: $("b-langue").value || null, languageChoice: $("b-choix").checked, currency: $("b-devise").value || null },
         }).then(function (r) {
           var banque = r.bank;
           var souci = null;

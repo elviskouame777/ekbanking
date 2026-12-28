@@ -697,7 +697,7 @@
       if (enr && enr.date) {
         var d = new Date(enr.date);
         if (!isNaN(d.getTime())) {
-          phrase += " (le " + d.toLocaleDateString("fr-FR") + ")";
+          phrase += " (le " + d.toLocaleDateString(window.EKSite && window.EKSite.locale ? window.EKSite.locale() : "fr-FR") + ")";
         }
       }
       etats[i].textContent = phrase;

@@ -1215,6 +1215,13 @@ model Bank {
   /// Icône d'onglet propre à la banque (/uploads/…). Vide : son logo.
   faviconUrl String?
 
+  /// Langue du site de cette banque (fr, en, es, de, ar, el). NULL : celle de la plateforme.
+  language       String? @db.VarChar(5)
+  /// Le client peut-il choisir une autre langue ?
+  languageChoice Boolean @default(true)
+  /// Devise des comptes ouverts ENSUITE (ISO 4217). NULL : celle de la plateforme.
+  currency       String? @db.VarChar(3)
+
   /// Nom d'affichage de la banque. S'affiche dans l'UI admin pour que
   /// l'opérateur sache quelle banque il manipule.
   name String
@@ -1768,6 +1775,9 @@ model SiteSetting {
   /// Devise appliquée aux comptes créés ensuite. Ne convertit JAMAIS
   /// rétroactivement les comptes existants (ce serait falsifier des soldes).
   defaultCurrency String  @default("EUR")
+  /// Langue du site de la banque principale, et droit pour le client d'en changer.
+  language        String  @default("fr") @db.VarChar(5)
+  languageChoice  Boolean @default(true)
   /// TAUX DE CHANGE, pour afficher une CONTRE-VALEUR à côté du solde d'un compte
   /// tenu dans une autre devise que `defaultCurrency`.
   ///

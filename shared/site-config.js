@@ -150,6 +150,38 @@
   };
   window.EKSite = EKSite;
 
+  /* ── Langue et monnaie de la banque affichée ─────────────────────── */
+
+  var LOCALES = { fr: "fr-FR", en: "en-GB", es: "es-ES", de: "de-DE", ar: "ar-u-nu-latn", el: "el-GR" };
+  var VARIANTES = { "fr:CAD": "fr-CA", "fr:CHF": "fr-CH", "en:USD": "en-US", "en:CAD": "en-CA" };
+
+  EKSite.currency = function () {
+    var l = EKSite.config && EKSite.config.locale;
+    return (l && l.currency) || null;
+  };
+
+  /** Format à passer à Intl : langue affichée, ajustée à la monnaie. */
+  EKSite.locale = function (devise) {
+    var l = EKSite.config && EKSite.config.locale;
+    var imposee = l && !l.languageChoice && LOCALES[l.language] ? l.language : null;
+    var choisie = null;
+    try { choisie = window.localStorage.getItem("ekbanking:langue-active"); } catch (err) { /* ignoré */ }
+    var langue = imposee || (LOCALES[choisie] ? choisie : null) ||
+      (l && LOCALES[l.language] ? l.language : "fr");
+    return VARIANTES[langue + ":" + (devise || EKSite.currency())] || LOCALES[langue];
+  };
+
+  /* Traductions : pour les pages publiques et l'espace client, pas pour
+     l'administration. */
+  function chargerTraductions() {
+    if (/^\/admin(\/|$)/.test(window.location.pathname)) return;
+    if (window.EKI18n) { window.EKI18n.init(); return; }
+    var s = document.createElement("script");
+    s.src = "/shared/i18n.js";
+    s.onload = function () { window.EKI18n.init(); };
+    document.head.appendChild(s);
+  }
+
   /* ----------------------------------------------------------------------
      Petits utilitaires
      ---------------------------------------------------------------------- */
@@ -995,6 +1027,7 @@
         }
         flushCallbacks(EKSite.config);
         resolve(EKSite.config);
+        chargerTraductions();
       });
     });
   }).catch(function () {

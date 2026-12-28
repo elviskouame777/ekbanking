@@ -29,6 +29,9 @@ export interface BanqueHote {
   themePreset: string;
   logoUrl: string | null;
   faviconUrl: string | null;
+  language: string | null;
+  languageChoice: boolean;
+  currency: string | null;
 }
 
 export const SELECTION_BANQUE = {
@@ -43,6 +46,9 @@ export const SELECTION_BANQUE = {
   themePreset: true,
   logoUrl: true,
   faviconUrl: true,
+  language: true,
+  languageChoice: true,
+  currency: true,
 } as const;
 
 /** « https://www.Exemple.com/page » → « exemple.com ». Chaîne vide si ce n'est pas un domaine. */

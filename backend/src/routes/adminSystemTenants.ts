@@ -16,6 +16,7 @@ import {
   scellerArchive,
 } from "../lib/transfertBanque.js";
 import { THEME_PRESETS_AUTORISES } from "../lib/siteConfig.js";
+import { CURRENCY_CODES, LANGUES_SITE } from "../lib/devises.js";
 import {
   INSTANCE_ID,
   SELECTION_BANQUE,
@@ -79,6 +80,17 @@ const corpsBanqueCreation = z.object({
   logoUrl: z.string().max(300).nullable().optional(),
   /** Image de la médiathèque. Null : le logo sert d'icône d'onglet. */
   faviconUrl: z.string().max(300).nullable().optional(),
+  /** Null : langue de la plateforme. */
+  language: z.enum(LANGUES_SITE).nullable().optional(),
+  languageChoice: z.boolean().optional(),
+  /** Null : devise de la plateforme. */
+  currency: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((c) => CURRENCY_CODES.includes(c), "Devise non prise en charge")
+    .nullable()
+    .optional(),
 });
 
 const corpsBanquePatch = corpsBanqueCreation.partial();
@@ -232,6 +244,9 @@ export async function adminSystemTenantsRoutes(app: FastifyInstance) {
         themePreset: true,
         logoUrl: true,
         faviconUrl: true,
+        language: true,
+        languageChoice: true,
+        currency: true,
         notes: true,
         createdAt: true,
         updatedAt: true,
