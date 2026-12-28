@@ -315,6 +315,26 @@ export async function readPrivateDocument(storedName: string): Promise<Buffer> {
   return dechiffrer(surDisque);
 }
 
+/**
+ * Repose une pièce venue d'une autre installation, sous son nom d'origine, avec
+ * la clé d'ici. Même règle que le dépôt : le contenu doit être un format
+ * accepté. N'écrase jamais ; renvoie false si le fichier existe déjà.
+ */
+export async function restorePrivateDocument(storedName: string, buffer: Buffer): Promise<boolean> {
+  assertSafeName(storedName);
+  if (!reconnaitreFormat(buffer)) {
+    throw new PrivateFileError("Le fichier importé contient une pièce d'un format non accepté.");
+  }
+  await ensurePrivateDir();
+  try {
+    await fs.writeFile(path.join(PRIVATE_DIR, storedName), chiffrer(buffer), { flag: "wx" });
+    return true;
+  } catch (erreur) {
+    if ((erreur as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw erreur;
+  }
+}
+
 export async function deletePrivateDocument(storedName: string | null | undefined) {
   if (!storedName) return;
   try {
