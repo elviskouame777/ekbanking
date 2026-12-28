@@ -39,6 +39,7 @@ import { closureRoutes } from "./routes/closure.js";
 import { alertRoutes } from "./routes/alerts.js";
 import { UPLOADS_DIR, ensureUploadsDir, MAX_UPLOAD_BYTES } from "./lib/uploads.js";
 import { CODE_ROOT } from "./lib/storage.js";
+import { pageDeLaBanque, servirPagesMarquees } from "./lib/pagesServies.js";
 
 // Racine du dépôt, déduite de l'emplacement du code (voir lib/storage.ts).
 // Identique que l'on tourne depuis src/ (tsx) ou depuis dist/ (production).
@@ -377,6 +378,9 @@ app.addHook("onSend", async (_req, reply, payload) => {
   return payload;
 });
 
+// Les pages HTML partent avec la marque et le thème de la banque de l'adresse.
+servirPagesMarquees(app);
+
 // Sert les 3 frontends statiques depuis le même serveur (pas de CORS à gérer en dev).
 await app.register(fastifyStatic, {
   root: path.join(projectRoot, "public-site"),
@@ -429,8 +433,7 @@ app.setNotFoundHandler(async (request, reply) => {
     return reply;
   }
   try {
-    const htmlPath = path.join(projectRoot, "public-site", "404.html");
-    const html = await (await import("node:fs/promises")).readFile(htmlPath, "utf8");
+    const html = await pageDeLaBanque("public-site", "404.html", request.headers.host);
     reply.code(404).type("text/html").send(html);
   } catch {
     reply.code(404).type("text/html").send("<h1>404 — Page introuvable</h1>");
