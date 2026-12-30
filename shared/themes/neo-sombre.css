@@ -6,23 +6,80 @@
    Positionne OpenBanking sur une cible 20-35 ans urbaine.
 
    CHARGÉE EN PLUS de shared/theme.css (voir commentaire pro-banque.css).
+
+   Tout le thème est sous `@media screen` : à l'impression (relevés, RIB), les
+   pages reviennent au thème clair, sinon le texte clair sortirait blanc sur
+   papier blanc.
    ========================================================================== */
 
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
 
+@media screen {
+
 :root {
-  --ek-green:        #8B5CF6;  /* violet signature */
-  --ek-green-hover:  #7C3AED;
-  --ek-green-press:  #6D28D9;
-  --ek-green-soft:   rgba(139, 92, 246, 0.14);
-  --ek-green-050:    rgba(139, 92, 246, 0.06);
-  --ek-mint:         #EC4899;  /* magenta accent */
-  --ek-mint-hover:   #DB2777;
-  --ek-mint-ink:     #BE185D;
-  --ek-cream:        #0A0A0F;  /* noir bleu profond */
-  --ek-cream-soft:   #11111A;
-  --ek-cream-line:   rgba(255, 255, 255, 0.08);
+  color-scheme: dark;  /* listes déroulantes, calendriers et barres de défilement sombres */
+
+  /* Marque. Sur fond sombre, la couleur principale est un violet CLAIR : lisible
+     en texte, et le texte posé dessus (on-green) est foncé. */
+  --ek-green:        #A78BFA;
+  --ek-green-hover:  #BCA6FF;
+  --ek-green-press:  #9779F2;
+  --ek-green-soft:   rgba(167, 139, 250, 0.16);
+  --ek-green-050:    rgba(167, 139, 250, 0.08);
+  --ek-mint:         #F472B6;  /* magenta accent */
+  --ek-mint-hover:   #F78FC6;
+  --ek-mint-ink:     #F9A8D4;
+  --ek-on-green:        #14101F;
+  --ek-on-green-muted:  #2B2145;
+  --ek-on-green-accent: #3D1E70;
+  --ek-on-green-link:   #2A1263;
+
+  /* Neutres : TOUS redéfinis. N'en changer que le fond laissait le texte et les
+     cartes du thème clair, donc des titres noirs sur noir. */
+  --ek-ink:          #F4F4F8;
+  --ek-ink-soft:     #D6D6E0;
+  --ek-gray:         #A9A9B8;
+  --ek-gray-strong:  #BDBDCB;
+  --ek-placeholder:  #8F8F9F;
+  --ek-white:        #16161F;  /* surface des cartes, fenêtres et menus */
+  --ek-paper:        #16161F;
+  --ek-line:         #2E2E3D;
+  --ek-line-soft:    #242431;
+  --ek-line-strong:  #424256;
+  --ek-field:        #1D1D29;
+  --ek-field-line:   #70708A;
+  --ek-field-line-hover: #8E8EA8;
+  --ek-field-disabled:   #14141C;
+  --ek-cream:        #101018;
+  --ek-cream-soft:   #1D1D29;
+  --ek-cream-line:   rgba(255, 255, 255, 0.10);
+
+  /* États */
+  --ek-red:          #FF8A80;
+  --ek-red-hover:    #FFA49B;
+  --ek-ok-solid:       #4FD08E;
+  --ek-ok-solid-hover: #6EDDA4;
+  --ek-warn-bg:  #33270C;  --ek-warn-ink:  #F5D787;  --ek-warn-line:  #6B5620;
+  --ek-ok-bg:    #10301F;  --ek-ok-ink:    #9BE3BA;  --ek-ok-line:    #2A5B3F;
+  --ek-bad-bg:   #3A1614;  --ek-bad-ink:   #FFB4AB;  --ek-bad-line:   #6E2B26;
+  --ek-info-bg:  #1F1937;  --ek-info-ink:  #D3C7FF;  --ek-info-line:  #46387C;
+  --ek-disabled-bg:   #23232F;
+  --ek-disabled-ink:  #9C9CAC;
+
   --ek-font:         'Space Grotesk', 'Inter', system-ui, sans-serif;
+
+  /* Variables propres à la page d'accueil (public-site/index.html). */
+  --bg:          #0A0A0F;
+  --bg-alt:      #12121A;
+  --bg-dark:     #1B1B29;
+  --ink:         #F4F4F8;
+  --ink-soft:    #D6D6E0;
+  --muted:       #A9A9B8;
+  --faint:       #8F8F9F;
+  --line:        #2E2E3D;
+  --line-hi:     #424256;
+  --accent:      #A78BFA;
+  --accent-soft: #1D1D29;
 }
 
 body {
@@ -79,7 +136,7 @@ header.topbar .brand,
 
 /* ─── Boutons : gradient animé, glow au hover ────────────────────────────── */
 .btn, button.btn, a.btn {
-  background: linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%);
+  background: linear-gradient(135deg, #7C3AED 0%, #6D28D9 100%);
   color: #FFFFFF;
   border: 0;
   border-radius: 999px;
@@ -127,9 +184,9 @@ h1, h2, h3, h4 {
 
 /* ─── Inputs : fond sombre, bordure violet au focus ──────────────────────── */
 input, textarea, select {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #FFFFFF;
+  background: var(--ek-field);
+  border: 1px solid var(--ek-field-line);
+  color: var(--ek-ink);
   border-radius: 12px;
   padding: 12px 16px;
   transition: all 0.15s ease;
@@ -137,10 +194,10 @@ input, textarea, select {
 input:focus, textarea:focus, select:focus {
   outline: 0;
   border-color: #8B5CF6;
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15);
-  background: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
 }
-input::placeholder { color: rgba(255, 255, 255, 0.35); }
+input::placeholder, textarea::placeholder { color: var(--ek-placeholder); }
+select option { background: var(--ek-field); color: var(--ek-ink); }
 
 /* ─── Staff band (admin) ─────────────────────────────────────────────────── */
 .staff-band {
@@ -192,7 +249,7 @@ input::placeholder { color: rgba(255, 255, 255, 0.35); }
   color: #D4D4DC;
 }
 .devenir-client-band a {
-  background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%);
+  background: linear-gradient(135deg, #7C3AED 0%, #BE185D 100%);
   color: #FFFFFF;
   padding: 10px 24px;
   border-radius: 999px;
@@ -233,3 +290,166 @@ body.admin.auth-page { background: radial-gradient(ellipse at center top, rgba(1
 body.admin.auth-page .auth-container { background: none; border: 0; box-shadow: none; min-height: 0; }
 body.admin.auth-page .auth-container::before { content: none; }
 body.admin.auth-page .auth-container form label { color: #E4E4EC !important; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   COULEURS ÉCRITES EN DUR DANS LES FEUILLES COMMUNES ET LES PAGES
+   Elles sont prévues pour un fond clair ; les `!important` répondent à ceux
+   de admin-panel/style.css et client-app/style.css.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ─── Boutons ────────────────────────────────────────────────────────────── */
+button, input[type="submit"], input[type="button"] { background: #7C3AED; color: #FFFFFF; }
+button.secondary, .btn.secondary,
+button.secondary:hover, .btn.secondary:hover,
+button.secondary:active, .btn.secondary:active {
+  background: var(--ek-cream-soft);
+  color: var(--ek-ink);
+  border: 1px solid var(--ek-line-strong);
+}
+.btn.mint, .topbar .btn.secondary, body > header .btn.secondary { background: var(--ek-mint); color: #14101F; }
+button.danger, .btn.danger { background: var(--ek-red); color: #14101F; }
+button.success, .btn.success { background: var(--ek-ok-solid); color: #14101F; }
+.icon-btn:hover, body.admin .icon-btn:hover { background: var(--ek-cream-soft); }
+
+/* ─── En-têtes et menus ──────────────────────────────────────────────────── */
+.nav a, body > header nav a { color: var(--ek-ink-soft); }
+body.admin .topbar .nav a, .topbar:has(.brand small) .nav a { color: var(--ek-ink-soft); }
+.nav-group-item:hover, .nav-group-item:focus-visible, .nav-group-item.active { background: var(--ek-cream-soft); }
+.brand small, body.admin .topbar .brand small, .topbar:has(.brand small) .brand small, .staff-kicker {
+  background: var(--ek-cream-soft);
+  color: var(--ek-gray-strong);
+  -webkit-text-fill-color: var(--ek-gray-strong);
+}
+
+/* ─── Textes, tableaux, pastilles ────────────────────────────────────────── */
+.balance-card, .balance-card .amount, .balance-card .account-number, .balance-card a:hover, .kpi .value { color: var(--ek-ink); }
+.balance-card, .features { background: var(--ek-white); }
+.staff-note, .auth-sub, .empty-state, .no-results, .vide,
+.empty-state p, .no-results p, .vide p { color: var(--ek-gray); }
+.page-head .lead, thead th, .stat-label, .kpi-label,
+main > p:first-of-type, .account-header > p, .page-intro, .page-lead,
+.hint, .form-hint, .field-hint, small.hint { color: var(--ek-gray) !important; }
+.tabs .tab { color: var(--ek-gray) !important; }
+.tabs .tab.active, .tabs .tab.active:hover { color: var(--ek-ink) !important; }
+thead th { background: var(--ek-cream-soft); }
+.auth-container > p, .auth-legal, .nav-group-item svg, .balance-card .account-number, .kpi .label,
+.pied-client, .pied-client .foot-mention, .pied-client .foot-mention-summary,
+.pied-client .foot-mention-summary::before, .pied-client > .foot-legal, .pied-client .foot-legal-link,
+body > footer { color: var(--ek-gray); }
+body.admin .topbar .nav span, .topbar:has(.brand small) .nav span { color: var(--ek-gray) !important; }
+tbody tr:hover, tr.row-editor, tr.editing td { background: var(--ek-cream-soft) !important; }
+tbody td .icon-btn, tbody td button[data-icon] { color: var(--ek-gray-strong); }
+tbody td .icon-btn:hover, tbody td button[data-icon]:hover { background: var(--ek-line); }
+.badge, [class*="badge-"], .chip { background: var(--ek-cream-soft); color: var(--ek-ink-soft); }
+.badge.pending, .badge-pending, .badge.warn,
+.msg.warn, .msg.warning, .alert.warn { background: var(--ek-warn-bg) !important; color: var(--ek-warn-ink) !important; }
+.badge.validated, .badge.success, .badge-ok, .badge.ok,
+.msg.ok, .msg.success, .alert.ok { background: var(--ek-ok-bg) !important; color: var(--ek-ok-ink) !important; }
+.badge.rejected, .badge.error, .badge.bad, .badge-bad,
+.msg.error, .msg.err, .alert.error { background: var(--ek-bad-bg) !important; color: var(--ek-bad-ink) !important; }
+.badge.blocked, .badge.closed { background: var(--ek-cream-soft) !important; color: var(--ek-gray) !important; }
+
+/* ─── Champs (le back-office les force en blanc) ─────────────────────────── */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="submit"]):not([type="button"]),
+select, textarea {
+  background-color: var(--ek-field) !important;
+  color: var(--ek-ink);
+}
+.auth-container form label { color: var(--ek-ink-soft); }
+/* Menu de langue : ses couleurs sont posées en ligne par shared/i18n.js. */
+#ek-langue { color: var(--ek-ink) !important; border-color: var(--ek-field-line) !important; }
+
+/* ─── Blocs de l'espace client ───────────────────────────────────────────── */
+details, .benef-card, .card-tile, .item-tile, .cat-card, .compte-selecteur button { background: var(--ek-white); }
+details[open], .notification-item:hover, .message-item:hover, .list-row:hover,
+.notification-item.unread, .message-item.unread, .list-row.unread,
+.msg-bubble.theirs, .conv-bubble.theirs { background: var(--ek-cream-soft); }
+.msg-bubble.mine, .conv-bubble.mine { color: var(--ek-on-green); }
+.option-row, .check-row, form label:has(> input[type="checkbox"]):not(.option-flat),
+form > label:has(> input[type="radio"]) { background: var(--ek-field) !important; }
+.option-row:hover, .check-row:hover, form label:has(> input[type="checkbox"]:not(:disabled)):hover,
+form > label:has(> input[type="radio"]:not(:disabled)):hover,
+form label:has(> input[type="checkbox"]:checked),
+form > label:has(> input[type="radio"]:checked) { background: var(--ek-cream-soft) !important; }
+button.aide, button[aria-label^="Afficher l'aide"], .help-trigger { background: var(--ek-cream-soft) !important; color: var(--ek-gray-strong) !important; }
+button.aide:hover, button[aria-label^="Afficher l'aide"]:hover, .help-trigger:hover { background: var(--ek-line) !important; }
+/* La carte bancaire reste un aplat violet PROFOND à texte blanc : ses jetons
+   sont redéfinis localement. */
+.bank-card {
+  --ek-white: #FFFFFF;
+  --ek-green: #5B21B6;  --ek-green-hover: #7C3AED;  --ek-green-press: #2E1065;
+  --ek-on-green: #FFFFFF;  --ek-on-green-muted: #E9E1FF;  --ek-on-green-accent: #DDD0FF;
+}
+/* La carte de solde pose ses propres couleurs claires (voir theme.css). */
+body .balance-card {
+  --carte-trait: var(--ek-line);
+  --carte-bord-fort: var(--ek-line-strong);
+  --carte-voile: var(--ek-cream-soft);
+  --carte-voile-fort: var(--ek-line);
+  border-color: var(--ek-line);
+}
+body .compte-selecteur button.active, .ek-skip-link { background: #7C3AED; color: #FFFFFF; }
+/* Panneaux restés sombres avant ce thème : leur texte suivait --ek-white. */
+.auth-aside .brand, .auth-aside .brand:hover, .auth-aside .brand span, .auth-aside h2 { color: #FFFFFF; }
+
+/* ─── Encarts propres à certaines pages ──────────────────────────────────── */
+body .sv-note, body .sa-note { background: var(--ek-warn-bg); color: var(--ek-warn-ink); }
+body .sa-result { background: var(--ek-ok-bg); color: var(--ek-ok-ink); }
+body .membre .role.OWNER { background: var(--ek-ok-bg); color: var(--ek-ok-ink); }
+body .membre .role.CO_OWNER { background: var(--ek-info-bg); color: var(--ek-info-ink); }
+body .membre .role.MANDATAIRE { background: var(--ek-warn-bg); color: var(--ek-warn-ink); }
+body .filleul .statut.done { color: var(--ek-ok-ink); }
+/* L'aperçu des couleurs personnalisées (Site web) montre le thème par défaut,
+   qui est clair : il garde ses propres couleurs de texte et de fond. */
+body .theme-preview { background: #FFFFFF; border-color: #E4E1D6; }
+body .theme-preview-sample { color: #0C1414; background: #F0EDDE; }
+body .theme-preview-btn { color: #FFFFFF; background: #213A38; }
+body .theme-preview-btn.secondary { background: #5CA785; }
+
+/* ─── Site public : en-tête, rubriques et pied de page ──────────────────────
+   theme.css force leur blanc avec `!important` : il faut le même poids ici. */
+body > header { background: rgba(10, 10, 15, 0.92) !important; }
+body > header .brand, body > header .brand span,
+.site-nav a:hover, .site-nav a[aria-current="page"] { color: var(--ek-ink) !important; }
+.site-nav a { color: var(--ek-ink-soft) !important; }
+.site-nav a[aria-current="page"]::after { background: var(--ek-ink) !important; }
+.ek-burger { color: var(--ek-ink) !important; border-color: var(--ek-line-strong) !important; }
+.ek-burger:hover { color: var(--ek-ink) !important; background: var(--ek-cream-soft) !important; border-color: var(--ek-line-strong) !important; }
+.rub-hero, .ek-rubrique { background: var(--ek-white) !important; }
+.rub-hero h1, .ek-rubrique:hover h3, .ek-rubrique .ek-rubrique-go { color: var(--ek-ink) !important; }
+.rub-eyebrow, .rub-hero p { color: var(--ek-gray) !important; }
+.rub-hero .btn, .rub-hero .btn.primary { background: #7C3AED !important; color: #FFFFFF !important; }
+.rub-hero .btn.secondary, .rub-hero .btn.ghost { background: var(--ek-cream-soft) !important; color: var(--ek-ink) !important; }
+.ek-rubrique:hover { border-color: var(--ek-field-line) !important; }
+body .rub-close .actions .btn.secondary, body .rub-close .actions .btn.secondary:hover { color: #14101F; }
+body .ek-404 p { color: var(--ek-gray); }
+body .ek-404 .btn-sec:hover { color: #14101F; }
+.ek-rubrique.is-current { background: var(--ek-cream-soft) !important; border-color: var(--ek-line-strong) !important; }
+body > footer { background: var(--ek-white) !important; color: var(--ek-ink) !important; }
+.foot-brand, .foot-brand span, .foot-brand:hover, .foot-title,
+.foot-links a:hover, .foot-legal a:hover, .foot-contact a:hover { color: var(--ek-ink) !important; }
+.foot-text, .foot-contact, .foot-note, .foot-legal,
+.foot-links a, .foot-legal a, .foot-contact a { color: var(--ek-gray) !important; }
+
+/* ─── Page d'accueil ─────────────────────────────────────────────────────── */
+::selection { background: #7C3AED; color: #FFFFFF; }
+.header { background: rgba(10, 10, 15, 0.92); }
+.btn-primary, .btn-primary:hover { background: #7C3AED; color: #FFFFFF; }
+.btn-ghost:hover { background: var(--ek-cream-soft); }
+.burger, .mockup-balance, .mockup-validator, .rubrique, footer { background: var(--ek-white); }
+.mockup-balance .row span.chip { background: var(--ek-ok-bg); color: var(--ek-ok-ink); }
+.step-num::before { color: #14101F; }
+.cta-block .btn-primary, .cta-block .btn-primary:hover { background: #FFFFFF; color: #14101F; }
+
+} /* fin de @media screen */
+
+/* Contraste renforcé : traits et textes secondaires plus marqués. */
+@media screen and (prefers-contrast: more) {
+  :root {
+    --ek-line:        #55556C;
+    --ek-line-soft:   #48485C;
+    --ek-line-strong: #6E6E8A;
+    --ek-gray:        #D0D0DC;
+    --ek-gray-strong: #DCDCE6;
+  }
+}
