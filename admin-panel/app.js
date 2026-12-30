@@ -577,6 +577,7 @@ function renderNav(active) {
       ? [
           { href: "banques.html", label: "Banques", icon: "wallet" },
           { href: "domaines.html", label: "Domaines", icon: "globe" },
+          { href: "sauvegarde.html", label: "Sauvegarde", icon: "download" },
         ]
       : []),
     { href: "site.html", label: "Site web", icon: "globe" },
