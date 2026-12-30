@@ -32,6 +32,8 @@ import { adminSecurityRoutes } from "./routes/adminSecurity.js";
 import { adminMeRoutes } from "./routes/adminMe.js";
 import { adminSystemSecurityRoutes } from "./routes/adminSystemSecurity.js";
 import { adminSystemTenantsRoutes } from "./routes/adminSystemTenants.js";
+import { adminSauvegardeRoutes } from "./routes/adminSauvegarde.js";
+import { demarrerSchedulerSauvegarde } from "./lib/sauvegardeAuto.js";
 import { construireOptionsLogger } from "./lib/logger.js";
 import { brancherAlertes5xx } from "./lib/httpErrorAlerting.js";
 import { qrLoginRoutes } from "./routes/qrLogin.js";
@@ -296,6 +298,8 @@ await app.register(adminSecurityRoutes);
 await app.register(adminMeRoutes);
 await app.register(adminSystemSecurityRoutes);
 await app.register(adminSystemTenantsRoutes);
+// Super admin : sauvegarde automatique vers Dropbox et restauration sur un serveur neuf.
+await app.register(adminSauvegardeRoutes);
 
 // Connexion par QR code : l'ordinateur affiche un QR éphémère, le téléphone déjà
 // connecté le scanne et confirme avec le code PIN défini ci-dessus.
@@ -451,4 +455,5 @@ app.listen({ port: env.port, host: "0.0.0.0" }).then(() => {
   demarrerSchedulerInterets(app.log);
   /* Pack 12 — Ticker prime de parrainage. */
   demarrerSchedulerParrainage(app.log);
+  demarrerSchedulerSauvegarde(app.log);
 });

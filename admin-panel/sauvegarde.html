@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sauvegarde — Admin OpenBanking</title>
+<link rel="stylesheet" href="/shared/theme.css" />
+<link rel="stylesheet" href="style.css" />
+<script src="/shared/site-config.js" defer></script>
+<script src="/shared/icons.js"></script>
+<style>
+  .sv-bloc { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .sv-bloc h2 { margin: 0; }
+  .sv-bloc p { margin: 0; }
+  /* Le thème donne un « display » aux boutons et aux blocs : « hidden » doit l'emporter. */
+  .container [hidden] { display: none !important; }
+  .sv-zone { display: grid; gap: 8px; }
+  .sv-zone ol { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+  .sv-zone label { font-weight: 600; font-size: .85rem; }
+  .sv-zone input, .sv-zone select { width: 100%; max-width: 460px; margin: 0; }
+  .sv-zone input[type="file"] { padding: 6px 0; border: 0; background: none; }
+  .sv-zone input[type="checkbox"] { width: auto; }
+  .sv-ligne { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .sv-ligne > * { margin: 0; }
+  .sv-meta { color: var(--ek-ink-soft, #6b7280); font-size: .85rem; }
+  .sv-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.15rem; font-weight: 700; user-select: all; overflow-wrap: anywhere; }
+  .sv-note { border: 1px solid #fde68a; background: #fffbeb; border-radius: 12px; padding: 12px 16px; }
+</style>
+</head>
+<body class="admin">
+  <div class="topbar">
+    <a href="dashboard.html" class="brand" data-ek="brand"><img data-ek="logo" alt="" aria-hidden="true" style="display:none" />Open<span>Banking</span><small>ADMIN</small></a>
+    <div class="nav" id="nav"></div>
+  </div>
+
+  <div class="container">
+    <div class="page-head">
+      <div>
+        <h1>Sauvegarde</h1>
+        <p class="lead">Tout est sauvegardé : banques, thèmes, logos, clients, comptes, virements, cartes, pièces et réglages. Si ce serveur disparaît, vous retrouvez tout sur un autre.</p>
+      </div>
+    </div>
+
+    <div id="msg" class="msg" role="status" aria-live="polite" style="display:none;"></div>
+
+    <section class="card sv-bloc">
+      <div class="sv-ligne">
+        <h2>Sauvegarde automatique</h2>
+        <span id="etat" class="badge pending">…</span>
+      </div>
+      <p id="detail" class="sv-meta">Chargement…</p>
+
+      <!-- Pas encore connecté -->
+      <div id="zone-connexion" class="sv-zone" hidden>
+        <div id="zone-cle" class="sv-zone" hidden>
+          <p><strong>À faire une seule fois : créer votre application Dropbox (gratuit, 3 minutes).</strong></p>
+          <ol>
+            <li>Ouvrez <a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener">dropbox.com/developers/apps/create</a>.</li>
+            <li>Choisissez « Scoped access », puis « App folder », et donnez un nom.</li>
+            <li>Onglet « Permissions » : cochez files.metadata.read, files.content.read et files.content.write, puis « Submit ».</li>
+            <li>Onglet « Settings » : copiez « App key » et collez-la ici.</li>
+          </ol>
+          <label for="cle">Clé de l'application (App key)</label>
+          <input id="cle" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="sv-ligne"><button type="button" id="connecter">Connecter Dropbox</button></div>
+        <div id="zone-code-dropbox" class="sv-zone" hidden>
+          <p>Autorisez l'accès dans l'onglet Dropbox, puis collez ici le code qu'il affiche.</p>
+          <p><a id="lien-dropbox" href="#" target="_blank" rel="noopener">Rouvrir la page Dropbox</a></p>
+          <label for="code-dropbox">Code donné par Dropbox</label>
+          <input id="code-dropbox" autocomplete="off" spellcheck="false" />
+          <div class="sv-ligne"><button type="button" id="valider">Valider</button></div>
+        </div>
+      </div>
+
+      <!-- Connecté -->
+      <div id="zone-connecte" class="sv-zone" hidden>
+        <label for="frequence">Fréquence</label>
+        <select id="frequence">
+          <option value="6">Toutes les 6 heures</option>
+          <option value="12">Toutes les 12 heures</option>
+          <option value="24">Une fois par jour</option>
+          <option value="168">Une fois par semaine</option>
+        </select>
+        <div class="sv-ligne">
+          <button type="button" id="maintenant">Sauvegarder maintenant</button>
+          <button type="button" id="deconnecter" class="secondary">Déconnecter Dropbox</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card sv-bloc">
+      <h2>Code de récupération</h2>
+      <p>Il ouvre vos sauvegardes. Gardez-le <strong>ailleurs que sur ce serveur</strong> : sans lui, personne ne peut les lire.</p>
+      <p id="code" class="sv-code" hidden></p>
+      <div class="sv-ligne">
+        <button type="button" id="voir-code" class="secondary">Afficher mon code</button>
+        <button type="button" id="enregistrer-code" class="secondary" hidden>Enregistrer dans un fichier</button>
+      </div>
+    </section>
+
+    <section class="card sv-bloc">
+      <h2>Copie sur votre ordinateur</h2>
+      <p>Une sauvegarde complète en un fichier, ouvrable avec le code de récupération.</p>
+      <div class="sv-ligne"><button type="button" id="telecharger" class="secondary">Télécharger une sauvegarde</button></div>
+    </section>
+
+    <section class="card sv-bloc">
+      <h2>Restaurer une sauvegarde</h2>
+      <p>Sur un serveur neuf : connectez le même Dropbox (ou choisissez un fichier), saisissez le code de récupération, et tout revient.</p>
+      <div class="sv-zone">
+        <label for="source">Sauvegarde</label>
+        <select id="source"><option value="">Un fichier de mon ordinateur</option></select>
+        <input id="fichier" type="file" accept=".obk" />
+        <label for="code-restauration">Code de récupération</label>
+        <input id="code-restauration" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" />
+        <div class="sv-ligne"><button type="button" id="verifier">Vérifier la sauvegarde</button></div>
+      </div>
+      <div id="resume" class="sv-note sv-zone" hidden>
+        <p id="resume-texte"></p>
+        <label id="ligne-remplacer" class="sv-ligne"><input type="checkbox" id="remplacer" /> <span></span></label>
+        <div class="sv-ligne"><button type="button" id="restaurer" class="danger">Restaurer</button></div>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      requireAuth();
+      renderNav("sauvegarde.html");
+
+      var moi = getAdmin();
+      if (!moi || moi.role !== "SUPERADMIN") {
+        window.location.replace("dashboard.html");
+        return;
+      }
+
+      var $ = function (id) { return document.getElementById(id); };
+      var BASE = "/api/admin/system/backup";
+      var preparation = null;
+
+      function message(texte, type) {
+        var m = $("msg");
+        m.textContent = texte;
+        m.className = "msg " + (type || "info");
+        m.style.display = "";
+        m.scrollIntoView({ block: "nearest" });
+      }
+      function echec(e) { message(e.message || "Action refusée.", "error"); }
+
+      /* Un bouton reste grisé tant que son travail dure : pas de double clic. */
+      function occuper(bouton, travail) {
+        var texte = bouton.textContent;
+        bouton.disabled = true;
+        bouton.textContent = "Patientez…";
+        return travail().catch(echec).then(function () {
+          bouton.disabled = false;
+          bouton.textContent = texte;
+        });
+      }
+
+      var quand = function (date) {
+        return new Date(date).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+      };
+      var poids = function (octets) {
+        return octets < 1048576
+          ? Math.max(1, Math.round(octets / 1024)) + " Ko"
+          : (octets / 1048576).toFixed(1).replace(".", ",") + " Mo";
+      };
+
+      var ETATS = {
+        "null": ["ok", "Active"],
+        "non-configuree": ["pending", "Non activée"],
+        "en-pause": ["pending", "En pause"],
+        "echec": ["bad", "En échec"],
+        "en-retard": ["bad", "En retard"],
+      };
+
+      function charger() {
+        return api(BASE).then(function (s) {
+          var e = ETATS[String(s.alerte)];
+          $("etat").className = "badge " + e[0];
+          $("etat").textContent = e[1];
+
+          var phrases = [];
+          if (s.connecte) phrases.push("Compte Dropbox : " + s.compte + ".");
+          if (s.derniere) phrases.push("Dernière sauvegarde le " + quand(s.derniere.date) + " (" + poids(s.derniere.taille) + ").");
+          else if (s.connecte) phrases.push("Aucune sauvegarde envoyée pour l'instant.");
+          else phrases.push("Vos données n'existent que sur ce serveur.");
+          if (s.erreur) phrases.push("Dernier essai : " + s.erreur);
+          if (s.alerte === "en-pause") phrases.push("Restaurez une sauvegarde ci-dessous, ou cliquez sur « Sauvegarder maintenant » pour repartir de ce serveur.");
+          $("detail").textContent = phrases.join(" ");
+
+          $("zone-connexion").hidden = s.connecte;
+          $("zone-cle").hidden = s.cle === "serveur";
+          $("cle").placeholder = s.cle === "saisie" ? "Déjà enregistrée" : "";
+          $("zone-connecte").hidden = !s.connecte;
+          $("frequence").value = String(s.intervalHours);
+          return s.connecte ? listerFichiers() : remplirSources([]);
+        }).catch(echec);
+      }
+
+      function remplirSources(fichiers) {
+        var choix = $("source");
+        var avant = choix.value;
+        var options = [new Option("Un fichier de mon ordinateur", "")];
+        fichiers.forEach(function (f) {
+          options.push(new Option("Dropbox — " + quand(f.date) + " (" + poids(f.taille) + ") — " + f.nom, f.nom));
+        });
+        choix.replaceChildren.apply(choix, options);
+        choix.value = fichiers.some(function (f) { return f.nom === avant; }) ? avant : "";
+        $("fichier").hidden = choix.value !== "";
+      }
+      function listerFichiers() {
+        return api(BASE + "/files").then(function (r) { remplirSources(r.fichiers); });
+      }
+
+      function montrerCode(code) {
+        $("code").textContent = code;
+        $("code").hidden = false;
+        $("enregistrer-code").hidden = false;
+        $("voir-code").hidden = true;
+      }
+
+      function enregistrer(blob, nom) {
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = nom;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+      }
+
+      $("connecter").addEventListener("click", function () {
+        /* L'onglet est ouvert dès le clic : après une attente, le navigateur le bloquerait. */
+        var onglet = window.open("", "_blank");
+        occuper($("connecter"), function () {
+          var cle = $("cle").value.trim();
+          return api(BASE + "/dropbox/start", { method: "POST", body: cle ? { cle: cle } : {} }).then(function (r) {
+            $("lien-dropbox").href = r.url;
+            $("zone-code-dropbox").hidden = false;
+            if (onglet) { onglet.opener = null; onglet.location = r.url; }
+          }).catch(function (e) {
+            if (onglet) onglet.close();
+            throw e;
+          });
+        });
+      });
+
+      $("valider").addEventListener("click", function () {
+        occuper($("valider"), function () {
+          return api(BASE + "/dropbox/finish", { method: "POST", body: { code: $("code-dropbox").value.trim() } }).then(function (r) {
+            $("code-dropbox").value = "";
+            $("zone-code-dropbox").hidden = true;
+            montrerCode(r.code);
+            message(r.enPause
+              ? "Dropbox connecté. " + r.existantes + " sauvegarde(s) trouvée(s) : restaurez-en une ci-dessous."
+              : "Dropbox connecté, première sauvegarde en cours. Notez votre code de récupération ci-dessous.", "success");
+            return charger().then(function () { setTimeout(charger, 6000); });
+          });
+        });
+      });
+
+      $("maintenant").addEventListener("click", function () {
+        occuper($("maintenant"), function () {
+          return api(BASE + "/run", { method: "POST" }).then(function (r) {
+            message("Sauvegarde envoyée (" + poids(r.taille) + ").", "success");
+            return charger();
+          }).catch(function (e) { charger(); throw e; });
+        });
+      });
+
+      $("deconnecter").addEventListener("click", function () {
+        if (!confirm("Déconnecter Dropbox ? Les sauvegardes déjà envoyées y restent, mais plus aucune nouvelle ne partira.")) return;
+        api(BASE + "/dropbox", { method: "DELETE" })
+          .then(function () { message("Dropbox déconnecté.", "success"); return charger(); })
+          .catch(echec);
+      });
+
+      $("frequence").addEventListener("change", function () {
+        api(BASE, { method: "PATCH", body: { intervalHours: Number($("frequence").value) } })
+          .then(function () { message("Fréquence enregistrée.", "success"); return charger(); })
+          .catch(echec);
+      });
+
+      $("voir-code").addEventListener("click", function () {
+        occuper($("voir-code"), function () {
+          return api(BASE + "/code", { method: "POST" }).then(function (r) { montrerCode(r.code); });
+        });
+      });
+
+      $("enregistrer-code").addEventListener("click", function () {
+        var texte = "Code de récupération des sauvegardes OpenBanking (" + location.hostname + ")\n\n" + $("code").textContent + "\n";
+        enregistrer(new Blob([texte], { type: "text/plain" }), "openbanking-code-de-recuperation.txt");
+      });
+
+      $("telecharger").addEventListener("click", function () {
+        occuper($("telecharger"), function () {
+          return api(BASE + "/download", { method: "POST", fichier: true }).then(function (res) {
+            var nom = (/filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "") || [])[1] || "openbanking.obk";
+            return res.blob().then(function (b) {
+              enregistrer(b, nom);
+              message("Sauvegarde téléchargée. Elle s'ouvre avec votre code de récupération.", "success");
+            });
+          });
+        });
+      });
+
+      function oublierResume() { preparation = null; $("resume").hidden = true; }
+      $("source").addEventListener("change", function () { $("fichier").hidden = $("source").value !== ""; oublierResume(); });
+      $("fichier").addEventListener("change", oublierResume);
+
+      $("verifier").addEventListener("click", function () {
+        var code = $("code-restauration").value.trim();
+        var nom = $("source").value;
+        var fichier = $("fichier").files[0];
+        if (!nom && !fichier) return message("Choisissez une sauvegarde.", "error");
+        if (!code) return message("Saisissez le code de récupération.", "error");
+        var corps;
+        if (nom) corps = { nom: nom, code: code };
+        else {
+          corps = new FormData();
+          corps.append("code", code);
+          corps.append("fichier", fichier);
+        }
+        oublierResume();
+        occuper($("verifier"), function () {
+          return api(BASE + "/restore/prepare", { method: "POST", body: corps }).then(function (r) {
+            preparation = r;
+            var c = r.contenu;
+            $("resume-texte").textContent = "Sauvegarde du " + quand(r.creeLe) + " (" + r.origine + ") : " +
+              c.banques + " banque(s), " + c.clients + " client(s), " + c.comptes + " compte(s), " +
+              c.virements + " virement(s), " + c.cartes + " carte(s), " + c.fichiers + " fichier(s).";
+            $("ligne-remplacer").hidden = !r.clientsIci;
+            $("ligne-remplacer").querySelector("span").textContent =
+              "Remplacer les données de ce serveur (" + r.clientsIci + " client(s))";
+            $("remplacer").checked = false;
+            $("resume").hidden = false;
+            $("msg").style.display = "none";
+          });
+        });
+      });
+
+      $("restaurer").addEventListener("click", function () {
+        if (!preparation) return;
+        if (!confirm("Restaurer cette sauvegarde ? Tout le contenu de ce serveur, comptes administrateurs compris, sera remplacé par le sien.")) return;
+        occuper($("restaurer"), function () {
+          return api(BASE + "/restore/apply", { method: "POST", body: { id: preparation.id, remplacer: $("remplacer").checked } }).then(function (r) {
+            alert("Restauration terminée.\n\nReconnectez-vous avec vos identifiants d'avant (" + r.administrateurs.join(", ") + ").");
+            clearSession();
+            window.location.href = "/admin/login.html";
+          });
+        });
+      });
+
+      charger();
+    })();
+  </script>
+</body>
+</html>

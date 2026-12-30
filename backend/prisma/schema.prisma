@@ -1981,3 +1981,20 @@ model Domain {
   host      String   @unique
   createdAt DateTime @default(now())
 }
+
+/// Sauvegarde automatique : réglages et dernier résultat (une seule ligne).
+model BackupSetting {
+  id                           Int       @id @default(1)
+  dropboxAppKey                String?
+  dropboxRefreshTokenEncrypted String?
+  dropboxAccount               String?
+  /// Chiffre les sauvegardes. Gardé ici (chiffré) pour pouvoir le réafficher.
+  recoveryCodeEncrypted        String?
+  autoEnabled                  Boolean   @default(false)
+  intervalHours                Int       @default(24)
+  lastAttemptAt                DateTime?
+  lastSuccessAt                DateTime?
+  lastFileName                 String?
+  lastSizeBytes                Int?
+  lastError                    String?
+}

@@ -250,6 +250,10 @@ function dechiffrer(surDisque: Buffer): Buffer {
   return Buffer.concat([decipher.update(surDisque.subarray(enTete)), decipher.final()]);
 }
 
+/** Pour la sauvegarde complète : le contenu voyage en clair dans une archive elle-même chiffrée. */
+export const chiffrerPiece = chiffrer;
+export const dechiffrerPiece = dechiffrer;
+
 /* ═════════════════════════════════════════════════════════════════════════
    3. ÉCRITURE ET LECTURE
    ═════════════════════════════════════════════════════════════════════════ */

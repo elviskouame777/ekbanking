@@ -26,6 +26,8 @@
       </div>
     </div>
 
+    <p id="alerte-sauvegarde" class="msg info" role="status" style="display:none"></p>
+
     <div id="kpi" class="kpi-grid"></div>
 
     <!-- ══════════════════════════════════════════════════════════════════════
@@ -86,6 +88,25 @@
   <script>
     requireAuth();
     renderNav("dashboard.html");
+
+    /* Une sauvegarde qui ne part pas doit se voir avant le jour où l'on en a besoin. */
+    if (getAdmin() && getAdmin().role === "SUPERADMIN") {
+      api("/api/admin/system/backup").then((s) => {
+        const textes = {
+          "non-configuree": "Vos données n'existent que sur ce serveur. ",
+          "en-pause": "La sauvegarde automatique est en pause. ",
+          "echec": "La dernière sauvegarde a échoué. ",
+          "en-retard": "La sauvegarde automatique a du retard. ",
+        };
+        if (!textes[s.alerte]) return;
+        const zone = document.getElementById("alerte-sauvegarde");
+        const lien = document.createElement("a");
+        lien.href = "sauvegarde.html";
+        lien.textContent = "Ouvrir la sauvegarde";
+        zone.replaceChildren(textes[s.alerte], lien);
+        zone.style.display = "";
+      }).catch(() => { /* le tableau de bord reste utilisable */ });
+    }
 
     function statusLabel(map, s) { return map[s] || s; }
 
